@@ -10,6 +10,7 @@ use rc_git_kit::back_forward::{ContentMode, Direction};
 use rc_git_kit::browser::FileState;
 use rc_git_kit::fake::{branch, oid};
 use rc_git_kit::file_tree::ViewKind;
+use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{SettingsTabStore, SubviewFrame, WrapLinesPreference};
@@ -350,6 +351,30 @@ fn a_narrow_window_collapses_the_sidebar_and_widening_reopens_it(cx: &mut TestAp
     assert!(
         !sidebar_collapsed(&tab, cx),
         "the policy re-opens what it closed"
+    );
+}
+
+#[gpui::test]
+fn the_sidebar_keeps_its_width_when_the_window_widens(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_window(&harness, cx);
+    let width = |cx: &TestAppContext| {
+        cx.read(|cx| tab.view.read(cx).sidebar_split_width(cx))
+            .expect("the sidebar is laid out")
+    };
+    let minimum = crate::style::points(SIDEBAR_MINIMUM_WIDTH);
+    sized(&tab, 700., cx);
+    assert_eq!(
+        width(cx),
+        minimum,
+        "a new sidebar opens at its minimum width"
+    );
+    sized(&tab, 1600., cx);
+    assert_eq!(
+        width(cx),
+        minimum,
+        "a wider window widens the content, not the sidebar"
     );
 }
 

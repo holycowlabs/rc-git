@@ -17,7 +17,7 @@ pub const COMMIT_IDENTITIES: &str = crate::commit_identity::SavedIdentities::KEY
 /// key spelled `rcgit.` rather than `rc-git.`; kept as the Swift app wrote it.
 pub const ACCEPTED_HOST_KEYS: &str = "rcgit.acceptedHostKeys";
 /// Whether the user dragged the sidebar divider (`LayoutPolicy.swift`, `SidebarWidthPin`).
-pub const SIDEBAR_WIDTH_PINNED: &str = "rc-git.sidebar-width-pinned.v2";
+pub const SIDEBAR_WIDTH_PINNED: &str = "rc-git.sidebar-width-pinned.v3";
 /// The working tree's change-list grouping (`ChangeTree.swift`).
 pub const CHANGES_GROUPING: &str = "rc-git.changesGrouping";
 /// A History commit's changed-files grouping (`ChangeTree.swift`).
@@ -40,7 +40,7 @@ pub const UPDATE_WINDOW_FRAME: &str = "rc-git.update.v1";
 /// The Settings window's frame autosave name (`SettingsWindowController.swift`).
 pub const SETTINGS_WINDOW_FRAME: &str = "rc-git.settings.v1";
 /// The sidebar | content split's autosave name (`MainWindowController.swift`).
-pub const MAIN_SPLIT: &str = "rc-git.main.v2";
+pub const MAIN_SPLIT: &str = "rc-git.main.v3";
 /// History's Changes tab file list | diff split's autosave name; rc-git's own key.
 pub const HISTORY_SPLIT: &str = "rc-git.history.v6";
 /// History's commit list over commit detail split's autosave name; rc-git's own key.
@@ -95,7 +95,7 @@ mod tests {
                 "rc-git.showHiddenFiles",
                 "rc-git.commitIdentities",
                 "rcgit.acceptedHostKeys",
-                "rc-git.sidebar-width-pinned.v2",
+                "rc-git.sidebar-width-pinned.v3",
                 "rc-git.changesGrouping",
                 "rc-git.commitChangesGrouping",
                 "rc-git.wrapDiffLines",
@@ -123,7 +123,7 @@ mod tests {
         );
         assert_eq!(
             split_view_key(MAIN_SPLIT),
-            "NSSplitView Subview Frames rc-git.main.v2"
+            "NSSplitView Subview Frames rc-git.main.v3"
         );
         assert_eq!(
             split_view_key(HISTORY_SPLIT),

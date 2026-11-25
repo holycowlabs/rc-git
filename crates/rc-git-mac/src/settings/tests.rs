@@ -283,7 +283,7 @@ fn appkit_frames_read_back_in_their_own_format() {
     scratch.defaults(&[
         "write",
         "{domain}",
-        "NSSplitView Subview Frames rc-git.main.v2",
+        "NSSplitView Subview Frames rc-git.main.v3",
         "-array",
         "0.000000, 0.000000, 280.000000, 843.000000, NO, NO",
         "281.000000, 0.000000, 610.000000, 843.000000, NO, NO",

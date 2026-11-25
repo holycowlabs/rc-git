@@ -2,6 +2,14 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-11-25
+
+### Fixed
+
+- The sidebar opens at its narrowest width in Files, History and Changes, and keeps that width
+  when you widen the window: the extra room goes to the content beside it. A width you saved by
+  dragging the sidebar's edge in an earlier build resets once; drag it again to set your own.
+
 ## 2026-11-19
 
 ### Added

@@ -361,6 +361,12 @@ impl RepoWindow {
         &self.layout
     }
 
+    /// The sidebar's width as the main split last laid it out.
+    #[cfg(test)]
+    pub(crate) fn sidebar_split_width(&self, cx: &gpui::App) -> Option<gpui::Pixels> {
+        self.split.read(cx).sizes().first().copied()
+    }
+
     /// The restore notice on show.
     #[cfg(test)]
     pub(crate) fn notice(&self) -> Option<&RestoreNotice> {
@@ -1070,6 +1076,7 @@ impl Render for RepoWindow {
                             .child(
                                 resizable_panel()
                                     .visible(!collapsed)
+                                    .fixed()
                                     .size(sidebar_width)
                                     .size_range(layout::sidebar_range())
                                     .child(self.sidebar.clone()),
