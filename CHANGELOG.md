@@ -2,6 +2,18 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-03
+
+### Added
+
+- The sidebar has a Background tasks section under Pull Requests. It lists what is running in
+  the window: Fetch, Pull, Push, Sync and Back to Default, each commit, stash, discard and branch
+  change, and Rebuild and Relaunch, which shows in every window. Each row says what the task is
+  doing now and how long it has run. A fetch, a push or a rebuild has a stop button on its row.
+  Ended tasks fold into "N finished", "N stopped" and "N failed"; click that line to see each
+  one, how long it took, and why a failed one failed. The section hides while there is nothing
+  to show.
+
 ## 2026-11-25
 
 ### Fixed

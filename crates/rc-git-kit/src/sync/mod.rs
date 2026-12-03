@@ -33,7 +33,8 @@ use crate::oneshot;
 use crate::platform::credentials::{CredentialKind, CredentialStore};
 use crate::platform::host_keys::HostKeyStore;
 use crate::repository_actions::RepositoryActions;
-use flow::{Flow, Halt, Outcome, Workflow};
+pub use flow::Workflow;
+use flow::{Flow, Halt, Outcome};
 
 /// What a network step asks the user for: a secret for `host`, an HTTPS token or the
 /// passphrase of the locked ssh key at `key`.
@@ -118,6 +119,8 @@ pub struct SyncModel {
     /// outcome.
     credential_notice: Option<String>,
     generation: u64,
+    /// The last workflow started, kept after it ends.
+    workflow: Option<Workflow>,
     /// The running workflow's flag. One per workflow: a signalled token stays signalled, so
     /// the next workflow gets a fresh one.
     cancel: Arc<CancelToken>,
@@ -151,6 +154,7 @@ impl SyncModel {
             workflow_credentials: None,
             credential_notice: None,
             generation: 0,
+            workflow: None,
             cancel: Arc::new(CancelToken::new()),
             credential_prompter: None,
             host_key_prompter: None,
@@ -180,6 +184,12 @@ impl SyncModel {
     #[must_use]
     pub fn default_branch(&self) -> Option<&str> {
         self.mainline.as_ref().map(|branch| branch.name.as_str())
+    }
+
+    /// The workflow running, or the last one to run; `None` before the first.
+    #[must_use]
+    pub fn workflow(&self) -> Option<Workflow> {
+        self.workflow
     }
 
     /// Whether a workflow is running or cancelling.
@@ -300,6 +310,7 @@ impl SyncModel {
         self.switched_branch = None;
         self.workflow_credentials = None;
         self.credential_notice = None;
+        self.workflow = Some(workflow);
         self.enter(workflow.start(), cx);
         let flow = Flow::new(self, cx);
         cx.spawn(async move |this, cx| {

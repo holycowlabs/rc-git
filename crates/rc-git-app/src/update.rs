@@ -24,13 +24,26 @@ use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Disableable, Root, Sizable, h_flex, v_flex};
 use rc_git_kit::app_build::AppBuild;
+use rc_git_kit::background_tasks::{BackgroundTasks, TaskKind, TaskOwner, rebuild_signal};
 use rc_git_kit::update::{DiagnosticLevel, LogChange, LogMark, UpdateEvent, UpdateModel};
-use rc_git_kit::update_copy::{UpdateCopy, installed_line};
+use rc_git_kit::update_copy::{UpdateCopy, UpdateState, installed_line};
 use rc_git_mac::update::{LiveUpdateEnvironment, UpdateHooks};
 
 use crate::app::Shell;
 use crate::log;
 use crate::style;
+
+/// Follows the rebuild on the Background Tasks board every window shows, as kit maps its
+/// state. The model reports every log line too, so only a change redraws the sections.
+fn track_rebuild(board: &Entity<BackgroundTasks>, state: &UpdateState, cx: &mut App) {
+    let signal = rebuild_signal(state);
+    let now = std::time::Instant::now();
+    board.update(cx, |board, cx| {
+        if board.follow(TaskOwner::App, TaskKind::Rebuild, signal, now) {
+            cx.notify();
+        }
+    });
+}
 
 /// The running bundle's stamp, read once at launch.
 pub struct BuildInfo {
@@ -66,6 +79,7 @@ pub struct Updater {
     /// The window's view, while it lives.
     view: Rc<RefCell<Option<gpui::WeakEntity<UpdateWindow>>>>,
     _diagnostics: Subscription,
+    _tasks: Subscription,
 }
 
 impl Updater {
@@ -85,12 +99,19 @@ impl Updater {
                 write_diagnostic(diagnostic.level, &diagnostic.message);
             }
         });
+        let board = crate::sidebar::tasks::board(cx);
+        let tasks = cx.subscribe(&model, move |_, _, event: &UpdateEvent, cx| {
+            if let UpdateEvent::Changed { state, .. } = event {
+                track_rebuild(&board, state, cx);
+            }
+        });
         Some(Self {
             build,
             model,
             window,
             view: Rc::default(),
             _diagnostics: diagnostics,
+            _tasks: tasks,
         })
     }
 

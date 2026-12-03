@@ -332,7 +332,7 @@ fn install_failure(outcome: &Outcome, script: &str, limits: Limits) -> Option<St
             "stopped after {}, the build's limit; last line: {last}",
             duration(limits.build)
         )),
-        Some(Stop::Cancelled) => Some("cancelled".to_owned()),
+        Some(Stop::Cancelled) => Some(rc_git_kit::update::CANCELLED.to_owned()),
         None if outcome.succeeded() => None,
         None => Some(format!("{script} {}: {last}", outcome.failure())),
     }

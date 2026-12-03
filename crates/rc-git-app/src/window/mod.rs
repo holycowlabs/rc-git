@@ -11,6 +11,7 @@ pub mod panels;
 mod ref_actions;
 pub(crate) mod sync;
 mod tab_bar;
+mod tasks;
 mod toolbar;
 mod tree_actions;
 
@@ -51,7 +52,7 @@ use crate::pull_requests::page::PullRequestPage;
 use crate::pull_requests::section::{PullRequestSection, SectionEvent};
 use crate::sheets::OpenSheet;
 use crate::sidebar::refs::{RefListEvent, RefListView};
-use crate::sidebar::{Sidebar, SidebarEvent};
+use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
 use rc_git_kit::pull_requests::PullRequestService;
 use rc_git_kit::pull_requests::model::{FlowEvent, PullRequestsModel};
@@ -123,6 +124,7 @@ pub struct RepoWindow {
     handle: gpui::AnyWindowHandle,
     pull_requests: Entity<PullRequestsModel>,
     pull_request_page: Entity<PullRequestPage>,
+    tasks: tasks::WindowTasks,
 }
 
 impl EventEmitter<WindowEvent> for RepoWindow {}
@@ -141,8 +143,13 @@ impl RepoWindow {
         let refs = cx.new(|cx| RefListView::new(model.clone(), window, cx));
         let (pull_requests, section, pull_request_page) =
             Self::pull_request_parts(pull_requests, window, cx);
+        let (tasks, task_section) = Self::task_parts(window, cx);
+        let footer = FooterSections {
+            pull_requests: section,
+            tasks: task_section,
+        };
         let sidebar =
-            cx.new(|cx| Sidebar::new(model.clone(), tree.clone(), refs.clone(), section, cx));
+            cx.new(|cx| Sidebar::new(model.clone(), tree.clone(), refs.clone(), footer, cx));
         let pane = cx.new(|cx| FilePane::new(model.clone(), window, cx));
         let (history, history_events, blame_events) =
             Self::history_parts(&model, &settings, window, cx);
@@ -229,6 +236,7 @@ impl RepoWindow {
             handle: window.window_handle(),
             pull_requests,
             pull_request_page,
+            tasks,
         }
     }
 

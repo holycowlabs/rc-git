@@ -165,6 +165,7 @@ impl RepoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.track_sync(state, cx);
         let report = match state {
             SyncState::Done(summary) => {
                 if summary.pulled_files > 0 {

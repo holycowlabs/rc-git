@@ -21,11 +21,16 @@ use crate::repository_actions::RepositoryActions;
 
 /// The workflows the toolbar and menu start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Workflow {
+pub enum Workflow {
+    /// Fetch.
     Fetch,
+    /// Pull.
     Pull,
+    /// Push.
     Push,
+    /// Sync.
     Sync,
+    /// Back to Default.
     BackToDefault,
 }
 

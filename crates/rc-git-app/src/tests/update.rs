@@ -1,11 +1,12 @@
 //! The self-update's wiring against the fakes: which builds get an update, the window's log
-//! following the model across a close and reopen, and the tab hand-off and reclaim through
-//! the shell's own session.
+//! following the model across a close and reopen, the rebuild's row in every window's
+//! Background Tasks, and the tab hand-off and reclaim through the shell's own session.
 
 use std::sync::Arc;
 
 use gpui::TestAppContext;
 use rc_git_kit::app_build::AppBuild;
+use rc_git_kit::background_tasks::{REBUILD_TITLE, TaskKind, TaskOwner};
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::SettingsTabStore;
 use rc_git_kit::tabs::OpenTabs;
@@ -49,6 +50,32 @@ fn an_unstamped_build_has_no_update(cx: &mut TestAppContext) {
             .shell
             .read_with(cx, |shell, _| shell.updater().is_none())
     );
+}
+
+#[gpui::test]
+fn a_failed_rebuild_is_a_failed_task_every_window_shows(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    stamp(cx, stamped_build(Some(GONE)));
+    harness.shell.update(cx, Shell::rebuild_now);
+    let board = cx.update(crate::sidebar::tasks::board);
+    wait_until(cx, |cx| cx.read(|cx| board.read(cx).view(1).failed == 1));
+    cx.read(|cx| {
+        let board = board.read(cx);
+        assert!(board.active(TaskOwner::App, TaskKind::Rebuild).is_none());
+        for window in [1, 2] {
+            let view = board.view(window);
+            let [rebuild] = view.ended.as_slice() else {
+                panic!("one ended task: {:?}", view.ended);
+            };
+            assert_eq!(rebuild.title, REBUILD_TITLE);
+            assert!(
+                rebuild
+                    .failure()
+                    .is_some_and(|message| message.contains(GONE))
+            );
+        }
+    });
 }
 
 #[gpui::test]

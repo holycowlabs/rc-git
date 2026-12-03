@@ -5,6 +5,7 @@
 
 pub mod app_build;
 pub mod back_forward;
+pub mod background_tasks;
 pub mod blocking;
 pub mod branch_banner;
 pub mod browser;

@@ -251,6 +251,10 @@ pub enum Glyph {
     CheckNeutral,
     /// A pull request page's link to the host.
     OpenInBrowser,
+    /// A background task's row.
+    Task,
+    /// A background task's stop control.
+    StopTask,
 }
 
 /// The symbol an icon draws: a Lucide icon or a bundled Seti one, by asset path.
@@ -336,6 +340,8 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::CheckPassing => IconName::CircleCheck,
         Glyph::CheckFailing => IconName::CircleX,
         Glyph::OpenInBrowser => IconName::ExternalLink,
+        Glyph::Task => IconName::SquareTerminal,
+        Glyph::StopTask => IconName::Square,
     }
 }
 
@@ -446,7 +452,9 @@ pub fn is_accented(glyph: Glyph) -> bool {
         | Glyph::CheckFailing
         | Glyph::CheckPending
         | Glyph::CheckNeutral
-        | Glyph::OpenInBrowser => false,
+        | Glyph::OpenInBrowser
+        | Glyph::Task
+        | Glyph::StopTask => false,
     }
 }
 
