@@ -38,7 +38,7 @@ pub use refs::{BrokenRef, DefaultBranch, Head, RefEntry, RefKind, RefListing};
 pub use repo::{Repository, require_files_ref_storage, require_work_tree_at};
 pub use search::{
     ContentQuery, DEFAULT_SEARCH_BATCH_BYTES, DEFAULT_SEARCH_FILE_LIMIT, EXCERPT_BYTES, FileSearch,
-    LineMatch, MAX_LINES_PER_FILE, SearchBatch, SearchLimits,
+    LineMatch, MAX_LINES_PER_FILE, MAX_SEARCH_THREADS, SearchBatch, SearchLimits,
 };
 pub use stash::{StashEntry, StashReflogLine, stash_reflog_lines};
 pub use tree::{EntryKind, TreeEntry};

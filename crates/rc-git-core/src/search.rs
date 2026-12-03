@@ -4,11 +4,14 @@
 //! batch at a time, and each call stops once it has read `max_bytes`, so no call holds a pool
 //! handle through a whole repository and the caller can stop between batches.
 
+use std::num::NonZero;
 use std::ops::Range;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use memchr::memmem::Finder;
 
-use crate::blob::{BlobContent, read_blob_in};
+use crate::blob::{RawRead, is_binary, line_starts, read_blob_raw_in};
 use crate::error::Result;
 use crate::oid::Oid;
 use crate::repo::Repository;
@@ -17,7 +20,7 @@ use crate::repo::Repository;
 /// reported as [`FileSearch::TooLarge`].
 pub const DEFAULT_SEARCH_FILE_LIMIT: u64 = 1024 * 1024;
 
-/// Bytes one search call reads before it stops: 8 MiB. The file that crosses it is finished.
+/// Bytes one search call reads before it stops: 8 MiB. Each thread finishes the file it holds.
 pub const DEFAULT_SEARCH_BATCH_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Matching lines kept per file; a file with more reports [`FileSearch::Searched`] `truncated`.
@@ -64,7 +67,7 @@ pub struct SearchLimits {
     /// Largest file read, clamped to [`crate::MAX_READ_LIMIT`]; a bigger one is
     /// [`FileSearch::TooLarge`].
     pub file_limit: u64,
-    /// Bytes read before the call stops; the file that crosses it is finished.
+    /// Bytes read before the call stops; each thread finishes the file it holds.
     pub max_bytes: u64,
 }
 
@@ -80,7 +83,7 @@ impl Default for SearchLimits {
 /// One line that holds the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineMatch {
-    /// Zero-based line number, counted as [`BlobContent::Text`] counts lines.
+    /// Zero-based line number, counted as [`crate::BlobContent::Text`] counts lines.
     pub line: usize,
     /// Byte offset of the first match from the start of the line.
     pub column: usize,
@@ -123,87 +126,159 @@ pub enum FileSearch {
 pub type SearchBatch = Vec<FileSearch>;
 
 impl Repository {
-    /// Searches the blobs `oids`, in order, until `limits.max_bytes` have been read. Each
-    /// blob's size comes from its header first, so one over `limits.file_limit` is never
-    /// decoded. A blob listed twice is searched twice; dedupe before calling.
+    /// Searches the blobs `oids` until about `limits.max_bytes` have been read, on up to
+    /// [`MAX_SEARCH_THREADS`] threads, each with its own handle. Each blob's size comes
+    /// from its header first, so one over `limits.file_limit` is never decoded. Results come
+    /// back in the order asked. A blob listed twice is searched twice; dedupe before calling.
     ///
     /// # Errors
     /// [`crate::Error::Object`] when a blob is missing, [`crate::Error::WrongKind`] when an
-    /// id is not a blob.
+    /// id is not a blob: the first such blob in the order asked.
     pub fn search_blobs(
         &self,
         oids: &[Oid],
         query: &ContentQuery,
         limits: SearchLimits,
     ) -> Result<SearchBatch> {
-        self.with(|repo| {
-            let mut batch = Vec::new();
-            let mut read = 0u64;
-            let mut folded = Vec::new();
-            for &oid in oids {
-                if read >= limits.max_bytes {
-                    break;
-                }
-                let content = read_blob_in(repo, oid, limits.file_limit)?;
-                read = read.saturating_add(bytes_read(&content));
-                batch.push(search_content(&content, query, &mut folded));
-            }
-            Ok(batch)
-        })
+        let claims = Claims::new(oids.len(), limits.max_bytes);
+        claims.run_parallel(|| {
+            self.with(|repo| {
+                claims.drain(query, |index| {
+                    read_blob_raw_in(repo, oids[index], limits.file_limit).map(Ok)
+                });
+            });
+        });
+        claims.into_batch()
     }
 
-    /// Searches the working-tree files at the repository-relative `paths`, in order, until
-    /// `limits.max_bytes` have been read. Each size comes from a `stat` first, as in
-    /// [`Repository::worktree_file`]. A file that cannot be read is reported as
-    /// [`FileSearch::Unreadable`] and does not stop the search.
+    /// Searches the working-tree files at the repository-relative `paths` until about
+    /// `limits.max_bytes` have been read, on up to [`MAX_SEARCH_THREADS`] threads. Each size
+    /// comes from a `stat` first, as in [`Repository::worktree_file`]. Results come back in
+    /// the order asked. A file that cannot be read is reported as [`FileSearch::Unreadable`]
+    /// and does not stop the search.
     ///
     /// # Errors
     /// [`crate::Error::Worktree`] for a bare repository.
     pub fn search_worktree_files(
         &self,
-        paths: &[impl AsRef<str>],
+        paths: &[impl AsRef<str> + Sync],
         query: &ContentQuery,
         limits: SearchLimits,
     ) -> Result<SearchBatch> {
         self.require_work_dir("search working tree files", "")?;
-        let mut batch = Vec::new();
-        let mut read = 0u64;
-        let mut folded = Vec::new();
-        for path in paths {
-            if read >= limits.max_bytes {
-                break;
-            }
-            match self.worktree_file(path.as_ref(), limits.file_limit) {
-                Ok(content) => {
-                    read = read.saturating_add(bytes_read(&content));
-                    batch.push(search_content(&content, query, &mut folded));
-                }
-                Err(err) => batch.push(FileSearch::Unreadable {
+        let claims = Claims::new(paths.len(), limits.max_bytes);
+        claims.run_parallel(|| {
+            claims.drain(query, |index| {
+                let read = self.worktree_file_raw(paths[index].as_ref(), limits.file_limit);
+                Ok(read.map_err(|err| FileSearch::Unreadable {
                     error: err.to_string(),
-                }),
-            }
+                }))
+            });
+        });
+        claims.into_batch()
+    }
+}
+
+/// Most threads one search call runs, fewer on a machine with fewer cores. Workers past the
+/// repository's handle pool read through a temporary handle dropped when the call returns.
+pub const MAX_SEARCH_THREADS: usize = 8;
+
+/// The files of one search call, handed out in order to whichever worker asks next. Every
+/// index handed out is finished before the call returns, so the results always form an
+/// unbroken prefix of the files asked for.
+struct Claims {
+    next: AtomicUsize,
+    read: AtomicU64,
+    max_bytes: u64,
+    failed: AtomicBool,
+    slots: Vec<OnceLock<Result<FileSearch>>>,
+}
+
+impl Claims {
+    fn new(len: usize, max_bytes: u64) -> Self {
+        Self {
+            next: AtomicUsize::new(0),
+            read: AtomicU64::new(0),
+            max_bytes,
+            failed: AtomicBool::new(false),
+            slots: (0..len).map(|_| OnceLock::new()).collect(),
         }
-        Ok(batch)
+    }
+
+    /// Runs `worker` on one thread per file, up to the core count and [`MAX_SEARCH_THREADS`].
+    fn run_parallel(&self, worker: impl Fn() + Sync) {
+        let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
+        let threads = self.slots.len().min(cores).min(MAX_SEARCH_THREADS);
+        if threads <= 1 {
+            worker();
+            return;
+        }
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(&worker);
+            }
+        });
+    }
+
+    /// The next file to search, or `None` once every file is handed out, the byte budget is
+    /// spent, or a read failed.
+    fn claim(&self) -> Option<usize> {
+        if self.failed.load(Ordering::Relaxed)
+            || self.read.load(Ordering::Relaxed) >= self.max_bytes
+        {
+            return None;
+        }
+        let index = self.next.fetch_add(1, Ordering::Relaxed);
+        (index < self.slots.len()).then_some(index)
+    }
+
+    /// Claims files until none are left, reading each with `read` and searching it. `read`
+    /// answers an error that ends the call, or a file's own outcome when it could not be read.
+    fn drain(
+        &self,
+        query: &ContentQuery,
+        mut read: impl FnMut(usize) -> Result<std::result::Result<RawRead, FileSearch>>,
+    ) {
+        let mut folded = Vec::new();
+        while let Some(index) = self.claim() {
+            let found = read(index).map(|outcome| match outcome {
+                Ok(raw) => {
+                    self.read.fetch_add(bytes_read(&raw), Ordering::Relaxed);
+                    search_raw(&raw, query, &mut folded)
+                }
+                Err(unread) => unread,
+            });
+            if found.is_err() {
+                self.failed.store(true, Ordering::Relaxed);
+            }
+            // Each index is claimed once, so its slot is always empty here.
+            let _ = self.slots[index].set(found);
+        }
+    }
+
+    /// The finished files in order, or the first error among them.
+    fn into_batch(self) -> Result<SearchBatch> {
+        self.slots
+            .into_iter()
+            .map_while(OnceLock::into_inner)
+            .collect()
     }
 }
 
 /// Bytes a read pulled into memory: nothing for a file over the limit.
-fn bytes_read(content: &BlobContent) -> u64 {
-    match content {
-        BlobContent::Text { data, .. } => u64::try_from(data.len()).unwrap_or(u64::MAX),
-        BlobContent::Binary { size } => *size,
-        BlobContent::TooLarge { .. } => 0,
+fn bytes_read(raw: &RawRead) -> u64 {
+    match raw {
+        RawRead::Data(data) => u64::try_from(data.len()).unwrap_or(u64::MAX),
+        RawRead::TooLarge { .. } => 0,
     }
 }
 
-/// What `content` holds of the query. `folded` is scratch space, reused across files.
-fn search_content(content: &BlobContent, query: &ContentQuery, folded: &mut Vec<u8>) -> FileSearch {
-    match content {
-        BlobContent::Text {
-            data, line_starts, ..
-        } => search_text(data, line_starts, query, folded),
-        BlobContent::Binary { .. } => FileSearch::Binary,
-        BlobContent::TooLarge { size, limit } => FileSearch::TooLarge {
+/// What `raw` holds of the query. `folded` is scratch space, reused across files.
+fn search_raw(raw: &RawRead, query: &ContentQuery, folded: &mut Vec<u8>) -> FileSearch {
+    match raw {
+        RawRead::Data(data) if is_binary(data) => FileSearch::Binary,
+        RawRead::Data(data) => search_text(data, query, folded),
+        RawRead::TooLarge { size, limit } => FileSearch::TooLarge {
             size: *size,
             limit: *limit,
         },
@@ -212,12 +287,8 @@ fn search_content(content: &BlobContent, query: &ContentQuery, folded: &mut Vec<
 
 /// Every line of `data` holding the query, up to [`MAX_LINES_PER_FILE`]. Folding ASCII case
 /// into `folded` keeps every byte at its offset, so offsets into it are offsets into `data`.
-fn search_text(
-    data: &[u8],
-    line_starts: &[usize],
-    query: &ContentQuery,
-    folded: &mut Vec<u8>,
-) -> FileSearch {
+/// The line index is built only once a match is found: most files searched hold none.
+fn search_text(data: &[u8], query: &ContentQuery, folded: &mut Vec<u8>) -> FileSearch {
     let haystack = if query.ignore_case {
         folded.clear();
         folded.extend_from_slice(data);
@@ -226,9 +297,17 @@ fn search_text(
     } else {
         data
     };
+    let mut matches = query.finder.find_iter(haystack).peekable();
+    if matches.peek().is_none() {
+        return FileSearch::Searched {
+            lines: Vec::new(),
+            truncated: false,
+        };
+    }
+    let line_starts = line_starts(data);
     let mut lines = Vec::new();
     let mut current: Option<(usize, Vec<usize>)> = None;
-    for start in query.finder.find_iter(haystack) {
+    for start in matches {
         let line = line_starts
             .partition_point(|&s| s <= start)
             .saturating_sub(1);
@@ -239,7 +318,7 @@ fn search_text(
             continue;
         }
         if let Some((open, starts)) = current.replace((line, vec![start])) {
-            lines.push(line_match(data, line_starts, open, &starts, query));
+            lines.push(line_match(data, &line_starts, open, &starts, query));
             if lines.len() == MAX_LINES_PER_FILE {
                 return FileSearch::Searched {
                     lines,
@@ -249,7 +328,7 @@ fn search_text(
         }
     }
     if let Some((open, starts)) = current {
-        lines.push(line_match(data, line_starts, open, &starts, query));
+        lines.push(line_match(data, &line_starts, open, &starts, query));
     }
     FileSearch::Searched {
         lines,
@@ -322,11 +401,10 @@ fn is_continuation(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blob::classify;
 
     fn search(data: &[u8], query: &str) -> FileSearch {
         let query = ContentQuery::new(query.as_bytes()).unwrap();
-        search_content(&classify(data.to_vec()), &query, &mut Vec::new())
+        search_raw(&RawRead::Data(data.to_vec()), &query, &mut Vec::new())
     }
 
     fn lines(found: FileSearch) -> Vec<LineMatch> {
@@ -445,9 +523,9 @@ mod tests {
     fn binary_and_oversized_content_is_not_searched() {
         assert_eq!(search(b"hit\0hit", "hit"), FileSearch::Binary);
         let query = ContentQuery::new(b"hit").unwrap();
-        let too_large = BlobContent::TooLarge { size: 9, limit: 4 };
+        let too_large = RawRead::TooLarge { size: 9, limit: 4 };
         assert_eq!(
-            search_content(&too_large, &query, &mut Vec::new()),
+            search_raw(&too_large, &query, &mut Vec::new()),
             FileSearch::TooLarge { size: 9, limit: 4 }
         );
     }

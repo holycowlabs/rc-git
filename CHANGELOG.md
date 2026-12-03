@@ -2,6 +2,14 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-03
+
+### Changed
+
+- Find in repository (⇧⌘F in Files) is several times faster: it reads many files at once, so a
+  search over a large repository finishes in about a fifth of the time, and in about half the
+  time while browsing the working tree.
+
 ## 2026-11-25
 
 ### Fixed
