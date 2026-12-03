@@ -905,27 +905,6 @@ mod tests {
         (listener, port)
     }
 
-    /// The first connection `listener` takes within 10 seconds, or `None`: a client whose curl
-    /// refuses the URL before connecting (one built without TLS, for an `https` URL) must not
-    /// leave the test waiting forever.
-    fn accept_within(listener: &std::net::TcpListener) -> Option<std::net::TcpStream> {
-        listener.set_nonblocking(true).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while std::time::Instant::now() < deadline {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    stream.set_nonblocking(false).unwrap();
-                    return Some(stream);
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-                Err(err) => panic!("accept on the test listener: {err}"),
-            }
-        }
-        None
-    }
-
     /// Everything `stream` sends until it closes, or until `ends` is seen.
     fn read_from(stream: &mut std::net::TcpStream, ends: &[u8]) -> Vec<u8> {
         use std::io::Read as _;
@@ -985,14 +964,15 @@ mod tests {
         }
     }
 
+    /// macOS only: elsewhere `curl-sys` builds its bundled curl without TLS, which refuses the
+    /// `https` URL before it connects, so there is no handshake to fail.
     #[test]
+    #[cfg(target_os = "macos")]
     fn a_failed_tls_handshake_sends_no_byte_of_the_request() {
         use std::io::Write as _;
         let (listener, port) = listener();
         let server = std::thread::spawn(move || {
-            let Some(mut stream) = accept_within(&listener) else {
-                return Vec::new();
-            };
+            let (mut stream, _) = listener.accept().unwrap();
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
                 .unwrap();
