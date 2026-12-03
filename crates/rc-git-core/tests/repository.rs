@@ -1566,7 +1566,7 @@ fn a_non_utf8_tree_entry_name_is_kept_byte_exact() {
 }
 
 #[test]
-fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
+fn search_blobs_stops_once_the_byte_budget_is_spent() {
     let fx = Fixture::standard();
     let repo = Repository::open(fx.path()).unwrap();
     let root = repo.resolve_tree("main").unwrap();
@@ -1576,10 +1576,13 @@ fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
         file_limit: rc_git_core::DEFAULT_SEARCH_FILE_LIMIT,
         max_bytes: 1,
     };
-    let batch = repo
-        .search_blobs(&[readme, readme], &query, limits)
-        .unwrap();
-    assert_eq!(batch.len(), 1, "the second blob waits for the next call");
+    let many = vec![readme; 4 * rc_git_core::MAX_SEARCH_THREADS];
+    let batch = repo.search_blobs(&many, &query, limits).unwrap();
+    assert!(
+        (1..=rc_git_core::MAX_SEARCH_THREADS).contains(&batch.len()),
+        "each thread finishes at most the file it holds once the budget is spent: {}",
+        batch.len()
+    );
 
     let small = rc_git_core::SearchLimits {
         file_limit: 3,
@@ -1600,6 +1603,38 @@ fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
         ],
         "a blob over the limit is never read, so it spends no budget"
     );
+}
+
+#[test]
+fn search_blobs_answers_in_the_order_asked_whatever_thread_reads_each() {
+    let fx = Fixture::standard();
+    let repo = Repository::open(fx.path()).unwrap();
+    let root = repo.resolve_tree("main").unwrap();
+    let files: Vec<Oid> = repo
+        .tree_entries(root)
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.kind == rc_git_core::EntryKind::Blob)
+        .map(|entry| entry.oid)
+        .collect();
+    let oids: Vec<Oid> = files
+        .iter()
+        .cycle()
+        .take(8 * rc_git_core::MAX_SEARCH_THREADS)
+        .copied()
+        .collect();
+    let query = rc_git_core::ContentQuery::new(b"e").unwrap();
+    let limits = rc_git_core::SearchLimits::default();
+    let together = repo.search_blobs(&oids, &query, limits).unwrap();
+    let alone: Vec<_> = oids
+        .iter()
+        .flat_map(|oid| repo.search_blobs(&[*oid], &query, limits).unwrap())
+        .collect();
+    assert!(
+        files.len() > 1,
+        "the fixture needs several files to interleave"
+    );
+    assert_eq!(together, alone);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use gix::bstr::{BString, ByteSlice};
 use gix::index::entry::{Flags, Stage};
 use gix::worktree::stack::state::ignore::Source;
 
-use crate::blob::{BlobContent, clamp_read_limit, classify};
+use crate::blob::{BlobContent, RawRead, clamp_read_limit};
 use crate::error::{BoxError, Error, Result, git, object};
 use crate::oid::Oid;
 use crate::repo::Repository;
@@ -315,11 +315,16 @@ impl Repository {
     /// [`Error::Worktree`] for a bare repository, a missing file, a directory, a FIFO, socket
     /// or device file, a path through a symlinked directory, or an unreadable file.
     pub fn worktree_file(&self, path: &str, limit: u64) -> Result<BlobContent> {
+        self.worktree_file_raw(path, limit).map(RawRead::classify)
+    }
+
+    /// [`Repository::worktree_file`]'s bytes before they are sorted into text or binary.
+    pub(crate) fn worktree_file_raw(&self, path: &str, limit: u64) -> Result<RawRead> {
         let (full, meta) = self.stat_worktree_file(path)?;
         if meta.file_type().is_symlink() {
             let target = std::fs::read_link(&full)
                 .map_err(|source| worktree_error("read symlink", path, Box::new(source)))?;
-            return Ok(classify(target.into_os_string().into_encoded_bytes()));
+            return Ok(RawRead::Data(target.into_os_string().into_encoded_bytes()));
         }
         // A FIFO blocks `open` until a writer appears and a device never reaches EOF, so
         // anything but a regular file is refused before it is opened.
@@ -333,19 +338,19 @@ impl Repository {
         let limit = clamp_read_limit(limit);
         let size = meta.len();
         if size > limit {
-            return Ok(BlobContent::TooLarge { size, limit });
+            return Ok(RawRead::TooLarge { size, limit });
         }
         let data = read_at_most(&full, limit)
             .map_err(|source| worktree_error("read working tree file", path, Box::new(source)))?;
         let read = u64::try_from(data.len()).unwrap_or(u64::MAX);
         if read > limit {
             // The file grew after the stat; the caller's limit still holds.
-            return Ok(BlobContent::TooLarge {
+            return Ok(RawRead::TooLarge {
                 size: size.max(read),
                 limit,
             });
         }
-        Ok(classify(data))
+        Ok(RawRead::Data(data))
     }
 
     /// Size of a working-tree file from its metadata, without reading it; a symlink's size is

@@ -78,6 +78,12 @@ impl Repository {
 /// [`Repository::read_blob`] on a handle the caller already borrowed, so a batch of reads
 /// takes one handle from the pool rather than one per blob.
 pub(crate) fn read_blob_in(repo: &gix::Repository, oid: Oid, limit: u64) -> Result<BlobContent> {
+    read_blob_raw_in(repo, oid, limit).map(RawRead::classify)
+}
+
+/// A blob's bytes under `limit`, not yet sorted into text or binary: what a search reads,
+/// so a file with no match never pays for its line index or UTF-8 check.
+pub(crate) fn read_blob_raw_in(repo: &gix::Repository, oid: Oid, limit: u64) -> Result<RawRead> {
     let header = repo
         .find_header(*oid.as_gix())
         .map_err(object("read blob header", oid))?;
@@ -85,12 +91,36 @@ pub(crate) fn read_blob_in(repo: &gix::Repository, oid: Oid, limit: u64) -> Resu
     let limit = clamp_read_limit(limit);
     let size = header.size();
     if size > limit {
-        return Ok(BlobContent::TooLarge { size, limit });
+        return Ok(RawRead::TooLarge { size, limit });
     }
     let mut blob = repo
         .find_blob(*oid.as_gix())
         .map_err(object("read blob", oid))?;
-    Ok(classify(blob.take_data()))
+    Ok(RawRead::Data(blob.take_data()))
+}
+
+/// Bytes read under a size limit, before [`classify`] sorts them.
+#[derive(Debug)]
+pub(crate) enum RawRead {
+    /// Everything the file holds.
+    Data(Vec<u8>),
+    /// Larger than the limit; nothing was read.
+    TooLarge {
+        /// Size in bytes.
+        size: u64,
+        /// The limit that was exceeded.
+        limit: u64,
+    },
+}
+
+impl RawRead {
+    /// The display form of what was read.
+    pub(crate) fn classify(self) -> BlobContent {
+        match self {
+            Self::Data(data) => classify(data),
+            Self::TooLarge { size, limit } => BlobContent::TooLarge { size, limit },
+        }
+    }
 }
 
 fn expect_blob(op: &'static str, oid: Oid, kind: gix::objs::Kind) -> Result<()> {
