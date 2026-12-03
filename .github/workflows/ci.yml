@@ -28,7 +28,8 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy --locked --workspace --exclude rc-git-kit --exclude rc-git-app --exclude rc-git-mac \
-            --all-targets --all-features -- -D warnings 2>&1 | tee "$RUNNER_TEMP/clippy.log"
+            --exclude rc-git-cli --all-targets --all-features -- -D warnings 2>&1 \
+            | tee "$RUNNER_TEMP/clippy.log"
           if grep -q 'does not refer to a reachable' "$RUNNER_TEMP/clippy.log"; then
             echo 'error: clippy.toml names a path that resolves to nothing;' \
               'fix it or mark it allow-invalid with a reason' >&2
@@ -36,10 +37,12 @@ jobs:
           fi
       - name: core standalone   # same check as check.sh: no guard transport features unified in
         run: cargo check --locked -p rc-git-core --all-targets
-      - run: cargo test --locked --workspace --exclude rc-git-kit --exclude rc-git-app --exclude rc-git-mac   # GPUI crates: macOS job
+      - run: |   # GPUI crates and the CLI, which links rc-git-mac: macOS job
+          cargo test --locked --workspace --exclude rc-git-kit --exclude rc-git-app --exclude rc-git-mac \
+            --exclude rc-git-cli
       - run: |
           cargo doc --locked --workspace --exclude rc-git-kit --exclude rc-git-app --exclude rc-git-mac \
-            --no-deps --document-private-items
+            --exclude rc-git-cli --no-deps --document-private-items
         env:
           RUSTDOCFLAGS: -D warnings
 
@@ -68,10 +71,12 @@ jobs:
       - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - run: cargo test --locked --workspace   # fixtures under macOS git config and APFS
-      - name: GPUI crates   # macOS only; excluded from the Linux job
+      - name: macOS-only crates   # GPUI crates and the CLI; excluded from the Linux job
         run: |
-          cargo clippy --locked -p rc-git-kit -p rc-git-app -p rc-git-mac --all-targets --all-features -- -D warnings
-          cargo doc --locked -p rc-git-kit -p rc-git-app -p rc-git-mac --no-deps --document-private-items
+          cargo clippy --locked -p rc-git-kit -p rc-git-app -p rc-git-mac -p rc-git-cli \
+            --all-targets --all-features -- -D warnings
+          cargo doc --locked -p rc-git-kit -p rc-git-app -p rc-git-mac -p rc-git-cli \
+            --no-deps --document-private-items
         env:
           RUSTDOCFLAGS: -D warnings
       - run: scripts/build-app.sh
