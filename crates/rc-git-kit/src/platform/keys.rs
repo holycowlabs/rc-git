@@ -36,6 +36,9 @@ pub const GITHUB_REPOSITORY_ACCOUNTS: &str = "rc-git.githubRepositoryAccounts";
 /// The sidebar ref tree's collapsed, hidden and shown-only nodes, per repository common
 /// directory; rc-git's own key.
 pub const REF_TREE: &str = "rc-git.refTree";
+/// What each tab remembers about its worktree (the pane it was last on), per tab path;
+/// rc-git's own key.
+pub const WORKTREE_STATE: &str = "rc-git.worktreeState";
 
 /// What the app does when a new build replaces its bundle: `relaunch` or `banner`; rc-git's
 /// own key.
@@ -71,7 +74,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 16] = [
+pub const ALL: [&str; 17] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -87,6 +90,7 @@ pub const ALL: [&str; 16] = [
     GITHUB_ACCOUNTS,
     GITHUB_REPOSITORY_ACCOUNTS,
     REF_TREE,
+    WORKTREE_STATE,
     NEW_BUILD_ACTION,
 ];
 
@@ -114,6 +118,7 @@ mod tests {
                 "rc-git.githubAccounts",
                 "rc-git.githubRepositoryAccounts",
                 "rc-git.refTree",
+                "rc-git.worktreeState",
                 "rc-git.newBuildAction",
             ]
         );

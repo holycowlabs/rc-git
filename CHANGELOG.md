@@ -2,6 +2,15 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-07
+
+### Added
+
+- A tab opens on the screen it was last on (Files, History or Changes) instead of always
+  Files: when rc-git relaunches or rebuilds and restores your tabs, and when you open the
+  repository again with ⌘O, Open Recent or `open -a RCGit <folder>`. Each worktree
+  remembers its own screen. A repository with no working tree opens on Files instead of Changes.
+
 ## 2026-12-06
 
 ### Added
