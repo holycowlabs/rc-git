@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, clippy::used_underscore_binding)]
 //! Real `FSEvents` on testkit fixtures, which live under `/var/folders` and are reported by
 //! `FSEvents` as `/private/var/folders`.
 

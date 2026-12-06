@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, clippy::used_underscore_binding)]
 //! Ref and worktree watchers on `FSEvents` (`RefWatcher.swift`, `WorktreeWatcher.swift`), with
 //! the same flags (`FileEvents | UseCFTypes | NoDefer`), latencies and exclusion paths. Each
 //! stream delivers on a private dispatch queue and filters through the kit's
@@ -148,7 +149,9 @@ unsafe extern "C" fn stream_callback(
         }
         let fl = std::slice::from_raw_parts(_flags, strings.len());
         let id = std::slice::from_raw_parts(_ids, strings.len());
-        for ((p, f), i) in strings.iter().zip(fl).zip(id) { eprintln!("EV {i} {f:#x} {p}"); }
+        for ((p, f), i) in strings.iter().zip(fl).zip(id) {
+            eprintln!("EV {i} {f:#x} {p}");
+        }
         handler.handle(&strings);
     }
 }
