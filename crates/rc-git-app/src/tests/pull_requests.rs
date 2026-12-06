@@ -556,10 +556,21 @@ fn auto_merge_and_a_rerun_run_only_from_their_challenges_and_once(cx: &mut TestA
     assert_eq!(fake.state().actions_sent, 1);
     assert_eq!(fake.state().action_calls[0].change, Some(change));
 
+    let auto_merge_sheet = sheet.entity_id();
     fake.state().action_plan = Ok(rerun_plan(&detail));
     model.update(cx, |model, cx| {
         model.dismiss_flow(7, cx);
         model.start_rerun(cx);
+    });
+    // a confirmed sheet stays the window's sheet until the next one opens
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            matches!(
+                window.read(cx).sheet(),
+                Some(crate::sheets::OpenSheet::Merge { sheet, .. })
+                    if sheet.entity_id() != auto_merge_sheet
+            )
+        })
     });
     let sheet = merge_sheet(cx, &window);
     let mut visual = VisualTestContext::from_window(handle.into(), cx);
