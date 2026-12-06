@@ -69,6 +69,8 @@ step "changelog check"
 scripts/tests/changelog-check.test.sh
 step "commit subject check"
 scripts/tests/commit-subject-check.test.sh
+step "dev loop"
+scripts/tests/dev.test.sh
 step "github actions"
 actionlint
 zizmor --offline .github
