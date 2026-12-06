@@ -88,6 +88,12 @@ mem_forget = "deny"
 module_name_repetitions = "allow"
 similar_names = "allow"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
