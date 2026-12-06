@@ -48,6 +48,35 @@ Tabs, recents, window frames, and trusted ssh host key fingerprints live in the 
 domain of that identifier. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
+### Separate settings: `--config-path`
+
+```sh
+mkdir -m 700 /tmp/rc-a /tmp/rc-b
+open -n RCGit.app --args --config-path /tmp/rc-a ~/code/repo
+open -n RCGit.app --args --config-path /tmp/rc-b ~/code/repo
+rc-git --config-path /tmp/rc-a auth status
+```
+
+With `--config-path <dir>` the app and the CLI keep their settings in `<dir>/settings.plist`
+instead of the identifier's domain: tabs, recents, window frames, host key approvals, GitHub
+accounts. GitHub API tokens go under the keychain service `rc-git-cfg-<hash>`, named after the
+folder's canonical path, so signing out in one folder never touches another's tokens. Git
+passwords stay in the shared keychain store. Two instances with different folders run side by
+side and share no files; **Rebuild and Relaunch…** starts the new build with the same folder.
+
+The folder must exist, belong to you, and be writable by nobody else, and so must a
+`settings.plist` already in it, and no other user may be able to rename it away through a
+parent folder (`docs/safety.md`, "Config path"). A bad folder stops the app before any window
+opens, with the reason on stderr: `open` drops that unless given `--stderr /dev/tty`, so run
+the bundle's binary directly when it quits at once. The CLI exits 2 with the reason. The
+token service follows the folder's path, so a moved or renamed folder keeps its accounts but
+not their tokens: sign in again.
+
+What the folder does not cover: state AppKit writes on its own (such as the open panel's last
+folder) still goes to the identifier's domain, and the instances share one bundle identifier,
+so a Finder drop or a login-time relaunch reaches any one of them, the relaunch without the
+flag.
+
 The icon comes from `scripts/make-icon.swift` — a commit-graph mark drawn with Core Graphics —
 cached in `build/icons/` and regenerated whenever that script is newer.
 

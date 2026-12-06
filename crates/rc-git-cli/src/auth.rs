@@ -5,7 +5,7 @@
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, anyhow, bail};
 use rc_git_guard::actions::Cancel;
@@ -20,7 +20,7 @@ use rc_git_kit::github::{
 };
 use rc_git_kit::platform::api_tokens::{AccountKey, ApiTokenStore};
 use rc_git_kit::platform::settings::SettingsStore;
-use rc_git_mac::{KeychainApiTokenStore, Preferences};
+use rc_git_mac::{ConfigDir, KeychainApiTokenStore, Preferences};
 
 use crate::{EXIT_AUTH, EXIT_ERROR, UsageError, VerbArgs, interruptible_cancel, split_args};
 
@@ -31,6 +31,8 @@ const SETTINGS_ENV: &str = "RC_GIT_SETTINGS";
 /// A test build's hook: the `rc-git-…` keychain service its tokens live under instead of
 /// rc-git's own.
 const KEYCHAIN_ENV: &str = "RC_GIT_KEYCHAIN_SERVICE";
+
+static CONFIG_DIR: OnceLock<ConfigDir> = OnceLock::new();
 
 /// The most bytes read from standard input for a token.
 const MAX_TOKEN_INPUT: u64 = 4096;
@@ -62,8 +64,21 @@ fn hook_targets(dev_allowance: bool, var: impl Fn(&str) -> Option<String>) -> Ho
     }
 }
 
-/// The app's account settings and keychain, or the test hooks' scratch ones in a test build.
+pub(crate) fn use_config_dir(config: ConfigDir) {
+    let _ = CONFIG_DIR.set(config);
+}
+
+/// The `--config-path` folder's settings and keychain service, else the app's own, or the
+/// test hooks' scratch ones in a test build.
 pub(crate) fn stores() -> Result<Stores> {
+    if let Some(config) = CONFIG_DIR.get() {
+        let settings: Arc<dyn SettingsStore> = Arc::new(config.settings()?);
+        return Ok(Stores {
+            accounts: GitHubAccounts::new(Arc::clone(&settings)),
+            settings,
+            tokens: config.api_tokens()?,
+        });
+    }
     let hooks = hook_targets(DEV_ALLOWANCE, |name| std::env::var(name).ok());
     let settings: Arc<dyn SettingsStore> = match hooks.settings {
         Some(path) if path.starts_with('/') => Arc::new(Preferences::domain(&path)?),

@@ -2,6 +2,16 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-06
+
+### Added
+
+- Run rc-git with its own settings: `open -n RCGit.app --args --config-path <folder>` keeps tabs,
+  recent repositories, window sizes, accepted host keys and GitHub accounts in that folder, so
+  two copies of the app with different folders run side by side with their own settings.
+  `rc-git --config-path <folder> auth …` and `pr …` use the same folder. The folder must already
+  exist and be writable only by you. Rebuild and Relaunch keeps the folder.
+
 ## 2026-12-03
 
 ### Changed

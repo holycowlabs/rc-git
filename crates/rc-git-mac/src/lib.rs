@@ -9,6 +9,7 @@
 pub mod api_tokens;
 pub mod bundle;
 pub mod cf;
+pub mod config_dir;
 pub mod fsevents;
 pub mod keychain;
 pub mod open_with;
@@ -19,6 +20,7 @@ pub mod update;
 pub mod window_tabs;
 
 pub use api_tokens::KeychainApiTokenStore;
+pub use config_dir::{ConfigDir, ConfigDirError};
 pub use fsevents::{FsEventsWatcher, FsEventsWatchers};
 pub use keychain::KeychainCredentialStore;
 pub use process::ShellRunner;
