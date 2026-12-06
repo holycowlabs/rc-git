@@ -13,7 +13,7 @@ use gpui_component::list::ListItem;
 use gpui_component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_component::tree::{TreeEvent, TreeItem, TreeState, tree};
 use gpui_component::{ActiveTheme, Icon};
-use rc_git_core::{EntryKind, TreeEntry};
+use rc_git_core::EntryKind;
 use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::file_tree::{ChildLoad, FileTree, SelectionFollow, ViewKind, ViewNode};
 use rc_git_kit::models::BrowseRow;
@@ -164,30 +164,8 @@ impl FileTreeView {
         path: &str,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Task<ReadResult<Vec<BrowseRow>>>> {
-        let (on_disk, root) = {
-            let model = self.model.read(cx);
-            (model.browsing_working_tree(), model.root_tree())
-        };
-        let tree = tree.or(root)?;
-        if on_disk {
-            return Some(
-                self.model
-                    .update(cx, |model, cx| model.worktree_rows(path, cx)),
-            );
-        }
-        let listing = self.model.update(cx, |model, cx| model.children(tree, cx));
-        Some(cx.background_spawn(async move {
-            listing.await.map(|entries| {
-                entries
-                    .iter()
-                    .map(|entry: &TreeEntry| BrowseRow {
-                        entry: entry.clone(),
-                        status: None,
-                        missing: false,
-                    })
-                    .collect()
-            })
-        }))
+        self.model
+            .update(cx, |model, cx| model.dir_rows(tree, path, cx))
     }
 
     fn expand(&mut self, id: &SharedString, cx: &mut Context<Self>) {
