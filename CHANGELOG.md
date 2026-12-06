@@ -6,6 +6,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- `scripts/dev.sh` builds the app and starts it; run it again after an edit and the open app
+  picks up the new build by itself, so the second run only builds and says "already running".
 - When you rebuild rc-git with `scripts/build-app.sh` while it is open, it relaunches into the
   new build with your tabs as soon as nothing is in progress (no sync, checkout or pull request
   merge running, no sheet or GitHub sign-in open, no commit message typed). Turn off

@@ -30,12 +30,18 @@ report in the same change.
 There is one bundle, `RCGit.app`, built into the checkout.
 
 ```sh
+scripts/dev.sh                             # build-app.sh, then start the app unless it runs
 scripts/build-app.sh                       # app-dev profile: release minus fat LTO
 scripts/build-app.sh --profile release     # fat LTO
 ln -s "$PWD/RCGit.app" /Applications/RCGit.app   # once, so Spotlight and open -a find it
 open -a RCGit ~/code/repo
 cargo run -p rc-git-app -- ~/code/repo     # without a bundle; no self-update
 ```
+
+`scripts/dev.sh` is the one command for the edit-run loop from a terminal: it runs
+`scripts/build-app.sh` (arguments pass through), then starts the bundle when no process runs it,
+or prints "already running" and exits 0, since a running app relaunches into the new build by
+itself (Auto reload, below). It hands `RCGIT_DEBUG_LOG` to the app with `open --env`.
 
 | | |
 |---|---|
