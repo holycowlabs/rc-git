@@ -111,11 +111,12 @@ pub trait RepositoryReading: Send + Sync {
     /// When `oid` is missing or not a blob.
     fn read_blob(&self, oid: Oid, limit: u64) -> ReadResult<BlobContent>;
 
-    /// A walk over the commits reachable from `tip`, positioned before the newest.
+    /// A walk over the commits reachable from any of `tips`, each once, positioned before the
+    /// newest. No tips is an empty history.
     ///
     /// # Errors
-    /// When `tip` is missing or not a commit.
-    fn log_cursor(&self, tip: Oid) -> ReadResult<Box<dyn LogCursorReading>>;
+    /// When a tip is missing or not a commit.
+    fn log_cursor(&self, tips: &[Oid]) -> ReadResult<Box<dyn LogCursorReading>>;
 
     /// One commit's list-view parts.
     ///
@@ -129,13 +130,14 @@ pub trait RepositoryReading: Send + Sync {
     /// When `oid` is missing or not a commit.
     fn commit_details(&self, oid: Oid) -> ReadResult<CommitDetail>;
 
-    /// A filtered walk over the commits reachable from `tip`, positioned before the newest.
+    /// A filtered walk over the commits reachable from any of `tips`, each once, positioned
+    /// before the newest.
     ///
     /// # Errors
-    /// When `tip` is missing or not a commit, or the filter's path cannot be looked up.
+    /// When a tip is missing or not a commit, or the filter's path cannot be looked up.
     fn history_walk(
         &self,
-        tip: Oid,
+        tips: &[Oid],
         filter: CommitFilter,
     ) -> ReadResult<Box<dyn HistoryWalkReading>>;
 
@@ -344,8 +346,8 @@ impl RepositoryReading for LiveRepository {
         Ok(self.repository.read_blob(oid, limit)?)
     }
 
-    fn log_cursor(&self, tip: Oid) -> ReadResult<Box<dyn LogCursorReading>> {
-        let cursor = self.repository.log_cursor(tip)?;
+    fn log_cursor(&self, tips: &[Oid]) -> ReadResult<Box<dyn LogCursorReading>> {
+        let cursor = self.repository.log_cursor_from(tips)?;
         Ok(Box::new(LiveLogCursor {
             repository: Arc::clone(&self.repository),
             cursor,
@@ -362,10 +364,10 @@ impl RepositoryReading for LiveRepository {
 
     fn history_walk(
         &self,
-        tip: Oid,
+        tips: &[Oid],
         filter: CommitFilter,
     ) -> ReadResult<Box<dyn HistoryWalkReading>> {
-        let walk = self.repository.history_walk(tip, filter)?;
+        let walk = self.repository.history_walk_from(tips, filter)?;
         Ok(Box::new(LiveHistoryWalk {
             repository: Arc::clone(&self.repository),
             walk,

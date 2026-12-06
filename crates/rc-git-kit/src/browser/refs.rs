@@ -118,6 +118,7 @@ impl BrowserModel {
                 self.refs = listing;
                 self.head = Some(head);
                 self.refs_stale = false;
+                self.refs_shown_changed(cx);
                 Self::changed(BrowserEvent::RefsChanged, cx);
                 if has_work_dir && born {
                     return Some(Follow::WorkingTree);
@@ -237,6 +238,7 @@ impl BrowserModel {
         self.refs = listing;
         self.head = Some(head.clone());
         self.refs_stale = false;
+        self.refs_reloaded(cx);
         let follow = if self.browsing_working_tree {
             self.follow_working_tree(&head, previous_head, cx)
         } else {
