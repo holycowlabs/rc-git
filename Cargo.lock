@@ -7004,6 +7004,7 @@ dependencies = [
  "anyhow",
  "gix-transport",
  "gpui-pre-platform",
+ "rc-git-app",
  "rc-git-core",
  "rc-git-guard",
  "rc-git-highlight",

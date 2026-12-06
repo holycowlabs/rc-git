@@ -15,7 +15,8 @@ rc-git-mac        Live macOS implementations of those traits. The only `unsafe`.
                     diff, blame, worktree status, stash listing.
 rc-git-cli        Beside the app crates, on core, guard and highlight; on kit and mac for
                   `auth` and `pr`, which share the app's GitHub accounts and keychain items,
-                  and for `dump`, which runs the app's browser model without a window.
+                  and for `dump`, which runs the app's browser model without a window; on
+                  app for `render`, which draws the app's window off screen.
 ```
 
 `rc-git-cli` sits beside the app crates on top of the core, the guard and the highlighter, and gives
@@ -111,6 +112,19 @@ Every ref list row prints the same six tab-separated columns: the row (`section`
 `ref`), its depth, `shown` or `hidden`, `open` or `closed` for a section or folder and the ref
 kind for a ref, `*` on the current row, and the name. A ref prints its full short name
 (`origin/main`), not the last part the sidebar draws, so a script can pick it by name.
+
+## Rendering a tab
+
+`rc-git render` saves the app's own window for a new tab as a PNG. `rc-git-app` is a library plus
+the `RCGit` binary (`main.rs` only calls `rc_git_app::run`), and its `render` feature adds
+`rc_git_app::render`: a `HeadlessAppContext` with CoreText and the Metal headless renderer opens
+the repository through `Shell::open`, as a launch does, then captures the window until the
+picture is the same five times in a row (fifty when the model never reports the view ready, such
+as an unborn HEAD), within 20 s. GPUI has the headless window and the screenshot only under its
+`test-support` feature, so `render` turns that on; the CLI enables `render`, and
+`scripts/build-app.sh` builds `-p rc-git-app` alone, so the RCGit bundle never carries it.
+Settings are read from the app's store (or `--config-path`) through a layer that keeps every
+write in memory: the window saves recents, tabs and its frame, and none of that reaches disk.
 
 ## Opening a repository
 

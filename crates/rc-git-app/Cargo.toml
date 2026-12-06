@@ -8,9 +8,22 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "RCGit"
 path = "src/main.rs"
+
+[features]
+# `rc-git render`: GPUI's headless window and screenshot exist only under its test-support.
+# The RCGit bundle (`build-app.sh` builds `-p rc-git-app` alone) never turns this on.
+render = [
+    "dep:gpui_apple",
+    "gpui/test-support",
+    "gpui_platform/test-support",
+    "rc-git-kit/test-support",
+]
 
 [dependencies]
 rc-git-core.workspace = true
@@ -22,6 +35,7 @@ gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
 anyhow.workspace = true
+gpui_apple = { workspace = true, optional = true }
 
 [dev-dependencies]
 rc-git-kit = { workspace = true, features = ["test-support"] }

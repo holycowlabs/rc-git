@@ -24,6 +24,7 @@ anyhow.workspace = true
 signal-hook.workspace = true
 gpui_platform.workspace = true
 serde_json.workspace = true
+rc-git-app = { workspace = true, features = ["render"] }
 
 [dev-dependencies]
 rc-git-testkit.workspace = true

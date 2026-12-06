@@ -2566,7 +2566,7 @@ fn a_config_path_on_a_repository_command_is_a_usage_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(
         String::from_utf8_lossy(&out.stderr)
-            .contains("--config-path applies only to auth, pr and dump")
+            .contains("--config-path applies only to auth, pr, dump and render")
     );
 }
 
@@ -2807,4 +2807,85 @@ fn dump_prints_an_error_the_tab_shows_and_exits_1() {
         .find(|line| line.starts_with("error\t"))
         .unwrap();
     assert!(error.contains(&tree[..7]), "{text}");
+}
+
+/// `render` on the standard fixture with a scratch `--config-path`, writing into `out`.
+fn render(fx: &Fixture, config: &Fixture, out: &std::path::Path, args: &[&str]) -> Output {
+    let mut all = vec![
+        "--config-path",
+        config.path().to_str().unwrap(),
+        "render",
+        fx.path().to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    all.extend_from_slice(args);
+    rc_git(&all)
+}
+
+#[test]
+fn render_draws_the_same_png_twice_and_each_view_differently() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let first = shots.path().join("first.png");
+    let second = shots.path().join("second.png");
+    let history = shots.path().join("history.png");
+    for (out, args) in [
+        (&first, &[][..]),
+        (&second, &[][..]),
+        (&history, &["--view", "history"][..]),
+    ] {
+        let run = render(&fx, &config, out, args);
+        assert!(run.status.success(), "{}", stderr(&run));
+    }
+    let first = std::fs::read(first).unwrap();
+    assert!(first.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(first, std::fs::read(second).unwrap());
+    assert_ne!(first, std::fs::read(history).unwrap());
+}
+
+fn folder_bytes(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn render_saves_nothing_the_window_would() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let before = folder_bytes(config.path());
+    let run = render(&fx, &config, &shots.path().join("shot.png"), &[]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert_eq!(folder_bytes(config.path()), before);
+}
+
+#[test]
+fn render_rejects_a_missing_out_a_bad_view_and_a_missing_repository() {
+    let fx = Fixture::standard();
+    let repo = fx.path().to_str().unwrap();
+    let no_out = rc_git(&["render", repo]);
+    assert_eq!(no_out.status.code(), Some(2));
+    assert!(stderr(&no_out).contains("render needs --out <file.png>"));
+
+    let bad = rc_git(&["render", repo, "--out", "x.png", "--view", "blame"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(stderr(&bad).contains("--view takes files or history, not 'blame'"));
+
+    let flag_first = rc_git(&["render", "--out", "x.png"]);
+    assert_eq!(flag_first.status.code(), Some(2));
+
+    let empty = Fixture::empty_dir();
+    let missing = rc_git(&["render", empty.path().to_str().unwrap(), "--out", "x.png"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("cannot open git repository at"));
 }

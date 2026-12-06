@@ -306,7 +306,7 @@ impl RepoWindow {
     }
 
     /// The window's browser model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "render"))]
     pub(crate) fn model(&self) -> &Entity<BrowserModel> {
         &self.model
     }

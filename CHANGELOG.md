@@ -12,6 +12,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   `--rows` rows (40 by default) and says how many it left out. It reads the app's own tab model,
   so scripts and agents can check what the app shows without opening a window. Add
   `--config-path <folder>` to use that folder's settings instead of the app's.
+- `rc-git render <repo> --out shot.png` draws the app's own window for a new tab on that
+  repository off screen and saves it as a PNG, Files by default or `--view history`. Nothing the
+  window would remember (tabs, recent repositories, window size) is saved, so your app is left as
+  it was. It uses your settings, or the `--config-path <folder>` ones.
 - A copy of rc-git built from a branch other than master shows the branch name beside the
   version in the title bar, in its own color, so you can tell copies built from different
   checkouts apart. Set `RCGIT_BUILD_LABEL` (and `RCGIT_BUILD_TINT=#rrggbb`) when running

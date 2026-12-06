@@ -44,7 +44,7 @@ Needs `rustup` (Rust is pinned in `rust-toolchain.toml`),
 | `crates/rc-git-testkit` | fixture repositories built with the git CLI, and the fake git and GitHub servers. The only crate that runs `git`. | — |
 | `crates/rc-git-kit` | app state and pure text logic: `BrowserModel` and the other models, layout policy, markdown, search, link and import resolution, platform traits. **No widgets.** | yes |
 | `crates/rc-git-mac` | live macOS impls of the kit's platform traits: CFPreferences, keychain, FSEvents, process runner, bundle info, window tabs, update environment. The only crate allowed `unsafe`. | yes |
-| `crates/rc-git-app` | GPUI windows, views, menus and key bindings. Marshals events to the kit models, nothing else. | yes |
+| `crates/rc-git-app` | GPUI windows, views, menus and key bindings. Marshals events to the kit models, nothing else. A library plus the `RCGit` binary; its `render` feature draws a window off screen for `rc-git render`. | yes |
 
 New logic goes in `rc-git-core` when it reads git data and in `rc-git-kit` when it is app
 state or pure text logic the views need decided once. `rc-git-app` only wires views to the
