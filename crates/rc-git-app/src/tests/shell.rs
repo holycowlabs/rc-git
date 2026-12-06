@@ -671,3 +671,21 @@ fn expand_diff_does_nothing_in_files(cx: &mut TestAppContext) {
         "History opens with its panes, as the user left them"
     );
 }
+
+#[test]
+fn the_live_opener_keys_a_folder_inside_a_repository_as_the_repository() {
+    let fixture = rc_git_testkit::Fixture::standard();
+    let (_holder, bare) = fixture.bare_copy();
+    let opener = crate::app::live_opener();
+    let open = |path: &std::path::Path| {
+        opener(&path.to_string_lossy()).unwrap_or_else(|error| panic!("{error}"))
+    };
+    for (root, inner) in [
+        (fixture.path().to_path_buf(), fixture.path().join("src")),
+        (bare.clone(), bare.join("refs/heads")),
+    ] {
+        let (root, inner) = (open(&root), open(&inner));
+        assert_eq!(inner.key, root.key);
+        assert_eq!(inner.tab_path, root.tab_path);
+    }
+}

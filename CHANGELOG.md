@@ -32,6 +32,14 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   `rc-git --config-path <folder> auth …` and `pr …` use the same folder. The folder must already
   exist and be writable only by you. Rebuild and Relaunch keeps the folder.
 
+### Fixed
+
+- Opening a folder inside a repository (`open -a RCGit <folder>`, a folder dropped on the app,
+  File ▸ Open) opens that repository instead of failing with "Could not open repository". A
+  folder of a repository already open brings its tab forward. A submodule folder opens the
+  submodule. The `rc-git` command line takes such a folder as its `<repo>` too. A folder under
+  your home folder never opens a repository at the home folder itself.
+
 ## 2026-12-03
 
 ### Changed

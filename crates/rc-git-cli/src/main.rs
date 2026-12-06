@@ -1006,12 +1006,16 @@ fn write_stdout(out: &[u8]) -> Result<()> {
 /// fails at a later step still reports the steps that already ran, as git does.
 fn run(invocation: &Invocation) -> Result<ExitCode> {
     let opened_at = Instant::now();
-    let repo = Repository::open(&invocation.repo)?;
+    let repo = Repository::discover(&invocation.repo)?;
+    let root = repo
+        .work_dir()
+        .unwrap_or_else(|| repo.git_dir())
+        .to_path_buf();
     let open_elapsed = opened_at.elapsed();
 
     let started_at = Instant::now();
     let mut out = Vec::new();
-    let result = dispatch(&repo, invocation, &mut out);
+    let result = dispatch(&repo, &root, invocation, &mut out);
     let command_elapsed = started_at.elapsed();
 
     let written = write_stdout(&out);
@@ -1033,7 +1037,12 @@ fn run(invocation: &Invocation) -> Result<ExitCode> {
     Ok(code)
 }
 
-fn dispatch(repo: &Repository, invocation: &Invocation, out: &mut Vec<u8>) -> Result<ExitCode> {
+fn dispatch(
+    repo: &Repository,
+    root: &std::path::Path,
+    invocation: &Invocation,
+    out: &mut Vec<u8>,
+) -> Result<ExitCode> {
     match invocation.verb {
         Verb::Head => head(repo, &invocation.args, out),
         Verb::Refs => refs(repo, &invocation.args, out),
@@ -1053,30 +1062,22 @@ fn dispatch(repo: &Repository, invocation: &Invocation, out: &mut Vec<u8>) -> Re
         Verb::Resolve => resolve(repo, &invocation.args, out),
         Verb::MergeBase => merge_base(repo, &invocation.args, out),
         Verb::DefaultBranch => default_branch(repo, &invocation.args, out),
-        Verb::Commit => commit_verb(repo, &invocation.repo, &invocation.args, out),
-        Verb::StashPush => stash_push_verb(&invocation.repo, &invocation.args, out),
-        Verb::StashApply => {
-            stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Apply, out)
-        }
-        Verb::StashPop => stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Pop, out),
-        Verb::StashDrop => {
-            stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Drop, out)
-        }
-        Verb::Discard => discard_verb(&invocation.repo, &invocation.args, out),
-        Verb::Checkout => checkout_verb(&invocation.repo, &invocation.args, out),
-        Verb::BranchCreate => {
-            ref_create_verb(&invocation.repo, &invocation.args, RefSort::Branch, out)
-        }
-        Verb::TagCreate => ref_create_verb(&invocation.repo, &invocation.args, RefSort::Tag, out),
-        Verb::BranchDelete => {
-            ref_delete_verb(&invocation.repo, &invocation.args, RefSort::Branch, out)
-        }
-        Verb::TagDelete => ref_delete_verb(&invocation.repo, &invocation.args, RefSort::Tag, out),
-        Verb::PlanDelete => plan_delete_verb(&invocation.repo, &invocation.args, out),
-        Verb::Upstream => upstream_verb(&invocation.repo, &invocation.args, out),
+        Verb::Commit => commit_verb(repo, root, &invocation.args, out),
+        Verb::StashPush => stash_push_verb(root, &invocation.args, out),
+        Verb::StashApply => stash_index_verb(root, &invocation.args, StashVerb::Apply, out),
+        Verb::StashPop => stash_index_verb(root, &invocation.args, StashVerb::Pop, out),
+        Verb::StashDrop => stash_index_verb(root, &invocation.args, StashVerb::Drop, out),
+        Verb::Discard => discard_verb(root, &invocation.args, out),
+        Verb::Checkout => checkout_verb(root, &invocation.args, out),
+        Verb::BranchCreate => ref_create_verb(root, &invocation.args, RefSort::Branch, out),
+        Verb::TagCreate => ref_create_verb(root, &invocation.args, RefSort::Tag, out),
+        Verb::BranchDelete => ref_delete_verb(root, &invocation.args, RefSort::Branch, out),
+        Verb::TagDelete => ref_delete_verb(root, &invocation.args, RefSort::Tag, out),
+        Verb::PlanDelete => plan_delete_verb(root, &invocation.args, out),
+        Verb::Upstream => upstream_verb(root, &invocation.args, out),
         Verb::Highlight => highlight_verb(repo, &invocation.args, out),
         Verb::Links => links_verb(repo, &invocation.args, out),
-        Verb::Fetch | Verb::Pull | Verb::Push | Verb::Sync => remote_verb(invocation, out),
+        Verb::Fetch | Verb::Pull | Verb::Push | Verb::Sync => remote_verb(root, invocation, out),
     }
 }
 
@@ -2495,9 +2496,13 @@ fn pull_verb(
 }
 
 /// Runs a verb that talks to the remote, with Ctrl+C and SIGTERM wired to its cancel flag.
-fn remote_verb(invocation: &Invocation, out: &mut Vec<u8>) -> Result<ExitCode> {
+fn remote_verb(
+    root: &std::path::Path,
+    invocation: &Invocation,
+    out: &mut Vec<u8>,
+) -> Result<ExitCode> {
     let cancel = interruptible_cancel()?;
-    let (repo, args) = (invocation.repo.as_path(), invocation.args.as_slice());
+    let (repo, args) = (root, invocation.args.as_slice());
     match invocation.verb {
         Verb::Fetch => fetch_verb(repo, args, &cancel, out),
         Verb::Pull => pull_verb(repo, args, &cancel, out),

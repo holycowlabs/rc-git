@@ -368,3 +368,22 @@ fn the_repository_is_usable_from_many_threads_at_once() {
         assert_eq!(worker.join().unwrap(), expected);
     }
 }
+
+#[test]
+fn discover_opens_the_repository_from_a_folder_inside_it() {
+    let fixture = Fixture::standard();
+    let found = LiveRepository::discover(fixture.path().join("src")).unwrap();
+    assert_eq!(
+        canonical_path::resolve(found.git_dir()),
+        canonical_path::resolve(&fixture.git_dir())
+    );
+
+    let empty = Fixture::empty_dir();
+    let error = LiveRepository::discover(empty.path()).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains(&empty.path().display().to_string()),
+        "{error}"
+    );
+}

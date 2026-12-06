@@ -55,6 +55,65 @@ fn head_prints_ref_and_commit() {
 }
 
 #[test]
+fn a_folder_inside_the_repository_names_it_absolute_or_relative() {
+    let fx = Fixture::standard();
+    let expected = format!("refs/heads/main\t{}\n", fx.rev_parse("HEAD"));
+    let inside = fx.path().join("src");
+    let absolute = rc_git(&["head", inside.to_str().unwrap()]);
+    assert!(absolute.status.success(), "{absolute:?}");
+    assert_eq!(stdout(&absolute), expected);
+    for (cwd, repo) in [
+        (fx.path(), "src"),
+        (inside.as_path(), "."),
+        (inside.as_path(), ".."),
+    ] {
+        let out = rc_git_command()
+            .current_dir(cwd)
+            .args(["head", repo])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{repo} from {}: {out:?}",
+            cwd.display()
+        );
+        assert_eq!(stdout(&out), expected);
+    }
+
+    let outside = Fixture::empty_dir();
+    let linked = outside.path().join("linked");
+    fx.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt",
+        linked.to_str().unwrap(),
+    ]);
+    let out = rc_git_command()
+        .current_dir(&linked)
+        .args(["head", "src"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "src from a linked worktree: {out:?}");
+    assert_eq!(
+        stdout(&out),
+        format!("refs/heads/wt\t{}\n", fx.rev_parse("HEAD"))
+    );
+}
+
+#[test]
+fn a_remote_verb_runs_from_a_folder_inside_the_repository() {
+    let fx = Fixture::standard();
+    fx.git(&["config", "branch.main.remote", "."]);
+    fx.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    let inside = fx.path().join("src");
+    let out = rc_git(&["fetch", inside.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("fetch\t.\tup to date"), "{out:?}");
+}
+
+#[test]
 fn refs_lists_kind_short_name_oid_full_name() {
     let fx = Fixture::standard();
     let path = fx.path().to_str().unwrap();

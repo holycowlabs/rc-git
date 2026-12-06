@@ -141,6 +141,15 @@ makes `Repository` `Send + Sync`.
 Opening costs a few reads: `HEAD`, `config`, the pack index headers. Packs are memory-mapped
 on demand.
 
+The app and the CLI open through `Repository::discover`, so a folder anywhere inside a
+repository opens that repository, as `git` finds it from a subfolder. It walks up from the folder
+with `gix::discover::upwards_opts`, which only checks each parent for a `.git` entry or a bare
+repository layout: no git config, and no environment but `$HOME`. It stops at the first repository (a submodule
+folder gives the submodule), at the edge of the folder's filesystem, and below `$HOME`: a
+repository at the home folder itself opens only when home is the folder given. The root it finds
+then goes through `Repository::open` with every check above. Tabs, recents and saved tabs record
+that root, so two folders of one repository share one tab. Guarded actions open the root alone.
+
 ## Selecting a ref
 
 `BrowserModel::attach` loads `refs()` and `head()` off the main thread. A repository with a

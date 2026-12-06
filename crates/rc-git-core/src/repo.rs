@@ -43,6 +43,12 @@ fn open_options() -> gix::open::Options {
     }
 }
 
+/// `$HOME` spelled as discovery walks, symlinks resolved, or `None` when unset or missing.
+fn home_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    std::fs::canonicalize(home).ok()
+}
+
 /// Where git looks for the global ignore file when no config names one:
 /// `$XDG_CONFIG_HOME/git/ignore` when that variable is set, else `$HOME/.config/git/ignore`.
 /// Only an absolute path is used, so gix never has to expand `~` or `%(prefix)` in it.
@@ -190,6 +196,43 @@ impl Repository {
             common_dir,
             work_dir,
         })
+    }
+
+    /// Opens the repository holding `path`: `path` itself when it is one, else the nearest
+    /// parent that is, as `git` finds it from a subfolder. A submodule folder gives the
+    /// submodule. The walk only looks for `.git` and bare-repository layouts; it reads no git
+    /// config and no environment but `$HOME`, stays on `path`'s filesystem, and never climbs
+    /// into the home folder, so a repository at home opens from home alone. The repository
+    /// found is then opened by [`Repository::open`], with all its checks.
+    ///
+    /// # Errors
+    /// [`Error::Open`] naming `path` when no repository holds it, or as [`Repository::open`]
+    /// for the one found.
+    pub fn discover(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let home = home_dir();
+        let options = gix::discover::upwards::Options {
+            trust: gix::discover::upwards::TrustPolicy::Assume(gix::sec::Trust::Full),
+            ceiling_dirs: home.iter().cloned().collect(),
+            match_ceiling_dir_or_error: false,
+            cross_fs: false,
+            ..Default::default()
+        };
+        // a relative start => gix answers a cwd-relative root, "" for the cwd itself
+        let Ok((found, _)) = std::path::absolute(path)
+            .map_err(drop)
+            .and_then(|start| gix::discover::upwards_opts(&start, options).map_err(drop))
+        else {
+            return Self::open(path);
+        };
+        let (git_dir, work_dir) = found.into_repository_and_work_tree_directories();
+        let root = work_dir.unwrap_or(git_dir);
+        // gix probes the ceiling folder itself, git does not => refuse a root at home here
+        let is_home = |dir: &Path| home.is_some() && std::fs::canonicalize(dir).ok() == home;
+        if is_home(&root) && !is_home(path) {
+            return Self::open(path);
+        }
+        Self::open(root)
     }
 
     /// This worktree's git directory: `.git` for the main worktree, `.git/worktrees/<name>`
