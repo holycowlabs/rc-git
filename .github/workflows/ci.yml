@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}   # PRs restore master's cache
       - run: cargo fmt --all -- --check
       - name: cargo clippy   # same check as check.sh: a ban path resolving to nothing only warns
         run: |
@@ -70,6 +72,8 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode_27.0.app
       - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}   # PRs restore master's cache; saving costs ~80 s on macOS
       - run: cargo test --locked --workspace   # fixtures under macOS git config and APFS
       - name: macOS-only crates   # GPUI crates and the CLI; excluded from the Linux job
         run: |
@@ -79,7 +83,9 @@ jobs:
             --no-deps --document-private-items
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: scripts/build-app.sh
+      - name: build-app.sh   # master pushes only: a third, optimized build of the tree, ~4 min
+        if: github.event_name == 'push'
+        run: scripts/build-app.sh
 
   scripts:
     name: Scripts and workflows
