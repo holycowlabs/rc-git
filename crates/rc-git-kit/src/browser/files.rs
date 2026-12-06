@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use gpui::{Context, Task};
+use gpui::{AppContext as _, Context, Task};
 use rc_git_core::bstr::{BString, ByteSlice};
 use rc_git_core::{
     BlobContent, DEFAULT_BLOB_LIMIT, EntryKind, Oid, TreeEntry, WorktreeListing, WorktreeStatus,
@@ -360,6 +360,37 @@ impl BrowserModel {
                 .worktree_entries(Some(root), &dir)
                 .map(|listing| rows(&listing))
         })
+    }
+
+    /// The rows of one directory of what the tree browses: a working-tree directory by
+    /// `path` when it browses the files on disk, else the tree object `tree`, or the root tree
+    /// when `tree` is `None`. `None` when nothing is browsed.
+    ///
+    /// # Errors
+    /// The task fails as [`Self::worktree_rows`] or [`Self::children`] does.
+    pub fn dir_rows(
+        &self,
+        tree: Option<Oid>,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<ReadResult<Vec<BrowseRow>>>> {
+        let tree = tree.or(self.root_tree)?;
+        if self.browsing_working_tree {
+            return Some(self.worktree_rows(path, cx));
+        }
+        let listing = self.children(tree, cx);
+        Some(cx.background_spawn(async move {
+            listing.await.map(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| BrowseRow {
+                        entry: entry.clone(),
+                        status: None,
+                        missing: false,
+                    })
+                    .collect()
+            })
+        }))
     }
 
     /// Children of a directory, from the cache when possible. Safe for any tree id, including

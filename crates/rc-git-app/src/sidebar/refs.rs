@@ -2,7 +2,7 @@
 //! grouped by namespace in natural order, and the refs whose target could not be read. History
 //! shows it in the sidebar as a folder tree whose nodes collapse and hide; Files shows it flat
 //! in the ⌘B picker under the banner. Grouping, order, matching and the Return pick come from
-//! [`RefList`], the tree from [`ref_tree`].
+//! [`RefList`], the tree from [`ref_tree`](rc_git_kit::ref_tree).
 
 use std::ops::Range;
 
@@ -17,13 +17,13 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Sizable};
-use rc_git_core::{BrokenRef, EntryKind, RefEntry};
+use rc_git_core::{EntryKind, RefEntry};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::picker;
 use rc_git_kit::platform::stores::RefTreeStore;
-use rc_git_kit::ref_filter::{RefList, UNREADABLE_TITLE, query, working_tree_matches};
+use rc_git_kit::ref_filter::{RefList, RefRow as Row, query, ref_rows};
 use rc_git_kit::ref_menu::{RefMenu, RefMenuAction, ref_menu};
-use rc_git_kit::ref_tree::{self, RefNode, RefTreeRow, RefTreeState};
+use rc_git_kit::ref_tree::{RefNode, RefTreeRow, RefTreeState};
 
 use crate::icons::{Glyph, icon, is_accented, ref_tint};
 use crate::search::{PanelKey, keys};
@@ -43,29 +43,6 @@ pub enum RefListEvent {
     Dismissed,
     /// The context menu asked for a mutating action on a ref.
     Action(RefMenuAction, RefEntry),
-}
-
-/// One row of the list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Row {
-    WorkingTree,
-    Header(&'static str),
-    Ref(RefEntry),
-    Node(RefTreeRow),
-    Unreadable(BrokenRef),
-}
-
-impl Row {
-    fn entry(&self) -> Option<&RefEntry> {
-        match self {
-            Self::Ref(entry)
-            | Self::Node(RefTreeRow {
-                node: RefNode::Ref(entry),
-                ..
-            }) => Some(entry),
-            Self::WorkingTree | Self::Header(_) | Self::Node(_) | Self::Unreadable(_) => None,
-        }
-    }
 }
 
 /// The ref list of one window.
@@ -219,27 +196,12 @@ impl RefListView {
         let has_work_dir = model
             .repository()
             .is_some_and(|repository| repository.work_dir().is_some());
-        let mut rows = Vec::new();
-        if has_work_dir && working_tree_matches(&filter) {
-            rows.push(Row::WorkingTree);
-        }
-        let sections = list.sections(&filter);
-        if self.tree.is_some() {
-            let filtering = query(&filter).is_some();
-            let tree = ref_tree::rows(&sections, &self.tree_state, filtering);
-            rows.extend(tree.into_iter().map(Row::Node));
-        } else {
-            for section in sections {
-                rows.push(Row::Header(section.title));
-                rows.extend(section.refs.into_iter().map(Row::Ref));
-            }
-        }
-        let unreadable = list.unreadable(&filter);
-        if !unreadable.is_empty() {
-            rows.push(Row::Header(UNREADABLE_TITLE));
-            rows.extend(unreadable.into_iter().map(Row::Unreadable));
-        }
-        self.rows = rows;
+        self.rows = ref_rows(
+            &list,
+            has_work_dir,
+            &filter,
+            self.tree.as_ref().map(|_| &self.tree_state),
+        );
         self.highlight = self.initial_highlight(&list, &filter, cx);
         if let Some(row) = self.highlight {
             self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -363,15 +325,7 @@ impl RefListView {
 
     fn is_current(&self, row: &Row, cx: &Context<Self>) -> bool {
         let model = self.model.read(cx);
-        if *row == Row::WorkingTree {
-            return model.browsing_working_tree();
-        }
-        row.entry().is_some_and(|entry| {
-            !model.browsing_working_tree()
-                && model
-                    .selected_ref()
-                    .is_some_and(|selected| selected.full_name == entry.full_name)
-        })
+        row.is_current(model.browsing_working_tree(), model.selected_ref())
     }
 
     fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {

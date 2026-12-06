@@ -5,6 +5,7 @@
 use rc_git_core::{BrokenRef, CommitFilter, CommitSummary, RefEntry, RefKind, RefListing};
 
 use crate::natural_sort;
+use crate::ref_tree::{self, RefNode, RefTreeRow, RefTreeState};
 
 /// One group of the ref list: a title and its refs in natural order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,6 +145,85 @@ impl RefList {
         }
         best.map(|(entry, _)| entry.clone())
     }
+}
+
+/// One row of the ref list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefRow {
+    /// The Working Tree row.
+    WorkingTree,
+    /// A section title.
+    Header(&'static str),
+    /// A ref.
+    Ref(RefEntry),
+    /// A section, folder or ref of the folder tree.
+    Node(RefTreeRow),
+    /// A ref whose target could not be read; listed, never picked.
+    Unreadable(BrokenRef),
+}
+
+impl RefRow {
+    /// Whether this row names what the tree browses: the Working Tree row while it browses
+    /// the files on disk, else the selected ref's row.
+    #[must_use]
+    pub fn is_current(&self, browsing_working_tree: bool, selected: Option<&RefEntry>) -> bool {
+        if *self == Self::WorkingTree {
+            return browsing_working_tree;
+        }
+        self.entry().is_some_and(|entry| {
+            !browsing_working_tree
+                && selected.is_some_and(|selected| selected.full_name == entry.full_name)
+        })
+    }
+
+    /// The ref the row picks: a ref row, flat or in the tree.
+    #[must_use]
+    pub fn entry(&self) -> Option<&RefEntry> {
+        match self {
+            Self::Ref(entry)
+            | Self::Node(RefTreeRow {
+                node: RefNode::Ref(entry),
+                ..
+            }) => Some(entry),
+            Self::WorkingTree | Self::Header(_) | Self::Node(_) | Self::Unreadable(_) => None,
+        }
+    }
+}
+
+/// The ref list's rows under `filter`: the Working Tree row when there is a working directory
+/// and it matches, the sections (as the folder tree `tree` collapses and hides, or flat, each
+/// non-empty section under its title), then the unreadable refs under [`UNREADABLE_TITLE`].
+#[must_use]
+pub fn ref_rows(
+    list: &RefList,
+    has_work_dir: bool,
+    filter: &str,
+    tree: Option<&RefTreeState>,
+) -> Vec<RefRow> {
+    let mut rows = Vec::new();
+    if has_work_dir && working_tree_matches(filter) {
+        rows.push(RefRow::WorkingTree);
+    }
+    let sections = list.sections(filter);
+    if let Some(state) = tree {
+        let filtering = query(filter).is_some();
+        rows.extend(
+            ref_tree::rows(&sections, state, filtering)
+                .into_iter()
+                .map(RefRow::Node),
+        );
+    } else {
+        for section in sections {
+            rows.push(RefRow::Header(section.title));
+            rows.extend(section.refs.into_iter().map(RefRow::Ref));
+        }
+    }
+    let unreadable = list.unreadable(filter);
+    if !unreadable.is_empty() {
+        rows.push(RefRow::Header(UNREADABLE_TITLE));
+        rows.extend(unreadable.into_iter().map(RefRow::Unreadable));
+    }
+    rows
 }
 
 /// The filter as matching uses it: trimmed and lowercased, or `None` when it is blank and so
