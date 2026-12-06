@@ -69,13 +69,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo xcode-select -s /Applications/Xcode_27.0.app
-      - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # A pull request that touches only docs, scripts, agent rules or other workflows skips the
+      # build and still passes this required check. Tests read CHANGELOG.md, so it counts as code.
+      - name: changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          # --no-renames lists both sides of a move, so code moved into docs/ still builds;
+          # a failed diff stops the step here instead of reading as "no changes"
+          changed=$(git diff --no-renames --name-only "$BASE" HEAD)
+          if printf '%s\n' "$changed" | awk '
+            /^(CHANGELOG\.md|\.github\/workflows\/ci\.yml)$/ { code = 1 }
+            !/^(docs|scripts|\.claude|\.github)\// && !/^[^\/]*\.md$/ { code = 1 }
+            END { exit !code }'; then
+            echo build=true >> "$GITHUB_OUTPUT"
+          else
+            echo build=false >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.build != 'false'
+        run: sudo xcode-select -s /Applications/Xcode_27.0.app
+      - if: steps.changes.outputs.build != 'false'
+        run: rustup toolchain install   # the channel and components in rust-toolchain.toml
+      - if: steps.changes.outputs.build != 'false'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}   # PRs restore master's cache; saving costs ~80 s on macOS
-      - run: cargo test --locked --workspace   # fixtures under macOS git config and APFS
+      - if: steps.changes.outputs.build != 'false'
+        run: cargo test --locked --workspace   # fixtures under macOS git config and APFS
       - name: macOS-only crates   # GPUI crates and the CLI; excluded from the Linux job
+        if: steps.changes.outputs.build != 'false'
         run: |
           cargo clippy --locked -p rc-git-kit -p rc-git-app -p rc-git-mac -p rc-git-cli \
             --all-targets --all-features -- -D warnings
