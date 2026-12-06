@@ -240,3 +240,33 @@ fn mouse_buttons_and_swipes_name_a_direction() {
     assert_eq!(Direction::from_swipe(-0.4), Some(Direction::Forward));
     assert_eq!(Direction::from_swipe(0.0), None);
 }
+
+#[test]
+fn a_tab_reopens_on_its_last_pane_and_changes_needs_a_working_tree() {
+    assert_eq!(ContentMode::reopened(None, true), ContentMode::Files);
+    assert_eq!(
+        ContentMode::reopened(Some(ContentMode::History), false),
+        ContentMode::History
+    );
+    assert_eq!(
+        ContentMode::reopened(Some(ContentMode::Changes), true),
+        ContentMode::Changes
+    );
+    assert_eq!(
+        ContentMode::reopened(Some(ContentMode::Changes), false),
+        ContentMode::Files,
+        "a bare repository has no changes to list"
+    );
+}
+
+#[test]
+fn a_pane_reads_back_from_its_saved_name() {
+    for mode in [
+        ContentMode::Files,
+        ContentMode::History,
+        ContentMode::Changes,
+    ] {
+        assert_eq!(ContentMode::named(mode.as_str()), Some(mode));
+    }
+    assert_eq!(ContentMode::named("timeline"), None);
+}

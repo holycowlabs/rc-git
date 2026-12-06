@@ -30,7 +30,7 @@ use gpui_component::resizable::{
 };
 use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
-use rc_git_kit::platform::stores::{RefTreeStore, SharedSettings};
+use rc_git_kit::platform::stores::{RefTreeStore, SharedSettings, WorktreeStateStore};
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
 use rc_git_kit::sync::{SyncEvent, SyncModel};
@@ -433,6 +433,12 @@ impl RepoWindow {
             .detach();
         }
         self.show_changes(changes_source, watchers, window, cx);
+        let saved =
+            WorktreeStateStore::new(Arc::clone(&self.settings), &repository.tab_path).screen();
+        let mode = ContentMode::reopened(saved, self.has_work_dir);
+        if mode != self.mode {
+            self.set_mode(mode, cx);
+        }
         let tab_path = repository.tab_path.clone();
         self.pull_requests
             .update(cx, |model, cx| model.attach(tab_path, cx))
@@ -537,6 +543,12 @@ impl RepoWindow {
         self.pull_requests
             .update(cx, |model, cx| model.set_page_visible(false, cx));
         self.mode = mode;
+        if let Some(shown) = &self.shown
+            && let Err(error) =
+                WorktreeStateStore::new(Arc::clone(&self.settings), &shown.path).save_screen(mode)
+        {
+            crate::log::error(&error.to_string());
+        }
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_mode(mode, cx));
         self.sync_changes_visibility(cx);

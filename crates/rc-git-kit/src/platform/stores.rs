@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::back_forward::ContentMode;
 use crate::change_tree::ChangeGrouping;
 use crate::commit_identity::{CommitIdentity, SavedIdentities, SavedIdentity, standardized_path};
 use crate::layout_policy::{HistoryColumn, SavedHistoryColumns};
@@ -480,6 +481,70 @@ impl RefTreeStore {
     fn repositories(&self) -> BTreeMap<String, Value> {
         match self.settings.value(keys::REF_TREE) {
             Some(Value::Dict(repositories)) => repositories,
+            Some(_) | None => BTreeMap::new(),
+        }
+    }
+}
+
+/// What a tab remembers about one worktree between launches, keyed by the tab's path so each
+/// worktree of a repository keeps its own. Each worktree's entry is a dictionary of fields; a
+/// save rewrites only its own field, so a field another build added survives.
+pub struct WorktreeStateStore {
+    settings: SharedSettings,
+    worktree: String,
+}
+
+const SCREEN: &str = "screen";
+
+impl WorktreeStateStore {
+    /// The state kept in `settings` for the tab whose path is `tab_path`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, tab_path: &str) -> Self {
+        Self {
+            settings,
+            worktree: standardized_path(tab_path),
+        }
+    }
+
+    /// The pane the tab was last on; `None` when none was saved or the saved name is unknown.
+    #[must_use]
+    pub fn screen(&self) -> Option<ContentMode> {
+        match self.fields().get(SCREEN) {
+            Some(Value::String(name)) => ContentMode::named(name),
+            Some(_) | None => None,
+        }
+    }
+
+    /// Remembers `mode` as the pane the tab is on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::WORKTREE_STATE`] when it could not be saved.
+    pub fn save_screen(&self, mode: ContentMode) -> Result<(), SettingsError> {
+        let mut worktrees = self.worktrees();
+        let mut fields = match worktrees.remove(&self.worktree) {
+            Some(Value::Dict(fields)) => fields,
+            Some(_) | None => BTreeMap::new(),
+        };
+        let screen = Value::String(mode.as_str().to_owned());
+        if fields.get(SCREEN) == Some(&screen) {
+            return Ok(());
+        }
+        fields.insert(SCREEN.to_owned(), screen);
+        worktrees.insert(self.worktree.clone(), Value::Dict(fields));
+        self.settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(worktrees)))
+    }
+
+    fn fields(&self) -> BTreeMap<String, Value> {
+        match self.worktrees().remove(&self.worktree) {
+            Some(Value::Dict(fields)) => fields,
+            Some(_) | None => BTreeMap::new(),
+        }
+    }
+
+    fn worktrees(&self) -> BTreeMap<String, Value> {
+        match self.settings.value(keys::WORKTREE_STATE) {
+            Some(Value::Dict(worktrees)) => worktrees,
             Some(_) | None => BTreeMap::new(),
         }
     }
@@ -1150,5 +1215,69 @@ mod tests {
             RefTreeStore::new(settings, "/code/app/.git").load(),
             RefTreeState::default()
         );
+    }
+
+    #[test]
+    fn each_worktree_reads_back_its_own_screen() {
+        let settings = scratch();
+        WorktreeStateStore::new(settings.clone(), "/code/app")
+            .save_screen(ContentMode::History)
+            .unwrap();
+        WorktreeStateStore::new(settings.clone(), "/code/app-wt")
+            .save_screen(ContentMode::Changes)
+            .unwrap();
+        assert_eq!(
+            WorktreeStateStore::new(settings.clone(), "/code/app/").screen(),
+            Some(ContentMode::History)
+        );
+        assert_eq!(
+            WorktreeStateStore::new(settings.clone(), "/code/app-wt").screen(),
+            Some(ContentMode::Changes)
+        );
+        assert_eq!(
+            WorktreeStateStore::new(settings, "/code/other").screen(),
+            None
+        );
+    }
+
+    #[test]
+    fn saving_the_screen_keeps_fields_another_build_wrote() {
+        let settings = scratch();
+        let saved = BTreeMap::from([(
+            "/code/app".to_owned(),
+            Value::Dict(BTreeMap::from([
+                ("screen".to_owned(), Value::String("timeline".to_owned())),
+                ("theme".to_owned(), Value::String("dark".to_owned())),
+            ])),
+        )]);
+        settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(saved)))
+            .unwrap();
+        let store = WorktreeStateStore::new(settings.clone(), "/code/app");
+        assert_eq!(store.screen(), None, "an unknown screen name reads as none");
+        store.save_screen(ContentMode::Files).unwrap();
+        let Some(Value::Dict(worktrees)) = settings.value(keys::WORKTREE_STATE) else {
+            panic!("saved state is a dictionary");
+        };
+        assert_eq!(
+            worktrees.get("/code/app"),
+            Some(&Value::Dict(BTreeMap::from([
+                ("screen".to_owned(), Value::String("files".to_owned())),
+                ("theme".to_owned(), Value::String("dark".to_owned())),
+            ])))
+        );
+    }
+
+    #[test]
+    fn a_worktree_entry_of_the_wrong_shape_reads_as_no_screen() {
+        let settings = scratch();
+        let saved = BTreeMap::from([("/code/app".to_owned(), Value::String("history".to_owned()))]);
+        settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(saved)))
+            .unwrap();
+        let store = WorktreeStateStore::new(settings, "/code/app");
+        assert_eq!(store.screen(), None);
+        store.save_screen(ContentMode::History).unwrap();
+        assert_eq!(store.screen(), Some(ContentMode::History));
     }
 }

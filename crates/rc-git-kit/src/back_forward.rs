@@ -19,6 +19,37 @@ pub enum ContentMode {
     Changes,
 }
 
+impl ContentMode {
+    /// The name the mode is saved under.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::History => "history",
+            Self::Changes => "changes",
+        }
+    }
+
+    /// The mode saved as `name`; `None` for a name this build does not know.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Files, Self::History, Self::Changes]
+            .into_iter()
+            .find(|mode| mode.as_str() == name)
+    }
+
+    /// The pane a tab opens on: the one it was last on, or Files when there is none, or when
+    /// it was Changes and the repository has no working tree to list.
+    #[must_use]
+    pub fn reopened(saved: Option<Self>, has_work_dir: bool) -> Self {
+        match saved {
+            Some(Self::Changes) if !has_work_dir => Self::Files,
+            Some(mode) => mode,
+            None => Self::Files,
+        }
+    }
+}
+
 /// What a tab's tree pane browses.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum BrowsedTree {

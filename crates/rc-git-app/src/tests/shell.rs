@@ -13,7 +13,9 @@ use rc_git_kit::file_tree::ViewKind;
 use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
-use rc_git_kit::platform::stores::{SettingsTabStore, SubviewFrame, WrapLinesPreference};
+use rc_git_kit::platform::stores::{
+    SettingsTabStore, SharedSettings, SubviewFrame, WorktreeStateStore, WrapLinesPreference,
+};
 use rc_git_kit::tabs::OpenTabs;
 use rc_git_kit::window_geometry::sidebar_frames;
 
@@ -443,6 +445,63 @@ fn the_restore_reopens_saved_tabs_in_order_and_names_the_failures(cx: &mut TestA
         [false, true, false],
         "the selected tab names the failure"
     );
+}
+
+#[gpui::test]
+fn a_restored_tab_opens_on_the_pane_it_was_last_on(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let saved = vec![
+        "/repo/a".to_owned(),
+        "/repo/b".to_owned(),
+        "/repo/c".to_owned(),
+    ];
+    OpenTabs::new(SettingsTabStore::new(settings.clone())).save(&saved, 0);
+    let shared: SharedSettings = settings.clone();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/b")
+        .save_screen(ContentMode::History)
+        .unwrap();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/c")
+        .save_screen(ContentMode::Changes)
+        .unwrap();
+    let harness = harness_with(
+        cx,
+        &[
+            ("/repo/a", repo()),
+            ("/repo/b", repo()),
+            ("/repo/c", repo()),
+        ],
+        &settings,
+    );
+    harness.shell.update(cx, Shell::restore_tabs);
+    cx.run_until_parked();
+    let tabs = cx.read(|cx| harness.shell.read(cx).windows().to_vec());
+    let modes: Vec<ContentMode> =
+        cx.read(|cx| tabs.iter().map(|tab| tab.view.read(cx).mode()).collect());
+    assert_eq!(
+        modes,
+        [ContentMode::Files, ContentMode::History, ContentMode::Files],
+        "nothing saved opens Files; Changes needs a working tree"
+    );
+    tabs[0]
+        .view
+        .update(cx, |view, cx| view.switch_mode(ContentMode::History, cx));
+    assert_eq!(
+        WorktreeStateStore::new(shared, "/repo/a").screen(),
+        Some(ContentMode::History),
+        "a pane switch is remembered for the next open"
+    );
+}
+
+#[gpui::test]
+fn opening_a_repository_again_shows_the_pane_it_was_last_on(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let shared: SharedSettings = settings.clone();
+    WorktreeStateStore::new(shared, "/repo/a")
+        .save_screen(ContentMode::History)
+        .unwrap();
+    let harness = harness_with(cx, &[("/repo/a", repo())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::History);
 }
 
 #[gpui::test]
