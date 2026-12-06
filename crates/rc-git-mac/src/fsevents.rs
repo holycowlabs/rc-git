@@ -90,6 +90,7 @@ impl Handler {
             Filter::Worktree(filter) => filter.any_relevant(paths),
         };
         if relevant {
+            eprintln!("FIRED {paths:?}");
             (self.on_change)();
         }
     }
@@ -145,6 +146,9 @@ unsafe extern "C" fn stream_callback(
                 strings.push(text.to_owned());
             }
         }
+        let fl = std::slice::from_raw_parts(_flags, strings.len());
+        let id = std::slice::from_raw_parts(_ids, strings.len());
+        for ((p, f), i) in strings.iter().zip(fl).zip(id) { eprintln!("EV {i} {f:#x} {p}"); }
         handler.handle(&strings);
     }
 }

@@ -171,3 +171,27 @@ fn the_factory_makes_live_watchers() {
     fixture.git(&["update-ref", "refs/heads/z", "HEAD"]);
     assert!(fired.recv_timeout(BOUND).is_ok());
 }
+
+#[test]
+fn probe_pruned_folder_loop() {
+    let mut fails = 0;
+    for round in 0..40 {
+        let fixture = Fixture::standard();
+        let repository = Repository::open(fixture.path()).unwrap();
+        let (fired, on_change) = signal();
+        let watcher = worktree_watcher(&repository, on_change);
+        fixture.write("target/keep.txt", b"x\n");
+        watcher.set_pruned_dirs(&["target".to_owned()], &[]);
+        eprintln!("PROBE round {round} start");
+        watcher.start().unwrap();
+        fixture.write("target/debug.o", b"object\n");
+        if fired.recv_timeout(Duration::from_secs(1)).is_ok() {
+            fails += 1;
+            eprintln!("PROBE round {round} FIRED EARLY");
+        }
+        fixture.write("src/new.rs", b"fn x() {}\n");
+        assert!(fired.recv_timeout(BOUND).is_ok());
+        eprintln!("PROBE round {round} end");
+    }
+    assert_eq!(fails, 0, "PROBE fails");
+}
