@@ -163,7 +163,9 @@ offending commit with an interactive rebase, then push again.
 doc, all but the GPUI crates), cargo deny, macOS (`cargo test --workspace`, clippy and doc for
 rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh` on master pushes only), and
 scripts (shellcheck, shfmt, actionlint, zizmor, the changelog check). Pull requests restore the
-Rust cache from master and never save one. Actions are pinned to commit hashes; Dependabot bumps
+Rust cache from master and never save one. A pull request that touches only `docs/`,
+`scripts/`, `.claude/`, other workflows or top-level Markdown (not `CHANGELOG.md`, which tests
+read) skips the macOS build, and the required check still passes. Actions are pinned to commit hashes; Dependabot bumps
 them and Cargo dependencies weekly.
 
 ## Versions
