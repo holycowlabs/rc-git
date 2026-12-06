@@ -37,6 +37,10 @@ pub const GITHUB_REPOSITORY_ACCOUNTS: &str = "rc-git.githubRepositoryAccounts";
 /// directory; rc-git's own key.
 pub const REF_TREE: &str = "rc-git.refTree";
 
+/// What the app does when a new build replaces its bundle: `relaunch` or `banner`; rc-git's
+/// own key.
+pub const NEW_BUILD_ACTION: &str = "rc-git.newBuildAction";
+
 /// The main window's frame autosave name (`MainWindowController.swift`).
 pub const MAIN_WINDOW_FRAME: &str = "rc-git.window";
 /// The update window's frame autosave name (`UpdateWindowController.swift`).
@@ -67,7 +71,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -83,6 +87,7 @@ pub const ALL: [&str; 15] = [
     GITHUB_ACCOUNTS,
     GITHUB_REPOSITORY_ACCOUNTS,
     REF_TREE,
+    NEW_BUILD_ACTION,
 ];
 
 #[cfg(test)]
@@ -109,6 +114,7 @@ mod tests {
                 "rc-git.githubAccounts",
                 "rc-git.githubRepositoryAccounts",
                 "rc-git.refTree",
+                "rc-git.newBuildAction",
             ]
         );
     }

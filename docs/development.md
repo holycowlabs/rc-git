@@ -140,6 +140,29 @@ re-prompts for each remote host's stored token ("Always Allow" makes it once per
 A stable signing identity in `scripts/build-app.sh` is the real fix; until then the prompt
 churn is expected during development.
 
+### Auto reload
+
+A stamped bundle also watches its checkout (`FSEvents` on the checkout, `target/`, `build/` and
+`.git/` excluded). When `scripts/build-app.sh` run from a terminal replaces `RCGit.app` there,
+the app reads the new bundle's `Info.plist` from disk and compares its stamp with its own. A
+different, complete stamp is a new build; a bundle caught between the script's two renames reads
+unstamped and is ignored.
+
+Settings ▸ New Builds picks what happens next. Checked (the default), the app relaunches into the
+new build as soon as nothing is in progress, with the same tab hand-off as Rebuild and Relaunch.
+Unchecked, every repository window shows a banner with an Update button instead. A relaunch
+waits, banner shown, while any window has a sync, a guarded write (checkout, commit, stash) or a
+pull request action (merge, auto-merge, re-run, branch delete) running, a sheet open or a commit
+message typed, or while the Settings window shows the GitHub sign-in; it looks again every 2
+seconds and relaunches
+once all are clear, unless Settings switched to the banner meanwhile. A relaunch that fails
+leaves the banner and does not retry by itself. Bundle changes during the app's own Rebuild and
+Relaunch are ignored, since that relaunches by itself.
+
+Relaunch soon: once its bundle is replaced, the old process is half-broken. The system's open
+and save panels check the caller's code identity against its bundle on disk and refuse
+("Unable to display open panel ... Connection interrupted"), so ⌘O does nothing until Update.
+
 ## Changelog
 
 `CHANGELOG.md` at the root lists user-visible changes, newest first: one `## YYYY-MM-DD`

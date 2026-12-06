@@ -195,6 +195,20 @@ impl UpdateModel {
     /// Runs the whole update; the task resolves once it has settled. Does nothing while an
     /// attempt runs.
     pub fn start(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.begin(true, cx)
+    }
+
+    /// Relaunches into a bundle rebuilt outside the app (`scripts/build-app.sh` run by
+    /// hand): only the relaunch step, with the same tab hand-off and the same reclaim on
+    /// failure as a full update. Does nothing while an attempt runs or once relaunching.
+    pub fn relaunch_new_build(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if self.state == UpdateState::Installed {
+            return Task::ready(());
+        }
+        self.begin(false, cx)
+    }
+
+    fn begin(&mut self, rebuild: bool, cx: &mut Context<Self>) -> Task<()> {
         if self.is_busy() || self.running {
             return Task::ready(());
         }
@@ -206,7 +220,7 @@ impl UpdateModel {
         self.cancel = Some(Arc::clone(&cancel));
         let (done, finished) = oneshot::channel();
         cx.spawn(async move |this, cx| {
-            run::run(&this, cancel, cx).await;
+            run::run(&this, cancel, rebuild, cx).await;
             // The same turn that settled the state, so the model is never idle while still
             // holding a finished attempt.
             let _ = this.update(cx, |model, _| {

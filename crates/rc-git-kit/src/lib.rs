@@ -45,6 +45,7 @@ pub mod menu_shortcuts;
 pub mod models;
 pub mod natural_sort;
 pub mod navigator;
+pub mod new_build;
 pub mod oneshot;
 pub mod path_search;
 pub mod path_search_session;

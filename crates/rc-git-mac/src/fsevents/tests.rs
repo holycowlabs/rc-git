@@ -171,3 +171,15 @@ fn the_factory_makes_live_watchers() {
     fixture.git(&["update-ref", "refs/heads/z", "HEAD"]);
     assert!(fired.recv_timeout(BOUND).is_ok());
 }
+
+#[test]
+fn a_new_bundle_in_the_checkout_fires_and_other_writes_do_not() {
+    let fixture = Fixture::standard();
+    let (fired, on_change) = signal();
+    let watcher = FsEventsWatchers.bundle_watcher(&text(fixture.path()), on_change);
+    watcher.start().unwrap();
+    fixture.write("src/main.rs", b"fn main() {}\n");
+    assert!(fired.recv_timeout(Duration::from_secs(2)).is_err());
+    fixture.write("RCGit.app/Contents/Info.plist", b"<plist/>\n");
+    assert!(fired.recv_timeout(BOUND).is_ok());
+}

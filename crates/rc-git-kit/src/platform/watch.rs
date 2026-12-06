@@ -19,6 +19,9 @@ use crate::canonical_path;
 pub const REF_LATENCY: Duration = Duration::from_millis(200);
 /// How long the worktree watcher's stream coalesces events after the first (`latency: 0.5`).
 pub const WORKTREE_LATENCY: Duration = Duration::from_millis(500);
+/// How long the bundle watcher's stream coalesces events: `scripts/build-app.sh` swaps the
+/// bundle with two renames, and one window covers both.
+pub const BUNDLE_LATENCY: Duration = Duration::from_secs(1);
 
 /// What a watcher calls when a relevant event arrives. Fires on the watcher's own thread or
 /// queue; hop to the main thread before touching a model.
@@ -292,6 +295,60 @@ impl WorktreeFilter {
     }
 }
 
+/// Whether an event at `path` touches the app bundle `scripts/build-app.sh` writes in the
+/// checkout at `source_root`: [`AppBuild::BUNDLE_NAME`] itself or anything inside it.
+///
+/// [`AppBuild::BUNDLE_NAME`]: crate::app_build::AppBuild::BUNDLE_NAME
+#[must_use]
+pub fn is_bundle_relevant(path: &str, source_root: &str) -> bool {
+    let bundle = crate::app_build::AppBuild::BUNDLE_NAME;
+    relative(path, source_root).is_some_and(|rest| {
+        rest.strip_prefix(bundle)
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+    })
+}
+
+/// The bundle watcher's filter over the resolved checkout a build came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleFilter {
+    source_root: String,
+}
+
+impl BundleFilter {
+    /// Resolves the checkout to the spelling `FSEvents` reports.
+    #[must_use]
+    pub fn new(source_root: &str) -> Self {
+        Self {
+            source_root: normalized(&resolved(source_root)).to_owned(),
+        }
+    }
+
+    /// The directory the stream is rooted at: the checkout, since the bundle itself is
+    /// replaced, not edited.
+    #[must_use]
+    pub fn watched_path(&self) -> &str {
+        &self.source_root
+    }
+
+    /// The checkout directories whose churn never names the bundle: cargo's output, the
+    /// staging folder and the git directory.
+    #[must_use]
+    pub fn excluded_paths(&self) -> Vec<String> {
+        ["target", "build", ".git"]
+            .iter()
+            .map(|sub| format!("{}/{sub}", self.source_root))
+            .collect()
+    }
+
+    /// Whether any of `paths` is relevant.
+    #[must_use]
+    pub fn any_relevant(&self, paths: &[String]) -> bool {
+        paths
+            .iter()
+            .any(|path| is_bundle_relevant(path, &self.source_root))
+    }
+}
+
 /// A running or stopped watcher. Dropping it stops it.
 pub trait Watcher: Send + Sync {
     /// Starts delivering events. Later calls do nothing while a stream is running; after a
@@ -317,11 +374,16 @@ pub trait WatcherFactory: Send + Sync {
 
     /// A watcher reporting when the change list of `dirs` may be stale.
     fn worktree_watcher(&self, dirs: &WorktreeDirs, on_change: OnChange) -> Box<dyn Watcher>;
+
+    /// A watcher reporting when the app bundle in the checkout at `source_root` may have
+    /// been replaced by a new build.
+    fn bundle_watcher(&self, source_root: &str, on_change: OnChange) -> Box<dyn Watcher>;
 }
 
 enum ManualFilter {
     Refs(RefFilter),
     Worktree(WorktreeFilter),
+    Bundle(BundleFilter),
 }
 
 struct ManualState {
@@ -338,6 +400,7 @@ impl ManualState {
         let relevant = match &self.filter {
             ManualFilter::Refs(filter) => filter.any_relevant(paths),
             ManualFilter::Worktree(filter) => filter.any_relevant(paths),
+            ManualFilter::Bundle(filter) => filter.any_relevant(paths),
         };
         if relevant {
             (self.on_change)();
@@ -460,6 +523,13 @@ impl WatcherFactory for ManualWatchers {
 
     fn worktree_watcher(&self, dirs: &WorktreeDirs, on_change: OnChange) -> Box<dyn Watcher> {
         self.make(ManualFilter::Worktree(WorktreeFilter::new(dirs)), on_change)
+    }
+
+    fn bundle_watcher(&self, source_root: &str, on_change: OnChange) -> Box<dyn Watcher> {
+        self.make(
+            ManualFilter::Bundle(BundleFilter::new(source_root)),
+            on_change,
+        )
     }
 }
 

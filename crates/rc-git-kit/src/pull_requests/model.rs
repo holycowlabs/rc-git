@@ -911,6 +911,13 @@ impl PullRequestsModel {
         delete_branch_control(tab, self.linked().is_some())
     }
 
+    /// Whether any guarded action has not finished, under any link: one started before a
+    /// relink may still have a request in flight.
+    #[must_use]
+    pub fn has_running_flow(&self) -> bool {
+        self.flows.iter().any(|flow| flow.flow.is_running())
+    }
+
     /// Tab `number`'s guarded action, once started under the current link.
     #[must_use]
     pub fn tab_flow(&self, number: u64) -> Option<&TabFlow> {

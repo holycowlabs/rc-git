@@ -837,3 +837,19 @@ fn copy_command_opens_nothing(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some(reconcile_command(PATH).as_str()));
     assert!(runner.commands().is_empty());
 }
+
+#[gpui::test]
+fn a_typed_commit_message_keeps_a_new_build_waiting(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    assert!(!cx.read(|cx| opened.window.read(cx).is_busy(cx)));
+    let list = cx.read(|cx| {
+        let window = opened.window.read(cx);
+        let parts = window.changes().unwrap_or_else(|| panic!("no Changes"));
+        parts.list.clone()
+    });
+    let mut visual = opened.visual(cx);
+    list.update_in(&mut visual, |list, window, cx| {
+        list.set_message("half a thought", window, cx);
+    });
+    assert!(cx.read(|cx| opened.window.read(cx).is_busy(cx)));
+}
