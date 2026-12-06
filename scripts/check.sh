@@ -80,6 +80,15 @@ if grep -rln 'clippy::disallowed_methods' crates/rc-git-guard/src |
     'make the write a Writer method (see .claude/rules/guard.md)' >&2
   exit 1
 fi
+step "debug log write funnel"
+# The app's one file write outside the guard is the debug log; process.rs holds the bounded
+# runner's spawn. Test files may plant fixtures.
+if grep -rln 'clippy::disallowed_methods' crates/rc-git-mac/src crates/rc-git-kit/src crates/rc-git-app/src |
+  grep -vE '^crates/rc-git-mac/src/(debug_log\.rs|process\.rs)$|(^|/)tests(\.rs|/)'; then
+  echo 'error: a disallowed-methods opt-out sits outside rc-git-mac/src/debug_log.rs;' \
+    'route the write through DebugLog or the guard (see docs/safety.md)' >&2
+  exit 1
+fi
 step "curl confined to the GitHub client"
 # libcurl is called directly only by the GitHub API client, which fixes https-only, no
 # redirects, the caps and the timeouts in one place (docs/safety.md, "GitHub API"). clippy.toml

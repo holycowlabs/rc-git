@@ -87,6 +87,29 @@ model; pass `--config-path <dir>` so your own settings do not change the output.
 `cargo run -p rc-git-cli -- render <repo> --out shot.png [--view history]` saves the window
 itself as a PNG, drawn off screen.
 
+## Debug log
+
+Set `RCGIT_DEBUG_LOG` to make the app write every line it logs (error, info, notice, and the
+debug lines only the file gets) to a file, each with an RFC 3339 UTC timestamp and its level.
+
+| Value | Result |
+|---|---|
+| unset, empty, `0` | off |
+| `1` | `~/Library/Logs/rc-git/debug.log`, or `<dir>/debug.log` when the app runs with `--config-path <dir>` |
+| an absolute folder | `<folder>/debug.log` |
+| anything else | one error on stderr, log stays off |
+
+The folder is created when missing. Before a write would push `debug.log` past 5 MiB it is
+renamed to `debug.log.1`, replacing an older one, and a fresh file starts, so the logs take at
+most about 10 MiB. A write failure prints one error naming the path and turns the file log off
+for that run; the app keeps going. Rebuild and Relaunch passes the value on to the new
+instance.
+
+```sh
+open --env RCGIT_DEBUG_LOG=1 RCGit.app
+tail -f ~/Library/Logs/rc-git/debug.log
+```
+
 ## Rebuilding from inside the app
 
 The bundle is stamped with the checkout and commit it was built from, and the app menu's

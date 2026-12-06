@@ -20,6 +20,7 @@ use std::time::Duration;
 use gpui::{App, Task};
 use rc_git_kit::app_build::AppBuild;
 use rc_git_kit::blocking::blocking;
+use rc_git_kit::debug_log;
 use rc_git_kit::guard_bridge::CancelToken;
 use rc_git_kit::platform::process::{CommandSpec, Outcome, ProcessRunner, Stop};
 use rc_git_kit::repository::{DEFAULT_STATUS_SCAN_CAP, LiveRepository, RepositoryReading};
@@ -96,6 +97,7 @@ pub struct LiveUpdateEnvironment {
     source_root: String,
     relaunch_path: String,
     relaunch_args: Vec<String>,
+    debug_log: Option<String>,
     hooks: UpdateHooks,
     runner: Arc<dyn ProcessRunner>,
     shell: Vec<String>,
@@ -111,6 +113,9 @@ impl LiveUpdateEnvironment {
             source_root: build.source_root.clone()?,
             relaunch_path: build.relaunch_path()?,
             relaunch_args: Vec::new(),
+            debug_log: std::env::var(debug_log::ENV)
+                .ok()
+                .filter(|value| !value.is_empty()),
             hooks,
             runner: Arc::new(ShellRunner),
             shell: LOGIN_SHELL.iter().map(|word| (*word).to_owned()).collect(),
@@ -152,6 +157,7 @@ impl LiveUpdateEnvironment {
             source_root: self.source_root.clone(),
             relaunch_path: self.relaunch_path.clone(),
             relaunch_args: self.relaunch_args.clone(),
+            debug_log: self.debug_log.clone(),
             runner: Arc::clone(&self.runner),
             shell: self.shell.clone(),
             limits: self.limits,
@@ -219,6 +225,9 @@ pub(crate) struct Steps {
     pub(crate) relaunch_path: String,
     /// What the relaunched build is started with, after `--args`.
     pub(crate) relaunch_args: Vec<String>,
+    /// The `RCGIT_DEBUG_LOG` value to pass on: `open` does not hand over the shell's
+    /// environment.
+    pub(crate) debug_log: Option<String>,
     /// What runs every outside step.
     pub(crate) runner: Arc<dyn ProcessRunner>,
     /// The shell the probe and the build run in, before the script.
@@ -287,6 +296,13 @@ impl Steps {
     #[must_use]
     pub(crate) fn relaunch(&self) -> Option<String> {
         let mut arguments = vec!["-n", self.relaunch_path.as_str()];
+        let env = self
+            .debug_log
+            .as_ref()
+            .map(|value| format!("{}={value}", debug_log::ENV));
+        if let Some(env) = &env {
+            arguments.extend(["--env", env.as_str()]);
+        }
         if !self.relaunch_args.is_empty() {
             arguments.push("--args");
             arguments.extend(self.relaunch_args.iter().map(String::as_str));
