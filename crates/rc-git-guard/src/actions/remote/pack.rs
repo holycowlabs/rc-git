@@ -65,11 +65,7 @@ pub(super) fn count_pack(
         });
     }
     let input = Box::new(commits.into_iter().map(Ok))
-        as Box<
-            dyn Iterator<
-                    Item = Result<ObjectId, Box<dyn std::error::Error + Send + Sync + 'static>>,
-                > + Send,
-        >;
+        as Box<dyn Iterator<Item = gix::Result<ObjectId>> + Send>;
     let (counts, _outcome) = gix_pack::data::output::count::objects(
         db.clone(),
         input,
@@ -126,9 +122,10 @@ pub(super) fn write_pack(
             allow_thin_pack: false,
             ..Default::default()
         },
-    );
+    )
+    .map_err(git_err(OP, "pack"))?;
     let writer = gix_pack::data::output::bytes::FromEntriesIter::new(
-        gix::features::parallel::InOrderIter::from(entries),
+        gix::parallel::InOrderIter::from(entries),
         out,
         entry_count,
         gix_pack::data::Version::V2,
@@ -167,8 +164,7 @@ fn refuse_missing_objects(
 
 /// A valid pack containing zero objects: header plus trailing hash.
 fn write_empty_pack(hash: gix::hash::Kind, out: &mut dyn Write) -> ActionResult<()> {
-    let empty =
-        std::iter::empty::<Result<Vec<gix_pack::data::output::Entry>, std::convert::Infallible>>();
+    let empty = std::iter::empty::<gix::Result<Vec<gix_pack::data::output::Entry>>>();
     let writer = gix_pack::data::output::bytes::FromEntriesIter::new(
         empty,
         out,

@@ -556,7 +556,7 @@ fn fetched_into(
     let null = repo.object_hash().null();
     let item = gix::refspec::match_group::Item {
         full_ref_name: remote_ref.as_bytes().as_bstr(),
-        target: &null,
+        target: Some(&null),
         object: None,
     };
     let matched = group.match_lhs(std::iter::once(item));
@@ -597,7 +597,8 @@ fn count_ahead_behind(
         };
         Ok((count(local, upstream)?, count(upstream, local)?))
     };
-    if repo.is_shallow() {
+    // unreadable shallow file => walk; the memo is only safe for a full clone
+    if repo.is_shallow().unwrap_or(true) {
         return walk_both();
     }
     AHEAD_BEHIND.get_or_count(local, upstream, walk_both)
@@ -714,19 +715,17 @@ fn redacted(url: &gix::Url) -> String {
 /// after the server answered 401, so anonymous access to public remotes works. The
 /// credentials go only to a 401 whose context names `host` (`host` or `host:port`, as
 /// [`host_of`] spells it): a request to any other host, or one naming no host, gets none.
-#[expect(
-    clippy::result_large_err,
-    reason = "the closure's signature is fixed by gix::remote::Connection::with_credentials"
-)]
 fn authenticate_with(
     creds: Option<Credentials>,
     host: String,
-) -> impl FnMut(gix::credentials::helper::Action) -> gix::credentials::protocol::Result {
+) -> impl FnMut(
+    gix::credentials::helper::Action,
+) -> gix::Result<Option<gix::credentials::protocol::Outcome>> {
     move |action| match action {
         gix::credentials::helper::Action::Get(context) => match creds.clone() {
             Some(creds) if context_host(&context).as_deref() == Some(host.as_str()) => {
                 Ok(Some(gix::credentials::protocol::Outcome {
-                    identity: gix::sec::identity::Account {
+                    credentials: gix::sec::identity::Credentials::UsernamePassword {
                         username: creds.username,
                         password: creds.token,
                         oauth_refresh_token: None,
@@ -734,11 +733,33 @@ fn authenticate_with(
                     next: context.into(),
                 }))
             }
-            Some(_) | None => Err(gix::credentials::protocol::Error::IdentityMissing { context }),
+            Some(_) | None => Err(gix::Error::from_error(CredentialsWithheld { context })),
         },
         gix::credentials::helper::Action::Store(_) | gix::credentials::helper::Action::Erase(_) => {
             Ok(None)
         }
+    }
+}
+
+/// The credential callback's refusal: it holds no credentials for the request's host.
+/// Carries the request so [`foreign_credential_host`] can name the host that asked.
+#[derive(Debug)]
+struct CredentialsWithheld {
+    context: gix::credentials::protocol::Context,
+}
+
+impl std::fmt::Display for CredentialsWithheld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match context_host(&self.context) {
+            Some(host) => write!(f, "no credentials to offer to {host}"),
+            None => f.write_str("no credentials to offer to a request naming no host"),
+        }
+    }
+}
+
+impl std::error::Error for CredentialsWithheld {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(const { &gix::error::ClassificationMarker::UNAUTHENTICATED })
     }
 }
 
@@ -785,83 +806,28 @@ fn map_network_error(
     ActionError::git(op, name, error)
 }
 
-/// Whether `error` is the server asking for credentials, or rejecting the ones sent.
+/// Whether `error` is the server asking for credentials, or rejecting the ones sent: a
+/// cause gix classes as unauthenticated (a 401 carrying `AuthenticationRequired`, no
+/// credentials returned, credentials refused) or our own [`CredentialsWithheld`]. A local
+/// `PermissionDenied` (an unwritable pack directory) classes as permission denied, not
+/// unauthenticated, so it stays an [`ActionError::Git`].
 fn demands_credentials(error: &(dyn std::error::Error + 'static)) -> bool {
-    handshake_error(error).is_some_and(rejected_credentials)
-        || transport_io_error(error)
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
-        || lacks_identity(error)
+    gix::error::classify(error).is_unauthenticated()
 }
 
-/// The handshake error at the top of `error`: push's `advertise` returns it as is, and
-/// fetch's `prepare_fetch` wraps it in two `transparent` variants `source()` skips.
-fn handshake_error<'a>(
-    error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a gix::protocol::handshake::Error> {
-    if let Some(handshake) = error.downcast_ref::<gix::protocol::handshake::Error>() {
-        return Some(handshake);
-    }
-    let prepare = error.downcast_ref::<gix::remote::fetch::prepare::Error>()?;
-    if let gix::remote::fetch::prepare::Error::RefMap(gix::remote::ref_map::Error::Handshake(
-        handshake,
-    )) = prepare
-    {
-        return Some(handshake);
-    }
-    None
-}
-
-/// Whether the handshake failed on credentials: none offered, none returned, or refused.
-fn rejected_credentials(error: &gix::protocol::handshake::Error) -> bool {
-    use gix::protocol::handshake::Error;
-    match error {
-        Error::Credentials(_) | Error::EmptyCredentials | Error::InvalidCredentials { .. } => true,
-        Error::Transport(_)
-        | Error::TransportProtocolPolicyViolation { .. }
-        | Error::ParseRefs(_) => false,
-    }
-}
-
-/// The transport's own I/O error after the handshake, where gix reports a 401 as
-/// `PermissionDenied`: push's bare transport error or its request error, and fetch's
-/// client error. An I/O error under the pack write or the ref updates is not one.
-fn transport_io_error<'a>(
-    error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a std::io::Error> {
-    use gix::protocol::transport::client;
-    if let Some(io) = error.downcast_ref::<std::io::Error>() {
-        return Some(io);
-    }
-    let mut client_error = error.downcast_ref::<client::Error>();
-    if let Some(
-        gix::remote::fetch::Error::Client(inner)
-        | gix::remote::fetch::Error::Fetch(gix::protocol::fetch::Error::Client(inner)),
-    ) = error.downcast_ref::<gix::remote::fetch::Error>()
-    {
-        client_error = Some(inner);
-    }
-    if let Some(client::Error::Io(io)) = client_error {
-        return Some(io);
-    }
-    None
-}
-
-/// Whether the credential callback said it has no identity to offer, anywhere in the chain.
-fn lacks_identity(error: &(dyn std::error::Error + 'static)) -> bool {
-    missing_identity_context(error).is_some()
-}
-
-/// The request the credential callback refused for want of an identity, anywhere in the
-/// chain.
+/// The request the credential callback refused for want of credentials, anywhere in the
+/// chain, including inside a [`gix::Error`].
 fn missing_identity_context<'a>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> Option<&'a gix::credentials::protocol::Context> {
     let mut current = Some(error);
     while let Some(err) = current {
-        if let Some(gix::credentials::protocol::Error::IdentityMissing { context }) =
-            err.downcast_ref::<gix::credentials::protocol::Error>()
-        {
-            return Some(context);
+        let withheld = err.downcast_ref::<CredentialsWithheld>().or_else(|| {
+            err.downcast_ref::<gix::Error>()
+                .and_then(gix::Error::downcast_any_ref::<CredentialsWithheld>)
+        });
+        if let Some(withheld) = withheld {
+            return Some(&withheld.context);
         }
         current = err.source();
     }
@@ -1133,7 +1099,12 @@ mod tests {
         callback(action)
             .ok()
             .flatten()
-            .map(|outcome| outcome.identity.password)
+            .and_then(|outcome| match outcome.credentials {
+                gix::sec::identity::Credentials::UsernamePassword { password, .. } => {
+                    Some(password)
+                }
+                gix::sec::identity::Credentials::Encoded { .. } => None,
+            })
     }
 
     #[test]
@@ -1157,20 +1128,33 @@ mod tests {
         }
     }
 
-    /// The error gix reports when the credential callback refused a request for `url`.
-    fn identity_missing_for(url: &str) -> Box<dyn std::error::Error + Send + Sync + 'static> {
-        let context = gix::credentials::protocol::Context {
+    /// The error gix's handshake reports when the credential callback, holding credentials
+    /// for the test remote, refused a 401 from `url`.
+    fn withheld_for(context: gix::credentials::protocol::Context) -> gix::Error {
+        use gix::error::ResultExt;
+        let creds = Credentials {
+            username: "u".into(),
+            token: "t".into(),
+        };
+        let mut callback = authenticate_with(Some(creds), "127.0.0.1:4010".to_owned());
+        let refused = callback(gix::credentials::helper::Action::Get(context)).unwrap_err();
+        Err::<(), _>(refused)
+            .or_raise(|| gix::error::message("Failed to obtain credentials"))
+            .unwrap_err()
+    }
+
+    fn context_for(url: &str) -> gix::credentials::protocol::Context {
+        gix::credentials::protocol::Context {
             url: Some(url.into()),
             ..Default::default()
-        };
-        Box::new(gix::protocol::handshake::Error::Credentials(
-            gix::credentials::protocol::Error::IdentityMissing { context },
-        ))
+        }
     }
 
     #[test]
     fn a_credential_request_from_another_host_is_a_refused_host() {
-        let mapped = map(identity_missing_for("http://127.0.0.1:4011/repo.git"));
+        let mapped = map(Box::new(withheld_for(context_for(
+            "http://127.0.0.1:4011/repo.git",
+        ))));
         assert!(
             matches!(
                 &mapped,
@@ -1183,15 +1167,33 @@ mod tests {
 
     #[test]
     fn a_credential_request_from_the_remote_host_is_auth_required() {
-        let mapped = map(identity_missing_for("http://127.0.0.1:4010/repo.git"));
+        let creds = Credentials {
+            username: "u".into(),
+            token: "t".into(),
+        };
+        let mut no_creds = authenticate_with(None, "127.0.0.1:4010".to_owned());
+        let refused = no_creds(gix::credentials::helper::Action::Get(context_for(
+            "http://127.0.0.1:4010/repo.git",
+        )))
+        .unwrap_err();
+        let mapped = map(Box::new(refused));
         assert!(
             matches!(mapped, ActionError::AuthRequired { .. }),
             "{mapped}"
         );
-        let nameless = gix::credentials::protocol::Error::IdentityMissing {
-            context: gix::credentials::protocol::Context::default(),
-        };
-        let mapped = map(Box::new(nameless));
+        let mut nameless = authenticate_with(Some(creds), "127.0.0.1:4010".to_owned());
+        let refused = nameless(gix::credentials::helper::Action::Get(
+            gix::credentials::protocol::Context::default(),
+        ))
+        .unwrap_err();
+        let mapped = map(Box::new(refused));
+        assert!(
+            matches!(mapped, ActionError::AuthRequired { .. }),
+            "{mapped}"
+        );
+        let mapped = map(Box::new(withheld_for(
+            gix::credentials::protocol::Context::default(),
+        )));
         assert!(
             matches!(mapped, ActionError::AuthRequired { .. }),
             "{mapped}"
@@ -1221,10 +1223,17 @@ mod tests {
         assert!(matches!(mapped, ActionError::Git { .. }), "{mapped}");
     }
 
+    /// The I/O error gix-transport's curl client reports for an HTTP 401.
+    fn http_401() -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            gix::protocol::transport::client::AuthenticationRequired::default(),
+        )
+    }
+
     #[test]
-    fn a_transport_permission_denied_is_auth_required() {
-        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let mapped = map(Box::new(error));
+    fn a_transport_401_is_auth_required() {
+        let mapped = map(Box::new(http_401()));
         assert!(
             matches!(mapped, ActionError::AuthRequired { .. }),
             "{mapped}"
@@ -1233,20 +1242,22 @@ mod tests {
 
     #[test]
     fn a_permission_denied_while_writing_the_pack_is_a_git_error() {
+        use gix::error::ResultExt;
         let local = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let error = gix::remote::fetch::Error::Fetch(gix::protocol::fetch::Error::ConsumePack(
-            Box::new(local),
-        ));
+        let error: gix::Error = Err::<(), _>(gix::Error::from_error(local))
+            .or_raise(|| gix::error::message("Failed to consume the pack sent by the remote"))
+            .unwrap_err();
         let mapped = map(Box::new(error));
         assert!(matches!(mapped, ActionError::Git { .. }), "{mapped}");
     }
 
     #[test]
     fn a_401_after_the_handshake_is_auth_required() {
-        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let error = gix::remote::fetch::Error::Fetch(gix::protocol::fetch::Error::Client(
-            gix::protocol::transport::client::Error::Io(denied),
-        ));
+        use gix::error::ResultExt;
+        let client = gix::protocol::transport::client::Error::Io(http_401());
+        let error: gix::Error = Err::<(), _>(gix::Error::from(client))
+            .or_raise(|| gix::error::message("Failed to send fetch arguments"))
+            .unwrap_err();
         let mapped = map(Box::new(error));
         assert!(
             matches!(mapped, ActionError::AuthRequired { .. }),
@@ -1255,11 +1266,10 @@ mod tests {
     }
 
     #[test]
-    fn rejected_credentials_in_the_fetch_handshake_are_auth_required() {
-        let error =
-            gix::remote::fetch::prepare::Error::RefMap(gix::remote::ref_map::Error::Handshake(
-                gix::protocol::handshake::Error::EmptyCredentials,
-            ));
+    fn no_credentials_returned_in_the_handshake_is_auth_required() {
+        let error = gix::Error::from_error(gix::error::unauthenticated(
+            "No credentials were returned at all as if the credential helper isn't functioning unknowingly",
+        ));
         let mapped = map(Box::new(error));
         assert!(
             matches!(mapped, ActionError::AuthRequired { .. }),
@@ -1285,7 +1295,7 @@ mod tests {
     #[test]
     fn is_loopback_is_never_asked_about_an_ssh_ipv6_host() {
         let url = parse_url("ssh://[::1]/x.git");
-        assert_eq!(url.host(), Some("::1"));
+        assert_eq!(url.host(), Some("[::1]"));
         assert!(matches!(
             vet_remote_url(&url, "fetch", "origin"),
             Ok(RemoteScheme::Ssh)

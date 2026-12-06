@@ -696,7 +696,7 @@ fn a_corrupt_object_behind_a_ref_names_the_real_cause() {
         .find(|b| b.full_name == "refs/heads/main")
         .unwrap_or_else(|| panic!("main not broken: {:?}", listing.broken));
     assert!(
-        main_ref.error.contains("decompression"),
+        main_ref.error.contains("decode zip stream"),
         "{}",
         main_ref.error
     );

@@ -185,22 +185,23 @@ where
     }
 }
 
-/// Maps a typed lookup such as `find_tree`: an object of another kind becomes
-/// [`Error::WrongKind`], anything else [`Error::Object`].
-pub(crate) fn typed_object(
+/// Reads the tree `oid`: an object of another kind becomes [`Error::WrongKind`], a failed
+/// read [`Error::Object`].
+pub(crate) fn find_tree<'repo>(
+    repo: &'repo gix::Repository,
     op: &'static str,
     oid: Oid,
-) -> impl FnOnce(gix::object::find::existing::with_conversion::Error) -> Error {
-    use gix::object::find::existing::with_conversion::Error as Lookup;
-    move |source| match source {
-        Lookup::Convert(wrong) => Error::WrongKind {
+) -> Result<gix::Tree<'repo>> {
+    let found = repo.find_object(*oid.as_gix()).map_err(object(op, oid))?;
+    if found.kind != gix::objs::Kind::Tree {
+        return Err(Error::WrongKind {
             op,
             oid,
-            expected: ObjectKind::from_gix(wrong.expected),
-            actual: ObjectKind::from_gix(wrong.actual),
-        },
-        Lookup::Find(missing) => object(op, oid)(missing),
+            expected: ObjectKind::Tree,
+            actual: ObjectKind::from_gix(found.kind),
+        });
     }
+    Ok(found.into_tree())
 }
 
 pub(crate) fn object<E>(op: &'static str, oid: Oid) -> impl FnOnce(E) -> Error

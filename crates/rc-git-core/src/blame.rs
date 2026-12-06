@@ -233,7 +233,7 @@ impl Find for ShallowCut<'_> {
         &self,
         id: &gix::hash::oid,
         buffer: &'a mut Vec<u8>,
-    ) -> std::result::Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
+    ) -> std::result::Result<Option<gix::objs::Data<'a>>, gix::Error> {
         if !self.is_boundary(id) {
             let found = self.inner.try_find(id, buffer)?;
             if found.is_none() {
@@ -260,7 +260,7 @@ impl FindHeader for ShallowCut<'_> {
     fn try_header(
         &self,
         id: &gix::hash::oid,
-    ) -> std::result::Result<Option<gix::objs::Header>, gix::objs::find::Error> {
+    ) -> std::result::Result<Option<gix::objs::Header>, gix::Error> {
         self.inner.try_header(id)
     }
 }
