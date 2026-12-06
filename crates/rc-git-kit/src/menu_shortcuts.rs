@@ -34,7 +34,7 @@ pub const FIND_IN_REPOSITORY_TITLE: &str = "Find in Repository\u{2026}";
 pub const SEARCH_COMMITS_TITLE: &str = "Search Commits";
 
 /// Every key binding in the main menu, in menu order.
-pub const SHORTCUTS: [MenuShortcut; 44] = [
+pub const SHORTCUTS: [MenuShortcut; 45] = [
     shortcut("settings", "Settings\u{2026}", "cmd-,"),
     shortcut("hide_app", "Hide", "cmd-h"),
     shortcut("hide_others", "Hide Others", "cmd-alt-h"),
@@ -73,6 +73,7 @@ pub const SHORTCUTS: [MenuShortcut; 44] = [
     shortcut("back", "Back", "cmd-["),
     shortcut("forward", "Forward", "cmd-]"),
     shortcut("show_hidden_files", "Show Hidden Files", "cmd-shift-."),
+    shortcut("show_all_branches", "Show All Branches", "cmd-alt-a"),
     shortcut("show_blame", "Show Blame", "cmd-alt-b"),
     shortcut("file_history", "History of This File", "cmd-alt-y"),
     shortcut("search_commits", SEARCH_COMMITS_TITLE, "cmd-shift-f"),

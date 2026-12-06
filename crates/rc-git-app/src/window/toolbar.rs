@@ -9,7 +9,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme, Disableable, Icon, Sizable};
+use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
+use rc_git_core::RefKind;
 use rc_git_kit::back_forward::{ContentMode, Direction};
 use rc_git_kit::guard_copy::{back_to_default_tooltip, sync_tooltip};
 use rc_git_kit::sync::back_to_default_title;
@@ -59,6 +60,7 @@ impl RepoWindow {
             .child(self.navigation(cx))
             .child(div().w(style::GROUP_GAP))
             .child(modes)
+            .child(self.all_branches_button(cx))
             .child(div().flex_1())
             .child(self.sync_controls(cx))
     }
@@ -104,6 +106,18 @@ impl RepoWindow {
             );
         }
         segments
+    }
+
+    fn all_branches_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        Button::new("all-branches")
+            .small()
+            .ghost()
+            .icon(Icon::new(icon(Glyph::Ref(RefKind::LocalBranch))))
+            .label("All Branches")
+            .selected(self.shows_all_branches(cx))
+            .disabled(self.all_branches.is_none())
+            .tooltip("Show All Branches (\u{2325}\u{2318}A)")
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_all_branches(cx)))
     }
 
     fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

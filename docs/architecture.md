@@ -227,8 +227,8 @@ next step and goes on to it. What a tab reports during a restore is not recorded
 | decoded objects | object id | gix, per pooled handle | never; LRU past 32 MiB per handle, whatever the repository's config says |
 | pack delta bases | object id | gix, per pooled handle | never; LRU past 32 MiB per handle, whatever the repository's config says |
 | directory listings | tree id | `TreeStore` in rc-git-kit | on `attach`; least recently used evicted past 100,000 children |
-| history pages | tip id | `BrowserModel` | on `attach`; 4 most recent tips kept |
-| path-scoped history pages | tip id and path | `BrowserModel` | on `attach`; 4 most recent kept |
+| history pages | tip set | `BrowserModel` | on `attach`; 4 most recent tips kept |
+| path-scoped history pages | tip set and path | `BrowserModel` | on `attach`; 4 most recent kept |
 | flattened file lists (path search) | root tree id | `BrowserModel` | on `attach`; 2 most recent roots kept |
 | syntax spans | blob id | `HighlightStore`, owned by `BrowserModel` | on `attach`; least recently used evicted past 16 files or 1,500,000 spans |
 | import links | blob id | `HighlightStore` | on `attach`, and with the blob's spans |

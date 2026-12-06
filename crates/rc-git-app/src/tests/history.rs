@@ -29,9 +29,9 @@ use rc_git_kit::window_geometry::{SplitAxis, split_frames};
 use crate::app::Tab;
 use crate::diff::{DiffContent, RowPrefix};
 use crate::history::{DetailTab, HistoryPane, TYPING_PAUSE};
-use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory};
+use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory, ToggleAllBranches};
 use crate::tests::support::{
-    Harness, MAIN_COMMIT, harness, harness_with, open_settled, repo, wait_until,
+    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness, harness_with, open_settled, repo, wait_until,
 };
 use crate::window::RepoWindow;
 
@@ -602,5 +602,57 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
         settings.value(HISTORY_DATE_COLUMN),
         None,
         "a click is not a drag, so the column keeps following its fitted width"
+    );
+}
+
+fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
+    cx.read(|cx| {
+        model
+            .read(cx)
+            .history()
+            .iter()
+            .map(|commit| commit.title.clone())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn all_branches_lists_a_second_branch_until_the_sidebar_hides_it(cx: &mut TestAppContext) {
+    let fake = history_repo(3);
+    fake.state().commits.insert(
+        oid(FEATURE_COMMIT),
+        vec![commit_summary(oid(FEATURE_COMMIT), &[], "feature 0")],
+    );
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[("/repo/a", fake.clone())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let model = model(&window, cx);
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| window.read(cx).mode()),
+        ContentMode::History,
+        "turning it on from Files opens History"
+    );
+    assert!(cx.read(|cx| harness.shell.read(cx).menu_state(cx).all_branches));
+    wait_until(cx, |cx| {
+        history_titles(&model, cx).contains(&"feature 0".to_owned())
+    });
+    assert_eq!(history_titles(&model, cx).len(), 4);
+
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| refs.toggle_hidden(1, cx));
+    wait_until(cx, |cx| {
+        cx.read(|cx| model.read(cx).history_complete()) && history_titles(&model, cx).len() == 3
+    });
+    assert!(!history_titles(&model, cx).contains(&"feature 0".to_owned()));
+
+    let harness = harness_with(cx, &[("/repo/a", fake)], &settings);
+    let reopened = open_settled(&harness, cx, "/repo/a");
+    assert!(
+        cx.read(|cx| reopened.read(cx).shows_all_branches(cx)),
+        "the switch survives a relaunch"
     );
 }

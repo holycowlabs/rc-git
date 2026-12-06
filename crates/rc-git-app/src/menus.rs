@@ -73,6 +73,8 @@ actions!(
         GoForward,
         /// Shows or hides hidden files in every tab.
         ToggleHiddenFiles,
+        /// Lists every branch the sidebar shows in History, or the browsed one alone.
+        ToggleAllBranches,
         /// Wraps long diff and file lines, or lets them scroll sideways, in every tab.
         ToggleWrapLines,
         /// Shows the diff across the whole window, or puts the panes beside it back.
@@ -167,6 +169,7 @@ fn view_action(id: &str) -> Option<Box<dyn Action>> {
         "back" => Box::new(GoBack),
         "forward" => Box::new(GoForward),
         "show_hidden_files" => Box::new(ToggleHiddenFiles),
+        "show_all_branches" => Box::new(ToggleAllBranches),
         "show_blame" => Box::new(ShowBlame),
         "file_history" => Box::new(ShowFileHistory),
         "search_commits" => Box::new(SearchCommits),
@@ -211,6 +214,10 @@ pub fn key_bindings(cx: &App) -> anyhow::Result<Vec<KeyBinding>> {
 
 /// What the menus show that changes while the app runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per View menu checkmark"
+)]
 pub struct MenuState {
     /// The app's name, in About, Hide and Quit.
     pub app_name: String,
@@ -224,6 +231,8 @@ pub struct MenuState {
     pub wraps_lines: bool,
     /// Whether the front tab shows its diff across the whole window, for the checkmark.
     pub diff_expanded: bool,
+    /// Whether the front tab's History lists every branch, for the checkmark.
+    pub all_branches: bool,
     /// The front tab's mode, which titles the search command.
     pub mode: ContentMode,
     /// The front tab's default branch, which titles Back to Default.
@@ -376,6 +385,7 @@ fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
+    let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
     Menu::new("View").items(
         [
             item("files"),
@@ -388,6 +398,7 @@ fn view_menu(state: &MenuState) -> Menu {
             hidden,
             Some(wrap),
             Some(expand),
+            all_branches,
             Some(MenuItem::separator()),
             item("show_blame"),
             item("file_history"),
@@ -511,6 +522,7 @@ mod tests {
             shows_hidden_files: false,
             wraps_lines: false,
             diff_expanded: false,
+            all_branches: false,
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
@@ -540,6 +552,7 @@ mod tests {
             shows_hidden_files: false,
             wraps_lines: false,
             diff_expanded: false,
+            all_branches: false,
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
