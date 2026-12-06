@@ -23,7 +23,7 @@ const WALK_OBJECT_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// boundary commit lists but the clone does not have.
 type ParentFilter = Box<dyn FnMut(&gix::hash::oid) -> bool + Send>;
 
-/// Commits reachable from one tip, newest commit time first, resumable across calls.
+/// Commits reachable from any of several tips, newest commit time first, resumable across calls.
 pub(crate) struct Traversal {
     simple: Simple<gix::OdbHandle, ParentFilter>,
     /// A commit taken from `simple` but not examined, because the page was already full.
@@ -34,11 +34,17 @@ pub(crate) struct Traversal {
 }
 
 impl Traversal {
-    /// Starts at `tip`, followed through annotated tags to its commit. With `after`, the
-    /// traversal ends at the first commit older than that committer time instead of walking
-    /// to the root.
-    pub(crate) fn start(repo: &gix::Repository, tip: Oid, after: Option<i64>) -> Result<Self> {
-        let tip = peel_to_commit(repo, tip)?.id;
+    /// Starts at every tip, each followed through annotated tags to its commit. One walk with
+    /// one seen set, so a commit two tips reach comes out once. No tips yields nothing. With
+    /// `after`, the traversal ends at the first commit older than that committer time instead
+    /// of walking to the root.
+    pub(crate) fn start(repo: &gix::Repository, tips: &[Oid], after: Option<i64>) -> Result<Self> {
+        let mut peeled = Vec::with_capacity(tips.len());
+        for tip in tips {
+            peeled.push(peel_to_commit(repo, *tip)?.id);
+        }
+        peeled.sort();
+        peeled.dedup();
         let sorting = match after {
             Some(seconds) => Sorting::ByCommitTimeCutoff {
                 order: CommitTimeOrder::NewestFirst,
@@ -54,7 +60,7 @@ impl Traversal {
         let graph = repo.commit_graph_if_enabled().ok().flatten();
         let mut walk_repo = repo.clone();
         walk_repo.object_cache_size(WALK_OBJECT_CACHE_BYTES);
-        let simple = Simple::filtered([tip], walk_repo.objects, filter)
+        let simple = Simple::filtered(peeled, walk_repo.objects, filter)
             .sorting(sorting)
             .map_err(git("start commit walk"))?
             .commit_graph(graph);

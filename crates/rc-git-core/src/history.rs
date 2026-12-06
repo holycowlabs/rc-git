@@ -84,8 +84,20 @@ impl Repository {
     /// [`Error::Git`](crate::Error::Git) when the walk cannot start or the shallow file is
     /// unreadable.
     pub fn history_walk(&self, tip: Oid, filter: CommitFilter) -> Result<HistoryWalk> {
+        self.history_walk_from(&[tip], filter)
+    }
+
+    /// [`history_walk`](Self::history_walk) over the commits reachable from any of `tips`,
+    /// each commit once; no tips is an empty history.
+    ///
+    /// # Errors
+    /// [`Error::WrongKind`](crate::Error::WrongKind) when a tip is, or tags, a tree or blob,
+    /// [`Error::Object`](crate::Error::Object) when one is missing,
+    /// [`Error::Git`](crate::Error::Git) when the walk cannot start or the shallow file is
+    /// unreadable.
+    pub fn history_walk_from(&self, tips: &[Oid], filter: CommitFilter) -> Result<HistoryWalk> {
         self.with(|repo| {
-            let traversal = Traversal::start(repo, tip, filter.after)?;
+            let traversal = Traversal::start(repo, tips, filter.after)?;
             let path_test = match &filter.path {
                 Some(path) => Some(PathTest::new(repo, path)?),
                 None => None,

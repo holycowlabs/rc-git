@@ -895,3 +895,157 @@ fn has_object_answers_for_present_and_missing_ids() {
     assert!(repo.has_object(repo.resolve_tree("main").unwrap()));
     assert!(!repo.has_object(Oid::from_hex(&"ab".repeat(20)).unwrap()));
 }
+
+/// `root` (main), then two branches that diverge from it: `a` (`a1` adds `a.txt`, `a2`) and
+/// `b` (`b1` adds `b.txt`, `b2`), interleaved in time, and `merge` on main joining both. Tag
+/// `tag-b` is annotated and points at `b`.
+fn diverged_fixture() -> Fixture {
+    let fx = Fixture::empty_dir();
+    fx.git(&["init", "-q", "-b", "main"]);
+    fx.write("root.txt", b"root\n");
+    fx.commit("root", "2024-01-01T00:00:00+0000");
+    fx.git(&["checkout", "-q", "-b", "a"]);
+    fx.write("a.txt", b"a\n");
+    fx.commit("a1", "2024-01-02T00:00:00+0000");
+    fx.git(&["checkout", "-q", "-b", "b", "main"]);
+    fx.write("b.txt", b"b\n");
+    fx.commit("b1", "2024-01-03T00:00:00+0000");
+    fx.git(&["checkout", "-q", "a"]);
+    fx.write("a.txt", b"a2\n");
+    fx.commit("a2", "2024-01-04T00:00:00+0000");
+    fx.git(&["checkout", "-q", "b"]);
+    fx.write("b.txt", b"b2\n");
+    fx.commit("b2", "2024-01-05T00:00:00+0000");
+    fx.git(&["checkout", "-q", "main"]);
+    fx.git_with_env(
+        &["merge", "-q", "--no-ff", "-m", "merge", "a", "b"],
+        &[
+            ("GIT_AUTHOR_DATE", "2024-01-06T00:00:00+0000"),
+            ("GIT_COMMITTER_DATE", "2024-01-06T00:00:00+0000"),
+        ],
+    );
+    fx.git(&["tag", "-a", "-m", "tag b", "tag-b", "b"]);
+    fx
+}
+
+fn log_from(
+    repo: &Repository,
+    tips: &[Oid],
+    limit: usize,
+) -> rc_git_core::Result<Vec<rc_git_core::CommitSummary>> {
+    repo.log_cursor_from(tips)?.next_page(repo, limit)
+}
+
+#[test]
+fn log_from_two_tips_lists_each_commit_once_newest_first() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tips = [repo.resolve("a").unwrap(), repo.resolve("b").unwrap()];
+
+    let page = log_from(&repo, &tips, 100).unwrap();
+    let found: Vec<&str> = page.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(found, ["b2", "a2", "b1", "a1", "root"]);
+    assert!(
+        page.windows(2)
+            .all(|pair| pair[0].committer_time >= pair[1].committer_time)
+    );
+}
+
+#[test]
+fn log_from_counts_a_commit_two_tips_reach_once() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tips = [
+        repo.resolve("main").unwrap(),
+        repo.resolve("a").unwrap(),
+        repo.resolve("b").unwrap(),
+    ];
+
+    let page = log_from(&repo, &tips, 100).unwrap();
+    let mut ids: Vec<Oid> = page.iter().map(|c| c.oid).collect();
+    assert_eq!(ids.len(), 6, "root, a1, a2, b1, b2 and the merge");
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 6);
+    assert_eq!(page[0].title, "merge");
+}
+
+#[test]
+fn log_from_the_same_tip_twice_equals_once() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let a = repo.resolve("a").unwrap();
+    assert_eq!(
+        log_from(&repo, &[a, a], 100).unwrap(),
+        log_from(&repo, &[a], 100).unwrap()
+    );
+}
+
+#[test]
+fn log_from_no_tips_is_empty() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    assert!(log_from(&repo, &[], 100).unwrap().is_empty());
+    let walk = repo
+        .history_walk_from(&[], CommitFilter::default())
+        .unwrap();
+    let page = walk.next_page(&repo, 100, 1000).unwrap();
+    assert!(page.commits.is_empty() && page.complete);
+}
+
+#[test]
+fn log_from_follows_an_annotated_tag_tip() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tag = repo.resolve("refs/tags/tag-b").unwrap();
+    let branch = repo.resolve("b").unwrap();
+    assert_ne!(tag, branch, "the tag is an object of its own");
+    assert_eq!(
+        log_from(&repo, &[tag], 100).unwrap(),
+        log_from(&repo, &[branch], 100).unwrap()
+    );
+}
+
+#[test]
+fn log_from_rejects_a_tree_tip() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tree = repo.resolve_tree("main").unwrap();
+    let a = repo.resolve("a").unwrap();
+    assert!(matches!(
+        repo.log_cursor_from(&[a, tree]),
+        Err(Error::WrongKind { .. })
+    ));
+}
+
+#[test]
+fn log_from_pages_like_one_big_page() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tips = [repo.resolve("a").unwrap(), repo.resolve("b").unwrap()];
+    let whole = log_from(&repo, &tips, 100).unwrap();
+
+    let cursor = repo.log_cursor_from(&tips).unwrap();
+    let mut paged = cursor.next_page(&repo, 3).unwrap();
+    assert_eq!(paged.len(), 3);
+    paged.extend(cursor.next_page(&repo, 3).unwrap());
+    assert_eq!(paged, whole);
+}
+
+#[test]
+fn history_walk_from_finds_a_path_only_the_second_tip_reaches() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tips = [repo.resolve("a").unwrap(), repo.resolve("b").unwrap()];
+    let filter = CommitFilter {
+        path: Some("b.txt".to_owned()),
+        ..CommitFilter::default()
+    };
+    let page = repo
+        .history_walk_from(&tips, filter)
+        .unwrap()
+        .next_page(&repo, 100, 1000)
+        .unwrap();
+    assert_eq!(titles(&page), ["b2", "b1"]);
+    assert!(page.complete);
+}
