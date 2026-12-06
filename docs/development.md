@@ -81,7 +81,9 @@ The icon comes from `scripts/make-icon.swift` — a commit-graph mark drawn with
 cached in `build/icons/` and regenerated whenever that script is newer.
 
 Agents do not launch the app; see the working agreement in `AGENTS.md`. Reproduce with the
-CLI: `cargo run -p rc-git-cli -- --time ls <repo>`.
+CLI: `cargo run -p rc-git-cli -- --time ls <repo>`. To see what a tab shows without the window,
+`cargo run -p rc-git-cli -- dump <repo> [--view history] [--json]` prints it from the app's own
+model; pass `--config-path <dir>` so your own settings do not change the output.
 
 ## Rebuilding from inside the app
 

@@ -19,6 +19,7 @@ pub mod content_search;
 pub mod dates;
 pub mod diff_rows;
 pub mod diff_text;
+pub mod dump;
 #[cfg(feature = "test-support")]
 pub mod fake;
 pub mod file_icons;

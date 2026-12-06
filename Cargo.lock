@@ -7003,12 +7003,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gix-transport",
+ "gpui-pre-platform",
  "rc-git-core",
  "rc-git-guard",
  "rc-git-highlight",
  "rc-git-kit",
  "rc-git-mac",
  "rc-git-testkit",
+ "serde_json",
  "signal-hook",
 ]
 

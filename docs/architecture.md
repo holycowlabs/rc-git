@@ -14,7 +14,8 @@ rc-git-mac        Live macOS implementations of those traits. The only `unsafe`.
   rc-git-core       gix wrapper. Repository pool, refs, trees, blobs, log, revision parsing,
                     diff, blame, worktree status, stash listing.
 rc-git-cli        Beside the app crates, on core, guard and highlight; on kit and mac for
-                  `auth` and `pr`, which share the app's GitHub accounts and keychain items.
+                  `auth` and `pr`, which share the app's GitHub accounts and keychain items,
+                  and for `dump`, which runs the app's browser model without a window.
 ```
 
 `rc-git-cli` sits beside the app crates on top of the core, the guard and the highlighter, and gives
@@ -94,6 +95,22 @@ fast-forward pull, push — through `RepositoryActions` (`repository_actions`), 
 `rc_git_guard::actions`; each network step carries a `CancelToken` around the guard's
 `Cancel`, the only way to stop a thread blocked inside a transfer. The window runs the other
 guarded actions the same way and refreshes the change list afterwards.
+
+## Dumping a tab
+
+`rc-git dump` prints what a new tab on a repository shows, for agents that check a change to
+the app as text. It does not repeat the app's decisions: `rc_git_kit::dump` creates a
+`BrowserModel` in a windowless GPUI app (`gpui_platform::headless`), attaches the repository the
+way a window does, and reads the result through the same kit functions the views call: the
+banner (`BranchBanner::browsing`) and the tree's top level (`BrowserModel::dir_rows`, `FileTree`,
+the hidden-files filter) in Files; the ref list (`ref_filter::ref_rows` with the folder tree
+state the sidebar saved for the repository, `RefTreeStore`, so collapsed folders and hidden refs
+show as they do in the window) and the first history page in History. Each list is cut to `--rows` (default 40), as a window that tall would show, and
+nothing past the first history page is read. The CLI only formats the values as text or JSON.
+Every ref list row prints the same six tab-separated columns: the row (`section`, `folder` or
+`ref`), its depth, `shown` or `hidden`, `open` or `closed` for a section or folder and the ref
+kind for a ref, `*` on the current row, and the name. A ref prints its full short name
+(`origin/main`), not the last part the sidebar draws, so a script can pick it by name.
 
 ## Opening a repository
 

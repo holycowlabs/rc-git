@@ -2565,6 +2565,246 @@ fn a_config_path_on_a_repository_command_is_a_usage_error() {
     let out = rc_git(&["--config-path", path, "head", path]);
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("--config-path applies only to auth and pr")
+        String::from_utf8_lossy(&out.stderr)
+            .contains("--config-path applies only to auth, pr and dump")
     );
+}
+
+/// `dump` on the standard fixture with a scratch `--config-path`, so the app's own settings
+/// never decide what it shows.
+fn dump(fx: &Fixture, args: &[&str]) -> Output {
+    let config = Fixture::empty_dir();
+    let mut all = vec![
+        "--config-path",
+        config.path().to_str().unwrap(),
+        "dump",
+        fx.path().to_str().unwrap(),
+    ];
+    all.extend_from_slice(args);
+    rc_git(&all)
+}
+
+#[test]
+fn dump_prints_what_a_new_tab_shows_in_files() {
+    let fx = Fixture::standard();
+    fx.write("alpha.txt", b"changed\n");
+    let out = dump(&fx, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "view\tfiles\n\
+         banner\tWorking Tree\ton main\n\
+         tree\ttree\t-\tdocs\n\
+         tree\ttree\t-\tsrc\n\
+         tree\tblob\tM\talpha.txt\n\
+         tree\tblob\t-\tbin.dat\n\
+         tree\tlink\t-\tlink\n\
+         tree\tblob\t-\tREADME.md\n\
+         tree\tblob\t-\tZeta.txt\n"
+    );
+}
+
+#[test]
+fn dump_prints_the_ref_list_and_history_and_what_the_row_limit_left_out() {
+    let fx = Fixture::standard();
+    let out = dump(&fx, &["--view", "history", "--rows", "7"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let main = fx.rev_parse("main");
+    let first = fx.rev_parse("main~1");
+    assert_eq!(
+        stdout(&out),
+        format!(
+            "view\thistory\n\
+             ref\t0\tshown\tworktree\t*\tWorking Tree\n\
+             section\t0\tshown\topen\t-\tBranches\n\
+             ref\t1\tshown\tbranch\t-\tfeature\n\
+             ref\t1\tshown\tbranch\t-\tmain\n\
+             section\t0\tshown\topen\t-\tRemotes\n\
+             folder\t1\tshown\topen\t-\torigin\n\
+             ref\t2\tshown\tremote\t-\torigin/main\n\
+             more\trefs\t3\tcomplete\n\
+             commit\t{}\t2024-01-03 00:00\tTest Author\t{COMMIT_2_TITLE}\n\
+             commit\t{}\t2024-01-01 00:00\tTest Author\t{COMMIT_1_TITLE}\n",
+            &main[..7],
+            &first[..7]
+        )
+    );
+}
+
+#[test]
+fn dump_draws_the_ref_list_with_the_tree_state_the_app_saved() {
+    use rc_git_kit::platform::settings::SettingsStore as _;
+    use rc_git_kit::platform::stores::RefTreeStore;
+    use rc_git_kit::ref_tree::RefTreeState;
+
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let config_path = config.path().to_str().unwrap();
+    let settings = std::sync::Arc::new(
+        rc_git_mac::config_dir::ConfigDir::open(config_path)
+            .unwrap()
+            .settings()
+            .unwrap(),
+    );
+    let common_dir = rc_git_kit::canonical_path::resolve(&fx.path().join(".git"));
+    let mut state = RefTreeState::default();
+    state.toggle_collapsed("Branches/");
+    state.toggle_hidden("Tags/v0.9");
+    RefTreeStore::new(settings.clone(), &common_dir.to_string_lossy())
+        .save(&state)
+        .unwrap();
+    settings.synchronize().unwrap();
+
+    let repo = fx.path().to_str().unwrap();
+    let out = rc_git(&[
+        "--config-path",
+        config_path,
+        "dump",
+        repo,
+        "--view",
+        "history",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let refs: Vec<&str> = std::str::from_utf8(&out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("commit\t") && !line.starts_with("view\t"))
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            "ref\t0\tshown\tworktree\t*\tWorking Tree",
+            "section\t0\tshown\tclosed\t-\tBranches",
+            "section\t0\tshown\topen\t-\tRemotes",
+            "folder\t1\tshown\topen\t-\torigin",
+            "ref\t2\tshown\tremote\t-\torigin/main",
+            "section\t0\tshown\topen\t-\tTags",
+            "ref\t1\thidden\ttag\t-\tv0.9",
+            "ref\t1\tshown\ttag\t-\tv1.0",
+        ]
+    );
+}
+
+#[test]
+fn dump_json_carries_the_same_rows_with_full_ids() {
+    let fx = Fixture::standard();
+    let out = dump(&fx, &["--view", "history", "--rows", "1", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "view": "history",
+            "banner": null,
+            "tree": null,
+            "refs": {
+                "rows": [{
+                    "row": "ref",
+                    "kind": "worktree",
+                    "name": "Working Tree",
+                    "full_name": null,
+                    "depth": 0,
+                    "hidden": false,
+                    "current": true,
+                }],
+                "more": 9,
+                "complete": true,
+            },
+            "history": {
+                "rows": [{
+                    "oid": fx.rev_parse("main"),
+                    "time": 1_704_240_000,
+                    "author": "Test Author",
+                    "title": COMMIT_2_TITLE,
+                }],
+                "more": 1,
+                "complete": true,
+            },
+            "errors": [],
+        })
+    );
+
+    let tree = dump(&fx, &["--view", "history", "--rows", "7", "--json"]);
+    let value: serde_json::Value = serde_json::from_slice(&tree.stdout).unwrap();
+    assert_eq!(
+        value["refs"]["rows"].as_array().unwrap()[4..],
+        [
+            serde_json::json!({
+                "row": "section",
+                "name": "Remotes",
+                "depth": 0,
+                "expanded": true,
+                "hidden": false,
+            }),
+            serde_json::json!({
+                "row": "folder",
+                "name": "origin",
+                "depth": 1,
+                "expanded": true,
+                "hidden": false,
+            }),
+            serde_json::json!({
+                "row": "ref",
+                "kind": "remote",
+                "name": "origin/main",
+                "full_name": "refs/remotes/origin/main",
+                "depth": 2,
+                "hidden": false,
+                "current": false,
+            }),
+        ]
+    );
+
+    let files = dump(&fx, &["--rows", "1", "--json"]);
+    let value: serde_json::Value = serde_json::from_slice(&files.stdout).unwrap();
+    assert_eq!(
+        value["tree"],
+        serde_json::json!({
+            "rows": [{ "name": "docs", "kind": "tree", "status": null }],
+            "more": 6,
+            "complete": true,
+        })
+    );
+    assert_eq!(
+        value["banner"],
+        serde_json::json!({ "title": "Working Tree", "detail": "on main" })
+    );
+}
+
+#[test]
+fn dump_rejects_a_bad_view_and_a_missing_repository() {
+    let fx = Fixture::standard();
+    let bad = dump(&fx, &["--view", "blame"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(stderr(&bad).contains("--view takes files or history, not 'blame'"));
+
+    let rows = dump(&fx, &["--rows", "many"]);
+    assert_eq!(rows.status.code(), Some(2));
+
+    let flag_first = rc_git(&["dump", "--json"]);
+    assert_eq!(flag_first.status.code(), Some(2));
+
+    let empty = Fixture::empty_dir();
+    let missing = rc_git(&["dump", empty.path().to_str().unwrap()]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("cannot open git repository at"));
+}
+
+#[test]
+fn dump_prints_an_error_the_tab_shows_and_exits_1() {
+    let fx = Fixture::standard();
+    let tree = fx.rev_parse("main^{tree}");
+    fx.remove(&format!(".git/objects/{}/{}", &tree[..2], &tree[2..]));
+    let out = dump(&fx, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("view\tfiles\nbanner\tWorking Tree\ton main\n"),
+        "{text}"
+    );
+    let error = text
+        .lines()
+        .find(|line| line.starts_with("error\t"))
+        .unwrap();
+    assert!(error.contains(&tree[..7]), "{text}");
 }
