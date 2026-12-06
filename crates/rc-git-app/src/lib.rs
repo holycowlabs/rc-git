@@ -192,7 +192,15 @@ fn start(services: Services, launch: &LaunchArgs, urls: Inbox<String>, cx: &mut 
         Ok(bindings) => cx.bind_keys(bindings),
         Err(error) => log::error(&format!("{error:#}")),
     }
-    cx.set_global(read_build(launch.relaunch_args()));
+    let build = read_build(launch.relaunch_args());
+    if let Some(path) = log::debug_path() {
+        log::debug(&format!(
+            "debug log {} for {}",
+            path.display(),
+            build.build.version_line()
+        ));
+    }
+    cx.set_global(build);
     let shell = cx.new(|cx| Shell::new(services, cx));
     cx.set_global(ShellGlobal(shell.clone()));
     register_actions(&shell, cx);
@@ -242,6 +250,11 @@ pub fn run() -> ExitCode {
         Ok(config) => config,
         Err(error) => return refuse(&error.to_string()),
     };
+    log::init_debug(
+        std::env::var(rc_git_kit::debug_log::ENV).ok().as_deref(),
+        &std::env::var("HOME").unwrap_or_default(),
+        config.as_ref().map(ConfigDir::path),
+    );
     let services = match live_services(config.as_ref()) {
         Ok(services) => services,
         Err(message) => return refuse(&message),

@@ -17,6 +17,7 @@ pub mod commit_graph;
 pub mod commit_identity;
 pub mod content_search;
 pub mod dates;
+pub mod debug_log;
 pub mod diff_rows;
 pub mod diff_text;
 pub mod dump;

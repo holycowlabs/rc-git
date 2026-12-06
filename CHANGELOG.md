@@ -6,6 +6,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- Set `RCGIT_DEBUG_LOG=1` to make rc-git write a log of what it does to
+  `~/Library/Logs/rc-git/debug.log` (to the `--config-path` folder when the app runs with one),
+  or give it an absolute folder instead. The file rolls over at 5 MiB, and Rebuild and Relaunch
+  keeps the setting. Start the app with `open --env RCGIT_DEBUG_LOG=1 RCGit.app`.
 - `rc-git dump <repo>` prints what a new tab on that repository shows, as text or with `--json`:
   in Files the banner and the top of the file tree, with `--view history` the ref list (folders
   collapsed and hidden as the sidebar shows them) and the first commits. Each list stops at
