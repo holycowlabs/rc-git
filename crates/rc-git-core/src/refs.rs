@@ -245,26 +245,34 @@ fn peel(
 /// # Errors
 /// [`Error::Git`] with `op` when the error is about the store rather than one reference, such
 /// as a directory under `.git/refs` that cannot be walked.
-fn unparsable_ref(repo: &gix::Repository, op: &'static str, source: BoxError) -> Result<BrokenRef> {
-    use gix::refs::file::iter::loose_then_packed::Error as IterError;
-    let full_name = match source.downcast_ref::<IterError>() {
-        Some(IterError::ReferenceCreation { relative_path, .. }) => {
-            relative_path.to_string_lossy().into_owned()
-        }
-        Some(IterError::ReadFileContents { path, .. }) => [repo.git_dir(), repo.common_dir()]
-            .iter()
-            .find_map(|base| path.strip_prefix(base).ok())
-            .unwrap_or(path)
-            .to_string_lossy()
-            .into_owned(),
-        Some(IterError::PackedReference { line_number, .. }) => {
-            format!("packed-refs:{line_number}")
-        }
-        Some(IterError::Traversal(_)) | None => return Err(Error::Git { op, source }),
-    };
+fn unparsable_ref(
+    repo: &gix::Repository,
+    op: &'static str,
+    source: gix::Error,
+) -> Result<BrokenRef> {
+    use gix::error::MetadataValue;
+    let metadata = source.metadata_merged();
+    let full_name =
+        if let Some(decode) = source.downcast_any_ref::<gix::refs::file::find::ReferenceDecode>() {
+            decode.relative_path.to_string_lossy().into_owned()
+        } else if let Some(MetadataValue::U64(line)) = metadata.get("line") {
+            format!("packed-refs:{line}")
+        } else if let Some(MetadataValue::Path(path)) = metadata.get("path") {
+            [repo.git_dir(), repo.common_dir()]
+                .iter()
+                .find_map(|base| path.strip_prefix(base).ok())
+                .unwrap_or(path)
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            return Err(Error::Git {
+                op,
+                source: Box::new(source),
+            });
+        };
     Ok(BrokenRef {
         full_name,
-        error: cause_chain(&*source),
+        error: cause_chain(&source),
     })
 }
 

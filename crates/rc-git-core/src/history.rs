@@ -218,7 +218,7 @@ fn matches(
     filter: &CommitFilter,
     commit: &gix::Commit<'_>,
     summary: &CommitSummary,
-) -> std::result::Result<bool, gix::objs::decode::Error> {
+) -> std::result::Result<bool, gix::Error> {
     if let Some(needle) = &filter.message
         && !contains_ignore_ascii_case(commit.decode()?.message, needle.as_bytes())
     {

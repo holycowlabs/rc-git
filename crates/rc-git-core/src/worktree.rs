@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -605,22 +606,22 @@ impl<'repo> WorktreeContext<'repo> {
             &AtomicBool::new(false),
         ) {
             Ok(hashed) => hashed,
-            // Truncated while being read: it no longer holds the blob's bytes.
-            Err(gix::hash::io::Error::Io(source))
-                if source.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                return Ok(Ok(WorktreeStatus::Modified));
-            }
-            Err(gix::hash::io::Error::Io(source)) => {
-                return Ok(Err(DiskError::new("hash working tree file", source)));
-            }
-            Err(source @ gix::hash::io::Error::Hasher(_)) => {
-                return Err(worktree_error(
-                    "hash working tree file",
-                    &disk.rela.to_str_lossy(),
-                    Box::new(source),
-                ));
-            }
+            Err(source) => match source.downcast_any_ref::<std::io::Error>() {
+                // Truncated while being read: it no longer holds the blob's bytes.
+                Some(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok(Ok(WorktreeStatus::Modified));
+                }
+                Some(io) => {
+                    return Ok(Err(DiskError::new("hash working tree file", owned_io(io))));
+                }
+                None => {
+                    return Err(worktree_error(
+                        "hash working tree file",
+                        &disk.rela.to_str_lossy(),
+                        Box::new(source),
+                    ));
+                }
+            },
         };
         Ok(Ok(if Oid::from_gix(hashed) == tree_entry.oid {
             WorktreeStatus::Unchanged
@@ -634,6 +635,14 @@ impl<'repo> WorktreeContext<'repo> {
 struct DiskError {
     op: &'static str,
     source: std::io::Error,
+}
+
+/// A copy of `io` for a [`DiskError`]: same OS code when there is one, else same kind and text.
+fn owned_io(io: &std::io::Error) -> std::io::Error {
+    io.raw_os_error().map_or_else(
+        || std::io::Error::new(io.kind(), io.to_string()),
+        std::io::Error::from_raw_os_error,
+    )
 }
 
 impl DiskError {
@@ -921,8 +930,11 @@ impl<'repo> ExcludeCheck<'repo> {
             .into_iter()
             .chain([info_exclude])
         {
-            if let Some(bytes) = self.read_global_source(&source) {
-                globals.add_patterns_buffer(&bytes, source, None, parse);
+            if let Some(bytes) = self.read_global_source(&source)
+                && let Err(reason) = globals.add_patterns_buffer(&bytes, &source, None, parse)
+            {
+                self.warnings
+                    .push(format!("skip ignore file '{}': {reason}", source.display()));
             }
         }
         let ignore = gix::worktree::stack::state::Ignore::new(
@@ -981,9 +993,7 @@ impl<'repo> ExcludeCheck<'repo> {
         if let Some(readable) = self.readable_dirs.get(dir) {
             return *readable;
         }
-        let file = work_dir
-            .join(gix::path::from_bstr(dir.as_bstr()))
-            .join(".gitignore");
+        let file = work_dir.join(OsStr::from_bytes(dir)).join(".gitignore");
         let readable = match check_ignore_file(&file) {
             Ok(()) => true,
             Err(reason) => {

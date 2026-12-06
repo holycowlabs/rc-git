@@ -1156,11 +1156,7 @@ fn other_branch_tips(
         .local_branches()
         .map_err(git_err(op, "refs/heads"))?;
     for branch in branches {
-        let branch = branch.map_err(|source| ActionError::Git {
-            op,
-            name: "refs/heads".into(),
-            source,
-        })?;
+        let branch = branch.map_err(git_err(op, "refs/heads"))?;
         let symbolic = branch.target().try_name().is_some();
         if symbolic || branch.name().as_bstr() == full_name {
             continue;

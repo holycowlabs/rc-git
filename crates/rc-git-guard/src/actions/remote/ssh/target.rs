@@ -73,8 +73,14 @@ pub(in crate::actions::remote) fn resolve(
     ssh_dir: Option<&Path>,
     op: &'static str,
 ) -> ActionResult<SshTarget> {
+    // gix-url keeps an IPv6 host's brackets; OpenSSH matches and dials it bare
     let host = url
         .host()
+        .map(|host| {
+            host.strip_prefix('[')
+                .and_then(|host| host.strip_suffix(']'))
+                .unwrap_or(host)
+        })
         .filter(|host| !host.is_empty())
         .ok_or_else(|| ActionError::git(op, redacted(url), "the ssh URL has no host"))?
         .to_owned();
@@ -1213,6 +1219,14 @@ HostName	real.example.com
         let dir = rc_git_testkit::Fixture::empty_dir();
         dir.write("config", config);
         resolve(&url(url_text), Some(dir.path()), "fetch")
+    }
+
+    #[test]
+    fn an_ipv6_host_resolves_without_brackets() {
+        let target = resolve_with(b"", "ssh://git@[::1]:2222/x.git").expect("resolve");
+        assert_eq!(target.host, "::1");
+        assert_eq!(target.host_name, "::1");
+        assert_eq!(target.port, 2222);
     }
 
     fn refusal(config: &[u8], url_text: &str) -> String {

@@ -554,7 +554,7 @@ fn connect(url: &gix::Url, host: &str, cancel: &Cancel) -> ActionResult<BoxedTra
     .map_err(|source| failed(Box::new(source)))?;
     transport
         .configure(&http_options(url, cancel))
-        .map_err(failed)?;
+        .map_err(|source| failed(Box::new(source)))?;
     Ok(transport)
 }
 
