@@ -174,7 +174,30 @@ its title, with a `+` when the checkout was dirty at build time.
 
 `scripts/build-app.sh` stamps the rest into the bundle's `Info.plist`: `CFBundleVersion`
 (the same commit count, as the monotonic build number), `RCGitSourceRoot`,
-`RCGitSourceCommit`, `RCGitSourceDirty`, and `RCGitBuildDate`. `AppBuild` (rc-git-kit) reads
+`RCGitSourceCommit`, `RCGitSourceDirty`, `RCGitBuildDate`, `RCGitBuildLabel`, and
+`RCGitBuildTint`. `AppBuild` (rc-git-kit) reads
 them; a bundle with no stamp has no checkout to rebuild from, so its rebuild items are
 disabled. `scripts/check.sh` fails when the keys it stamps and the ones `AppBuild` reads drift,
 and when the macOS floor in `.cargo/config.toml` and `Info.plist` disagree.
+
+### Build label
+
+A bundle built from a branch other than `master` or `main` shows a label beside the version in
+the titlebar, in its own color, so bundles built from different worktrees are easy to tell
+apart. A master build, or one from a detached HEAD, shows none.
+
+The first match wins:
+
+1. `RCGIT_BUILD_LABEL` in the environment of `scripts/build-app.sh`.
+2. Line 1 of `build/label` in the checkout (`build/` is gitignored).
+3. The branch name after its last `/`: `feature/blame-cache` shows `blame-cache`.
+
+The color is `RCGIT_BUILD_TINT`, else line 2 of `build/label`, as `#rrggbb`; without one the
+app picks one of eight colors from the label, the same color every build. "Rebuild and
+Relaunch" runs the script through a login `zsh`, which reads `.zshenv` and `.zprofile` but
+never `.zshrc` or a variable set in a terminal, so put a lasting override in `build/label`:
+
+```sh
+printf 'review\n#2f6fcb\n' > build/label
+RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
+```

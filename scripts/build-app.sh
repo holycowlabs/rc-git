@@ -66,6 +66,27 @@ else
 fi
 rm -f "$git_err"
 
+# Title bar label (docs/development.md). The in-app rebuild runs through a login zsh, which
+# never sees a variable set in .zshrc or a terminal; build/label keeps an override across it.
+label_file="$ROOT/build/label"
+label="${RCGIT_BUILD_LABEL:-}"
+tint="${RCGIT_BUILD_TINT:-}"
+if [ -f "$label_file" ]; then
+  [ -n "$label" ] || label="$(sed -n 1p "$label_file" | tr -d '\r')"
+  [ -n "$tint" ] || tint="$(sed -n 2p "$label_file" | tr -d '\r')"
+fi
+if [ -z "$label" ]; then
+  branch="$(git -C "$ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null)" || branch=""
+  case "$branch" in
+  master | main) ;;
+  *) label="${branch##*/}" ;;
+  esac
+fi
+if [ -n "$tint" ] && ! [[ $tint =~ ^#[0-9A-Fa-f]{6}$ ]]; then
+  echo "warning: build tint '$tint' is not #rrggbb; using the label's own color" >&2
+  tint=""
+fi
+
 cargo build --manifest-path "$ROOT/Cargo.toml" -p rc-git-app --profile "$PROFILE"
 BIN="$ROOT/target/$PROFILE/RCGit"
 [ -x "$BIN" ] || {
@@ -124,6 +145,8 @@ stamp RCGitSourceRoot "$ROOT"
 stamp RCGitSourceCommit "$commit"
 stamp RCGitSourceDirty "$dirty"
 stamp RCGitBuildDate "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+stamp RCGitBuildLabel "$label"
+stamp RCGitBuildTint "$tint"
 verify_stamps
 
 # Ad-hoc signature: enough for local use, no developer account needed.

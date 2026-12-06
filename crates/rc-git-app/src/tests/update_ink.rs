@@ -21,6 +21,7 @@ fn build() -> AppBuild {
         commit: Some("a3f91c2d4e5f".to_owned()),
         dirty: true,
         build_date: rc_git_kit::app_build::BuildDate::parse("2026-09-19T11:02:03Z"),
+        label: None,
     }
 }
 

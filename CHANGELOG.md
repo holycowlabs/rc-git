@@ -6,6 +6,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- A copy of rc-git built from a branch other than master shows the branch name beside the
+  version in the title bar, in its own color, so you can tell copies built from different
+  checkouts apart. Set `RCGIT_BUILD_LABEL` (and `RCGIT_BUILD_TINT=#rrggbb`) when running
+  `scripts/build-app.sh`, or write them to `build/label`, to pick your own; a master build looks
+  as before.
 - The History sidebar lists branches, remotes and tags as folders: `feat/login` shows under a
   `feat` folder, and each remote's branches under the remote's name. Click a section or folder to
   collapse it. Hover a row and click the eye to hide that branch or folder (it stays listed,

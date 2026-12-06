@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rc_git_kit::app_build::{AppBuild, BuildDate};
+use rc_git_kit::app_build::{AppBuild, BuildDate, BuildLabel};
 
 fn stamped(overrides: &[(&str, &str)]) -> HashMap<String, String> {
     let mut info: HashMap<String, String> = [
@@ -140,4 +140,41 @@ fn a_build_date_counts_seconds_from_the_epoch() {
     assert_eq!(date.map(|date| date.instant()), Some(86_401));
     let date = BuildDate::parse("2026-09-19T11:02:03Z");
     assert_eq!(date.map(|date| date.instant()), Some(1_789_815_723));
+}
+
+#[test]
+fn an_unlabeled_stamp_has_no_label() {
+    assert_eq!(AppBuild::from_info(&stamped(&[])).label, None);
+    let blank = stamped(&[("RCGitBuildLabel", "  "), ("RCGitBuildTint", "#112233")]);
+    assert_eq!(AppBuild::from_info(&blank).label, None);
+}
+
+#[test]
+fn a_label_takes_its_stamped_tint() {
+    let build = AppBuild::from_info(&stamped(&[
+        ("RCGitBuildLabel", " dump "),
+        ("RCGitBuildTint", "#1a2B3c"),
+    ]));
+    assert_eq!(
+        build.label,
+        Some(BuildLabel {
+            text: "dump".to_owned(),
+            color: 0x1a_2b_3c,
+        })
+    );
+}
+
+#[test]
+fn a_label_without_a_usable_tint_takes_a_fixed_palette_color() {
+    let expected = [("dump", 0xC2_4B_97), ("branch-tree", 0xD3_48_39)];
+    for (text, color) in expected {
+        for tint in [None, Some(""), Some("red"), Some("#12345"), Some("#12345g")] {
+            let label = BuildLabel::new(text, tint).unwrap();
+            assert_eq!(label.color, color, "{text} {tint:?}");
+        }
+    }
+    let colors: std::collections::HashSet<u32> = (0..64)
+        .map(|n| BuildLabel::new(&format!("branch-{n}"), None).unwrap().color)
+        .collect();
+    assert_eq!(colors.len(), BuildLabel::PALETTE.len());
 }

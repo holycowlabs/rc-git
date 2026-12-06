@@ -28,6 +28,7 @@ fn stamped_build(source_root: Option<&str>) -> AppBuild {
         commit: Some("a3f91c2d4e5f".to_owned()),
         dirty: false,
         build_date: None,
+        label: None,
     }
 }
 
