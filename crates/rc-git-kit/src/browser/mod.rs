@@ -27,6 +27,7 @@ mod refs;
 mod search;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -41,12 +42,14 @@ use crate::back_forward::{BrowserLocation, HistoryScope};
 use crate::commit_graph::GraphBuilder;
 use crate::highlight_store::HighlightStore;
 use crate::history_paging::{HistoryPager, LogPager};
+use crate::history_refs::RefBadge;
 use crate::models::{BlameState, FileDiffState};
 use crate::oneshot;
 use crate::path_search::PathIndex;
 use crate::path_search_session::PathSearchError;
 use crate::platform::stores::{HiddenFilesPreference, SharedSettings};
 use crate::recent_cache::RecentCache;
+use crate::ref_tree::RefTreeState;
 use crate::repository::RepositoryReading;
 use crate::text_document::FileReveal;
 use crate::tree_placeholder;
@@ -128,8 +131,12 @@ struct Generations {
     content_search: u64,
 }
 
-/// The unfiltered pages of one tip plus the lane graph built alongside them, and the cursor
-/// that stands after them, so returning to the tip resumes instead of re-walking.
+/// The tips one history list walks, sorted and deduplicated: one anchor, or every branch the
+/// ref tree shows. The key of the history caches.
+type Tips = Arc<[Oid]>;
+
+/// The unfiltered pages of one tip set plus the lane graph built alongside them, and the cursor
+/// that stands after them, so returning to the tip set resumes instead of re-walking.
 #[derive(Debug, Clone)]
 struct HistoryPages {
     commits: Arc<Vec<CommitSummary>>,
@@ -138,7 +145,7 @@ struct HistoryPages {
     pager: Option<Arc<LogPager>>,
 }
 
-/// The filtered pages of one tip and path, and how far the walk behind them examined.
+/// The filtered pages of one tip set and path, and how far the walk behind them examined.
 #[derive(Debug, Clone)]
 struct PathPages {
     commits: Arc<Vec<CommitSummary>>,
@@ -149,7 +156,7 @@ struct PathPages {
 /// One cache key of path-scoped history.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct PathHistoryKey {
-    tip: Oid,
+    tips: Tips,
     path: String,
 }
 
@@ -231,8 +238,14 @@ pub struct BrowserModel {
     history_error: Option<String>,
     history_scope: HistoryScope,
     history_anchor: Option<Oid>,
+    /// What the history list walks: the anchor alone, or every shown branch while
+    /// `all_branches` is on.
+    history_tips: Option<Tips>,
+    all_branches: bool,
+    ref_tree: RefTreeState,
+    badges: HashMap<Oid, Vec<RefBadge>>,
     graph: Arc<GraphBuilder>,
-    history_cache: RecentCache<Oid, HistoryPages>,
+    history_cache: RecentCache<Tips, HistoryPages>,
     path_history_cache: RecentCache<PathHistoryKey, PathPages>,
     /// The path walk of the current scope, for one key and history generation.
     path_pager: Option<(PathHistoryKey, u64, Arc<HistoryPager>)>,
@@ -304,6 +317,10 @@ impl BrowserModel {
             history_error: None,
             history_scope: HistoryScope::All,
             history_anchor: None,
+            history_tips: None,
+            all_branches: false,
+            ref_tree: RefTreeState::default(),
+            badges: HashMap::new(),
             graph: Arc::default(),
             history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
             path_history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
@@ -528,7 +545,7 @@ impl BrowserModel {
         self.search_error.as_deref()
     }
 
-    /// Tips whose unfiltered pages are cached; for tests of the bound.
+    /// Tip sets whose unfiltered pages are cached; for tests of the bound.
     #[must_use]
     pub fn history_cache_count(&self) -> usize {
         self.history_cache.len()

@@ -132,7 +132,7 @@ fn reads_refs_trees_blobs_and_history() {
     );
 
     let tip = repo.resolve("main").unwrap();
-    let cursor = repo.log_cursor(tip).unwrap();
+    let cursor = repo.log_cursor(&[tip]).unwrap();
     let first = cursor.next(1).unwrap();
     assert_eq!(first[0].title, "Add docs and library");
     let rest = cursor.next(5).unwrap();
@@ -154,7 +154,7 @@ fn walks_path_history_and_searches_with_a_scan_cursor() {
         ..CommitFilter::default()
     };
     let page = repo
-        .history_walk(tip, library)
+        .history_walk(&[tip], library)
         .unwrap()
         .next(10, 100)
         .unwrap();
@@ -166,7 +166,7 @@ fn walks_path_history_and_searches_with_a_scan_cursor() {
         message: Some("Initial".to_owned()),
         ..CommitFilter::default()
     };
-    let walk = repo.history_walk(tip, initial).unwrap();
+    let walk = repo.history_walk(&[tip], initial).unwrap();
     let first = walk.next(10, 1).unwrap();
     assert!(first.commits.is_empty());
     assert!(!first.complete);

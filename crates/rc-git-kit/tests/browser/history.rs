@@ -11,6 +11,7 @@ use rc_git_kit::browser::{
     BrowserEvent, BrowserModel, HISTORY_CACHE_LIMIT, HISTORY_PAGE_SIZE, SEARCH_FIRST_SCAN_CHUNK,
 };
 use rc_git_kit::fake::{FakeRepository, branch, commit_summary, oid};
+use rc_git_kit::ref_tree::RefTreeState;
 
 use crate::support::{arrived, attach, count, errors, events, gate, model, record, until};
 
@@ -1118,4 +1119,143 @@ async fn a_burst_of_refreshes_costs_two_listings(cx: &mut TestAppContext) {
         3,
         "the last listing read is the latest"
     );
+}
+
+async fn load_all(cx: &mut TestAppContext, model: &Entity<BrowserModel>) {
+    while !model.read_with(cx, |m, _| m.history_complete()) {
+        more(cx, model).await;
+    }
+}
+
+fn hiding(key: &str) -> RefTreeState {
+    let mut state = RefTreeState::default();
+    state.toggle_hidden(key);
+    state
+}
+
+fn badge_labels(cx: &mut TestAppContext, model: &Entity<BrowserModel>, at: u8) -> Vec<String> {
+    model.read_with(cx, |m, _| {
+        m.row_badges(oid(at))
+            .iter()
+            .map(|badge| badge.label.clone())
+            .collect()
+    })
+}
+
+#[gpui::test]
+async fn all_branches_lists_every_shown_branch_and_hiding_one_drops_it(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    load_all(cx, &model).await;
+    let main_only = model.read_with(cx, |m, _| titles(m));
+    assert!(!main_only.contains(&"feature 0".to_owned()));
+
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    assert!(model.read_with(cx, |m, _| m.shows_all_branches()));
+    assert_eq!(history_len(cx, &model), 0, "a new tip set starts over");
+    load_all(cx, &model).await;
+    let all = model.read_with(cx, |m, _| titles(m));
+    assert!(all.contains(&"feature 0".to_owned()));
+    assert_eq!(all.len(), main_only.len() + 1);
+    assert_eq!(
+        model.read_with(cx, |m, _| m.graph_rows().len()),
+        all.len(),
+        "the graph spans every tip"
+    );
+
+    let calls = repo.state().log_calls;
+    model.update(cx, |m, cx| {
+        m.set_ref_tree_state(hiding("Branches/feature"), cx);
+    });
+    assert_eq!(
+        model.read_with(cx, |m, _| titles(m)),
+        main_only,
+        "hiding the branch leaves the tip set the main list already walked"
+    );
+    model.update(cx, |m, cx| {
+        m.set_ref_tree_state(RefTreeState::default(), cx);
+    });
+    assert_eq!(model.read_with(cx, |m, _| titles(m)), all);
+    assert_eq!(
+        repo.state().log_calls,
+        calls,
+        "both tip sets come from the cache"
+    );
+
+    model.update(cx, |m, cx| m.set_all_branches(false, cx));
+    assert_eq!(model.read_with(cx, |m, _| titles(m)), main_only);
+}
+
+#[gpui::test]
+async fn a_moved_branch_restarts_the_all_branches_list(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    load_all(cx, &model).await;
+    {
+        let mut state = repo.state();
+        state.listing.refs[0].target = oid(0x31);
+        state
+            .commits
+            .insert(oid(0x31), vec![commit_summary(oid(0x31), &[], "feature 1")]);
+    }
+    refresh(cx, &model).await;
+    load_all(cx, &model).await;
+    let titles = model.read_with(cx, |m, _| titles(m));
+    assert!(titles.contains(&"feature 1".to_owned()));
+    assert!(!titles.contains(&"feature 0".to_owned()));
+}
+
+#[gpui::test]
+async fn rows_carry_badges_and_hidden_refs_lose_theirs_only_while_all_branches_is_on(
+    cx: &mut TestAppContext,
+) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    assert_eq!(badge_labels(cx, &model, MAIN_COMMIT), ["HEAD", "main"]);
+    model.update(cx, |m, cx| {
+        m.set_ref_tree_state(hiding("Branches/feature"), cx);
+    });
+    assert_eq!(badge_labels(cx, &model, FEATURE_COMMIT), ["feature"]);
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    assert!(badge_labels(cx, &model, FEATURE_COMMIT).is_empty());
+    assert_eq!(badge_labels(cx, &model, MAIN_COMMIT), ["HEAD", "main"]);
+}
+
+#[gpui::test]
+async fn a_moved_branch_keeps_the_path_scope_search_and_open_commit(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    load_all(cx, &model).await;
+    show_path(cx, &model, "src").await;
+    search(cx, &model, message("main")).await;
+    let open = commit_summary(oid(MAIN_COMMIT), &[], "main 0");
+    model
+        .update(cx, |m, cx| m.load_commit_changes(open, cx))
+        .await;
+    {
+        let mut state = repo.state();
+        state.listing.refs[0].target = oid(0x31);
+        state
+            .commits
+            .insert(oid(0x31), vec![commit_summary(oid(0x31), &[], "feature 1")]);
+    }
+    refresh(cx, &model).await;
+    model.read_with(cx, |m, _| {
+        assert_eq!(m.history_scope(), &HistoryScope::Path("src".to_owned()));
+        assert_eq!(
+            m.search_filter()
+                .and_then(|filter| filter.message.as_deref()),
+            Some("main")
+        );
+        assert_eq!(
+            m.diff_commit().map(|commit| commit.oid),
+            Some(oid(MAIN_COMMIT))
+        );
+    });
 }

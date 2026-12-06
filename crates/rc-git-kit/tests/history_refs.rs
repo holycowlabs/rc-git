@@ -1,0 +1,136 @@
+//! Which tips the all-branches History walks and which badges its rows carry.
+#![expect(clippy::unwrap_used, reason = "the fixed ids are valid hex")]
+
+use rc_git_core::{Head, Oid, RefEntry, RefKind, RefListing};
+use rc_git_kit::history_refs::{BadgeKind, RefBadge, history_tips, ref_badges};
+use rc_git_kit::ref_tree::RefTreeState;
+
+fn oid(n: u8) -> Oid {
+    Oid::from_hex(&format!("{n:02x}").repeat(20)).unwrap()
+}
+
+fn entry(short_name: &str, kind: RefKind, target: u8) -> RefEntry {
+    let namespace = match kind {
+        RefKind::LocalBranch => "refs/heads/",
+        RefKind::RemoteBranch => "refs/remotes/",
+        RefKind::Tag => "refs/tags/",
+        RefKind::Other => "refs/",
+    };
+    RefEntry {
+        full_name: format!("{namespace}{short_name}"),
+        short_name: short_name.to_owned(),
+        kind,
+        target: oid(target),
+        exact_name: true,
+    }
+}
+
+fn listing() -> RefListing {
+    RefListing {
+        refs: vec![
+            entry("main", RefKind::LocalBranch, 1),
+            entry("feat/a", RefKind::LocalBranch, 2),
+            entry("origin/main", RefKind::RemoteBranch, 1),
+            entry("origin/HEAD", RefKind::RemoteBranch, 1),
+            entry("origin/fix", RefKind::RemoteBranch, 3),
+            entry("v1", RefKind::Tag, 4),
+            entry("stash", RefKind::Other, 5),
+        ],
+        broken: Vec::new(),
+    }
+}
+
+fn head(target: Option<u8>) -> Head {
+    Head {
+        ref_name: Some("refs/heads/main".to_owned()),
+        target: target.map(oid),
+        exact_ref_name: true,
+    }
+}
+
+fn badge(kind: BadgeKind, label: &str) -> RefBadge {
+    RefBadge {
+        kind,
+        label: label.to_owned(),
+    }
+}
+
+#[test]
+fn every_branch_and_head_is_walked_once_and_tags_and_other_refs_are_not() {
+    let detached = head(Some(6));
+    assert_eq!(
+        history_tips(&listing(), &detached, &RefTreeState::default()),
+        vec![oid(1), oid(2), oid(3), oid(6)]
+    );
+}
+
+#[test]
+fn a_hidden_branch_or_folder_is_not_walked() {
+    let mut state = RefTreeState::default();
+    state.toggle_hidden("Branches/feat/");
+    state.toggle_hidden("Remotes/origin/fix");
+    assert_eq!(
+        history_tips(&listing(), &head(Some(1)), &state),
+        vec![oid(1)]
+    );
+}
+
+#[test]
+fn show_only_narrows_the_walk_to_the_shown_branches_and_head() {
+    let mut state = RefTreeState::default();
+    state.toggle_shown_only("Remotes/origin/fix");
+    assert_eq!(
+        history_tips(&listing(), &head(Some(6)), &state),
+        vec![oid(3), oid(6)]
+    );
+}
+
+#[test]
+fn with_every_branch_hidden_head_alone_is_walked() {
+    let mut state = RefTreeState::default();
+    state.toggle_hidden("Branches/");
+    state.toggle_hidden("Remotes/");
+    assert_eq!(
+        history_tips(&listing(), &head(Some(1)), &state),
+        vec![oid(1)]
+    );
+    assert_eq!(
+        history_tips(&listing(), &head(None), &state),
+        Vec::<Oid>::new()
+    );
+}
+
+#[test]
+fn badges_put_head_then_local_then_remote_then_tags_in_natural_order() {
+    let badges = ref_badges(&listing(), &head(Some(1)), None);
+    assert_eq!(
+        badges[&oid(1)],
+        vec![
+            badge(BadgeKind::Head, "HEAD"),
+            badge(BadgeKind::Local, "main"),
+            badge(BadgeKind::Remote, "origin/HEAD"),
+            badge(BadgeKind::Remote, "origin/main"),
+        ]
+    );
+    assert_eq!(badges[&oid(4)], vec![badge(BadgeKind::Tag, "v1")]);
+    assert!(!badges.contains_key(&oid(5)), "other refs get no badge");
+}
+
+#[test]
+fn hidden_refs_lose_their_badge_only_when_hiding_applies() {
+    let mut state = RefTreeState::default();
+    state.toggle_hidden("Remotes/");
+    state.toggle_hidden("Tags/v1");
+    let hiding = ref_badges(&listing(), &head(Some(1)), Some(&state));
+    assert_eq!(
+        hiding[&oid(1)],
+        vec![
+            badge(BadgeKind::Head, "HEAD"),
+            badge(BadgeKind::Local, "main")
+        ]
+    );
+    assert!(!hiding.contains_key(&oid(3)));
+    assert!(!hiding.contains_key(&oid(4)));
+    let all = ref_badges(&listing(), &head(Some(1)), None);
+    assert_eq!(all[&oid(3)], vec![badge(BadgeKind::Remote, "origin/fix")]);
+}

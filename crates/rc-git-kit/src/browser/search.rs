@@ -165,9 +165,9 @@ impl BrowserModel {
         if generation != self.generations.search {
             return SearchStep::Stale;
         }
-        let (Some(repository), Some(tip), Some(filter)) = (
+        let (Some(repository), Some(tips), Some(filter)) = (
             self.repository.clone(),
-            self.history_anchor,
+            self.history_tips.clone(),
             self.search_filter.clone(),
         ) else {
             return SearchStep::Stale;
@@ -182,7 +182,7 @@ impl BrowserModel {
             max_scan: chunk,
         };
         SearchStep::Read(blocking(cx.background_executor(), move || {
-            HistoryPager::page(pager, &*repository, tip, filter, request)
+            HistoryPager::page(pager, &*repository, &tips, filter, request)
         }))
     }
 

@@ -35,6 +35,7 @@ pub mod hidden_files;
 pub mod highlight_store;
 pub mod highlighting;
 pub mod history_paging;
+pub mod history_refs;
 pub mod history_text;
 pub mod import_links;
 pub mod import_resolver;
