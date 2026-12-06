@@ -27,6 +27,7 @@ mod theme;
 mod update;
 mod window;
 
+use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -34,12 +35,15 @@ use gpui::{App, AppContext, Context, Entity};
 use rc_git_kit::app_build::AppBuild;
 use rc_git_kit::back_forward::Direction;
 use rc_git_kit::file_url;
+use rc_git_kit::launch_args::LaunchArgs;
 use rc_git_kit::platform::api_tokens::ApiTokenStore;
 use rc_git_kit::platform::credentials::{CachingCredentialStore, CredentialStore};
 use rc_git_kit::platform::host_keys::{HostKeyStore, SettingsHostKeyStore};
 use rc_git_kit::platform::stores::SharedSettings;
 use rc_git_kit::pull_requests::live::LivePullRequests;
-use rc_git_mac::{FsEventsWatchers, KeychainApiTokenStore, KeychainCredentialStore, Preferences};
+use rc_git_mac::{
+    ConfigDir, FsEventsWatchers, KeychainApiTokenStore, KeychainCredentialStore, Preferences,
+};
 
 use crate::app::{Services, Shell, ShellGlobal, live_opener};
 use crate::inbox::Inbox;
@@ -48,19 +52,28 @@ use crate::menus::{
     OpenRecent, OpenRepository, Quit, ReopenClosedTab, ShowAll, ToggleHiddenFiles, ToggleWrapLines,
 };
 
-/// The live services: the app's own preferences domain, the core, `FSEvents`, the keychain.
-/// A pull request's head is fetched with the same git credentials and host-key approvals as
-/// every other fetch, never with the API token.
-fn live_services() -> Services {
-    let settings: SharedSettings = Arc::new(Preferences::current_application());
-    let api_tokens: Arc<dyn ApiTokenStore> = Arc::new(KeychainApiTokenStore::new());
+/// The live services: the app's own preferences domain, or the `--config-path` folder's
+/// settings and token service, the core, `FSEvents`, the keychain. A pull request's head is
+/// fetched with the same git credentials and host-key approvals as every other fetch, never
+/// with the API token.
+fn live_services(config: Option<&ConfigDir>) -> Result<Services, String> {
+    let (settings, api_tokens): (SharedSettings, Arc<dyn ApiTokenStore>) = match config {
+        Some(config) => (
+            Arc::new(config.settings().map_err(|error| error.to_string())?),
+            Arc::new(config.api_tokens().map_err(|error| error.to_string())?),
+        ),
+        None => (
+            Arc::new(Preferences::current_application()),
+            Arc::new(KeychainApiTokenStore::new()),
+        ),
+    };
     let credentials: Arc<dyn CredentialStore> =
         Arc::new(CachingCredentialStore::new(KeychainCredentialStore::new()));
     let host_keys: Arc<dyn HostKeyStore> =
         Arc::new(SettingsHostKeyStore::new(Arc::clone(&settings)));
     let pull_requests = LivePullRequests::new(Arc::clone(&settings), Arc::clone(&api_tokens))
         .with_git_credentials(Arc::clone(&credentials), Arc::clone(&host_keys));
-    Services {
+    Ok(Services {
         settings,
         opener: live_opener(),
         watchers: Arc::new(FsEventsWatchers),
@@ -70,7 +83,7 @@ fn live_services() -> Services {
         pull_requests: Arc::new(pull_requests),
         home: std::env::var("HOME").unwrap_or_default(),
         app_name: "rc-git".to_owned(),
-    }
+    })
 }
 
 /// Registers `run` for `A` app-wide, deferred to the end of the current dispatch: a key
@@ -158,16 +171,17 @@ fn register_update_actions(shell: &Entity<Shell>, cx: &mut App) {
 }
 
 /// Reads the bundle's stamp.
-fn read_build() -> update::BuildInfo {
+fn read_build(relaunch_args: Vec<String>) -> update::BuildInfo {
     let info = rc_git_mac::bundle::main_bundle_info();
     update::BuildInfo {
         build: AppBuild::from_info(&info),
+        relaunch_args,
     }
 }
 
 /// Builds the shell, opens what launched the app, restores the saved tabs, and keeps opening
 /// whatever the system hands over afterwards.
-fn start(services: Services, launch: &[String], urls: Inbox<String>, cx: &mut App) {
+fn start(services: Services, launch: &LaunchArgs, urls: Inbox<String>, cx: &mut App) {
     gpui_component::init(cx);
     theme::install(cx);
     gpui_component::Theme::sync_system_appearance(None, cx);
@@ -176,13 +190,13 @@ fn start(services: Services, launch: &[String], urls: Inbox<String>, cx: &mut Ap
         Ok(bindings) => cx.bind_keys(bindings),
         Err(error) => log::error(&format!("{error:#}")),
     }
-    cx.set_global(read_build());
+    cx.set_global(read_build(launch.relaunch_args()));
     let shell = cx.new(|cx| Shell::new(services, cx));
     cx.set_global(ShellGlobal(shell.clone()));
     register_actions(&shell, cx);
     shell.update(cx, |shell, cx| {
         shell.rebuild_menus(cx);
-        for path in launch.iter().chain(&urls.take()) {
+        for path in launch.repositories.iter().chain(&urls.take()) {
             if let Some(path) = file_url::path(path) {
                 shell.open(&path, cx);
             }
@@ -209,11 +223,24 @@ fn start(services: Services, launch: &[String], urls: Inbox<String>, cx: &mut Ap
     .detach();
 }
 
-fn main() {
-    let launch: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|argument| !argument.starts_with('-'))
-        .collect();
+fn main() -> ExitCode {
+    let launch = match LaunchArgs::parse(std::env::args().skip(1)) {
+        Ok(launch) => launch,
+        Err(message) => return refuse(&message),
+    };
+    let config = match launch
+        .config_path
+        .as_deref()
+        .map(ConfigDir::open)
+        .transpose()
+    {
+        Ok(config) => config,
+        Err(error) => return refuse(&error.to_string()),
+    };
+    let services = match live_services(config.as_ref()) {
+        Ok(services) => services,
+        Err(message) => return refuse(&message),
+    };
     let urls: Inbox<String> = Inbox::default();
     let sender = urls.clone();
     let application = gpui_platform::application().with_assets(icons::Assets);
@@ -235,7 +262,13 @@ fn main() {
             }
         });
     });
-    application.run(move |cx: &mut App| start(live_services(), &launch, urls, cx));
+    application.run(move |cx: &mut App| start(services, &launch, urls, cx));
+    ExitCode::SUCCESS
+}
+
+fn refuse(message: &str) -> ExitCode {
+    log::error(message);
+    ExitCode::FAILURE
 }
 
 #[cfg(test)]

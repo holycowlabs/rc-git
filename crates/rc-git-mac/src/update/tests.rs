@@ -60,6 +60,7 @@ impl Checkout {
         Steps {
             source_root: self.root.clone(),
             relaunch_path: format!("{}/RCGit.app", self.root),
+            relaunch_args: Vec::new(),
             runner: Arc::new(ShellRunner),
             shell: self.shell(prefix),
             limits,
@@ -254,6 +255,7 @@ fn scripted(outcome: Outcome) -> (Steps, Arc<ScriptedRunner>) {
     let steps = Steps {
         source_root: "/checkout".to_owned(),
         relaunch_path: "/checkout/RCGit.app".to_owned(),
+        relaunch_args: Vec::new(),
         runner: Arc::clone(&runner) as Arc<dyn ProcessRunner>,
         shell: LOGIN_SHELL.iter().map(|word| (*word).to_owned()).collect(),
         limits: limits(),
@@ -279,6 +281,23 @@ fn relaunch_opens_a_new_instance_of_the_bundle() {
     assert_eq!(commands[0].executable, "/usr/bin/open");
     assert_eq!(commands[0].arguments, ["-n", "/checkout/RCGit.app"]);
     assert_eq!(commands[0].timeout, Some(limits().relaunch));
+}
+
+#[test]
+fn relaunch_hands_the_config_path_to_the_new_instance() {
+    let (mut steps, runner) = scripted(exited(0, &[]));
+    steps.relaunch_args = vec!["--config-path".to_owned(), "/scratch/one".to_owned()];
+    assert_eq!(steps.relaunch(), None);
+    assert_eq!(
+        runner.commands()[0].arguments,
+        [
+            "-n",
+            "/checkout/RCGit.app",
+            "--args",
+            "--config-path",
+            "/scratch/one"
+        ]
+    );
 }
 
 #[test]

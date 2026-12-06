@@ -151,6 +151,68 @@ fn a_piped_token_signs_in_shows_its_status_and_signs_out() {
 }
 
 #[test]
+fn each_config_path_keeps_its_own_accounts() {
+    let server = server_knowing(TOKEN, "octocat");
+    let host = server.host();
+    let scratch = Scratch::new();
+    let (first, second) = (Fixture::empty_dir(), Fixture::empty_dir());
+    let first = first.path().to_str().unwrap().to_owned();
+    let flag = format!("--config-path={}", second.path().to_str().unwrap());
+    let login = [
+        "--config-path",
+        &first,
+        "auth",
+        "login",
+        "--host",
+        &host,
+        "--method",
+        "token",
+    ];
+    let out = scratch.run_with_stdin(&login, &format!("{TOKEN}\n"));
+    assert!(out.status.success(), "{}", text(&out.stderr));
+
+    let status = scratch.run(&["--config-path", &first, "auth", "status"]);
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    assert!(text(&status.stdout).starts_with(&format!("account\t{host}\toctocat\t")));
+    for other in [
+        scratch.run(&[&flag, "auth", "status"]),
+        scratch.run(&["auth", "status"]),
+    ] {
+        assert_eq!(other.status.code(), Some(1), "{}", text(&other.stderr));
+        assert!(text(&other.stderr).contains("no GitHub account is signed in"));
+    }
+
+    let logout = ["--config-path", &first, "auth", "logout", "--host", &host];
+    let logout = scratch.run(&[&logout[..], &["--login", "octocat"]].concat());
+    assert!(logout.status.success(), "{}", text(&logout.stderr));
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the folder mode it checks"
+)]
+fn make_shared(path: &std::path::Path) {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+}
+
+#[test]
+fn a_config_path_others_can_write_is_refused() {
+    let scratch = Scratch::new();
+    let shared = Fixture::empty_dir();
+    make_shared(shared.path());
+
+    let out = scratch.run(&[
+        "--config-path",
+        shared.path().to_str().unwrap(),
+        "auth",
+        "status",
+    ]);
+
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("writable by a group or other users"));
+}
+
+#[test]
 fn a_token_is_never_taken_from_an_argument() {
     let scratch = Scratch::new();
     let out = scratch.run(&["auth", "login", "--method", "token", "--token", TOKEN]);

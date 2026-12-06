@@ -36,6 +36,7 @@ pub mod history_paging;
 pub mod history_text;
 pub mod import_links;
 pub mod import_resolver;
+pub mod launch_args;
 pub mod layout_policy;
 pub mod markdown;
 pub mod menu_shortcuts;

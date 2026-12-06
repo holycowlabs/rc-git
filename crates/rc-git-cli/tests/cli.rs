@@ -2557,3 +2557,14 @@ fn highlight_and_links_print_spans_and_honor_the_app_limit() {
     let out = rc_git(&["highlight", path, "HEAD", "src/missing.rs"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
 }
+
+#[test]
+fn a_config_path_on_a_repository_command_is_a_usage_error() {
+    let fx = Fixture::standard();
+    let path = fx.path().to_str().unwrap();
+    let out = rc_git(&["--config-path", path, "head", path]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--config-path applies only to auth and pr")
+    );
+}
