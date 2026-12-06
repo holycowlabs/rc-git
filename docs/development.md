@@ -148,8 +148,9 @@ a fixup and rebase.
 
 `.github/workflows/ci.yml` runs four jobs: Rust on Linux (fmt, clippy, core standalone, test,
 doc, all but the GPUI crates), cargo deny, macOS (`cargo test --workspace`, clippy and doc for
-rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh`), and scripts (shellcheck,
-shfmt, actionlint, zizmor, the changelog check). Actions are pinned to commit hashes; Dependabot bumps
+rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh` on master pushes only), and
+scripts (shellcheck, shfmt, actionlint, zizmor, the changelog check). Pull requests restore the
+Rust cache from master and never save one. Actions are pinned to commit hashes; Dependabot bumps
 them and Cargo dependencies weekly.
 
 ## Versions
