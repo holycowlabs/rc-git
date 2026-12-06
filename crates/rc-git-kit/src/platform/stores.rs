@@ -11,6 +11,7 @@ use crate::change_tree::ChangeGrouping;
 use crate::commit_identity::{CommitIdentity, SavedIdentities, SavedIdentity, standardized_path};
 use crate::layout_policy::{HistoryColumn, SavedHistoryColumns};
 use crate::recent_repositories;
+use crate::ref_tree::RefTreeState;
 use crate::tabs::TabStore;
 
 use super::keys;
@@ -407,6 +408,80 @@ impl ChangeGroupingStore {
     pub fn set_grouping(&self, grouping: ChangeGrouping) -> Result<(), SettingsError> {
         self.settings
             .set_value(self.key, Some(Value::String(grouping.as_str().to_owned())))
+    }
+}
+
+/// The sidebar ref tree's state for one repository, remembered between launches. Keyed by the
+/// repository's common directory, so every worktree of a repository shares it.
+pub struct RefTreeStore {
+    settings: SharedSettings,
+    repository: String,
+}
+
+const COLLAPSED: &str = "collapsed";
+const HIDDEN: &str = "hidden";
+const SHOWN_ONLY: &str = "shownOnly";
+
+impl RefTreeStore {
+    /// The state kept in `settings` for the repository whose common directory is `common_dir`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, common_dir: &str) -> Self {
+        Self {
+            settings,
+            repository: standardized_path(common_dir),
+        }
+    }
+
+    /// The saved state; empty when none, or for any part that is not a list of strings.
+    #[must_use]
+    pub fn load(&self) -> RefTreeState {
+        let saved = self.repositories().remove(&self.repository);
+        let Some(Value::Dict(saved)) = saved else {
+            return RefTreeState::default();
+        };
+        let set = |name: &str| {
+            saved
+                .get(name)
+                .and_then(Value::as_string_array)
+                .unwrap_or_default()
+                .into_iter()
+                .collect()
+        };
+        RefTreeState {
+            collapsed: set(COLLAPSED),
+            hidden: set(HIDDEN),
+            shown_only: set(SHOWN_ONLY),
+        }
+    }
+
+    /// Remembers `state` for this repository; an empty state drops its entry.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::REF_TREE`] when it could not be saved.
+    pub fn save(&self, state: &RefTreeState) -> Result<(), SettingsError> {
+        let mut repositories = self.repositories();
+        if *state == RefTreeState::default() {
+            repositories.remove(&self.repository);
+        } else {
+            let list = |set: &std::collections::BTreeSet<String>| {
+                Value::Array(set.iter().cloned().map(Value::String).collect())
+            };
+            let saved = BTreeMap::from([
+                (COLLAPSED.to_owned(), list(&state.collapsed)),
+                (HIDDEN.to_owned(), list(&state.hidden)),
+                (SHOWN_ONLY.to_owned(), list(&state.shown_only)),
+            ]);
+            repositories.insert(self.repository.clone(), Value::Dict(saved));
+        }
+        let value = (!repositories.is_empty()).then_some(Value::Dict(repositories));
+        self.settings.set_value(keys::REF_TREE, value)
+    }
+
+    fn repositories(&self) -> BTreeMap<String, Value> {
+        match self.settings.value(keys::REF_TREE) {
+            Some(Value::Dict(repositories)) => repositories,
+            Some(_) | None => BTreeMap::new(),
+        }
     }
 }
 
@@ -1034,6 +1109,46 @@ mod tests {
         assert_eq!(
             WindowFrame::load(settings.as_ref(), keys::MAIN_WINDOW_FRAME),
             Some(frame)
+        );
+    }
+
+    #[test]
+    fn the_ref_tree_state_reads_back_per_common_dir() {
+        let settings = scratch();
+        let mut state = RefTreeState::default();
+        state.toggle_collapsed("Remotes/");
+        state.toggle_hidden("Remotes/origin/dependabot/");
+        state.toggle_shown_only("Branches/feat/");
+        RefTreeStore::new(settings.clone(), "/code/app/.git")
+            .save(&state)
+            .unwrap();
+        assert_eq!(
+            RefTreeStore::new(settings.clone(), "/code/app/.git/").load(),
+            state
+        );
+        assert_eq!(
+            RefTreeStore::new(settings.clone(), "/code/other/.git").load(),
+            RefTreeState::default()
+        );
+        RefTreeStore::new(settings.clone(), "/code/app/.git")
+            .save(&RefTreeState::default())
+            .unwrap();
+        assert_eq!(settings.value(keys::REF_TREE), None);
+    }
+
+    #[test]
+    fn a_ref_tree_entry_of_the_wrong_shape_reads_as_empty() {
+        let settings = scratch();
+        let saved = BTreeMap::from([(
+            "/code/app/.git".to_owned(),
+            Value::String("collapsed".to_owned()),
+        )]);
+        settings
+            .set_value(keys::REF_TREE, Some(Value::Dict(saved)))
+            .unwrap();
+        assert_eq!(
+            RefTreeStore::new(settings, "/code/app/.git").load(),
+            RefTreeState::default()
         );
     }
 }

@@ -6,6 +6,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- The History sidebar lists branches, remotes and tags as folders: `feat/login` shows under a
+  `feat` folder, and each remote's branches under the remote's name. Click a section or folder to
+  collapse it. Hover a row and click the eye to hide that branch or folder (it stays listed,
+  dimmed), or right-click for Hide, Show Only This and Show All Refs. Collapsed and hidden
+  folders are remembered per repository, shared by its worktrees, and come back after a relaunch.
 - Run rc-git with its own settings: `open -n RCGit.app --args --config-path <folder>` keeps tabs,
   recent repositories, window sizes, accepted host keys and GitHub accounts in that folder, so
   two copies of the app with different folders run side by side with their own settings.
