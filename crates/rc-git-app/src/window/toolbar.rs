@@ -187,8 +187,9 @@ impl RepoWindow {
 }
 
 /// The version the bundle was stamped with, right of the traffic lights
-/// (`MainWindowController.buildVersionBadge`): the short version, with the full version line
-/// as its tooltip. `None` before the stamp was read (tests).
+/// (`MainWindowController.buildVersionBadge`): the short version, then the build label in its
+/// own color when one was stamped, with the full version line as its tooltip. `None` before
+/// the stamp was read (tests).
 fn version_badge(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
     let build = crate::update::BuildInfo::build(cx)?;
     let line = SharedString::from(build.version_line());
@@ -198,6 +199,14 @@ fn version_badge(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
             .text_size(style::TEXT_CAPTION)
             .text_color(cx.theme().muted_foreground)
             .child(SharedString::from(build.short_version()))
+            .when_some(build.label.clone(), |badge, label| {
+                badge.flex().items_center().gap(style::ROW_GAP).child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(gpui::rgb(label.color))
+                        .child(SharedString::from(label.text)),
+                )
+            })
             .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx)),
     )
 }

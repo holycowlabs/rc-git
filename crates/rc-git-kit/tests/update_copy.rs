@@ -13,6 +13,7 @@ fn build(source_root: Option<&str>) -> AppBuild {
         commit: Some("a3f9".to_owned()),
         dirty: false,
         build_date: None,
+        label: None,
     }
 }
 
