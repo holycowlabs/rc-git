@@ -80,7 +80,7 @@ flag.
 The icon comes from `scripts/make-icon.swift` — a commit-graph mark drawn with Core Graphics —
 cached in `build/icons/` and regenerated whenever that script is newer.
 
-Agents do not launch the app; see the working agreement in `CLAUDE.md`. Reproduce with the
+Agents do not launch the app; see the working agreement in `AGENTS.md`. Reproduce with the
 CLI: `cargo run -p rc-git-cli -- --time ls <repo>`.
 
 ## Rebuilding from inside the app

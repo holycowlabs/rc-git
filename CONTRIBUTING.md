@@ -5,9 +5,9 @@ rules a person does; the extra rules for agents are in "Working with a coding ag
 
 ## Start here
 
-- `CLAUDE.md`: the two rules that define the project (the core never writes; nothing scales
-  with repository size), the crate layers, the working agreement and the changelog rule.
-  `AGENTS.md` points coding agents that do not read `CLAUDE.md` at the same files.
+- `AGENTS.md`: the two rules that define the project (the core never writes; nothing scales
+  with repository size), the crate layers, the working agreement and the changelog rule. Coding
+  agents read it on their own; `CLAUDE.md` imports it for Claude Code.
 - `.claude/rules/`: the rule for the area you touch (core, guard, highlight, app, tests). Read
   it before editing that area.
 - `CONCEPTS.md`: the words that mean something specific here. Use its terms.
@@ -39,7 +39,7 @@ rules a person does; the extra rules for agents are in "Working with a coding ag
   goes into the commit it fixes (fixup and rebase), not into a new "review fixes" commit.
 - Every commit builds and passes `scripts/check.sh` on its own, since a rebase merge lands each
   one on `master` as it is.
-- A `feat` or `fix` commit carries its `CHANGELOG.md` entry in the same commit (`CLAUDE.md`,
+- A `feat` or `fix` commit carries its `CHANGELOG.md` entry in the same commit (`AGENTS.md`,
   "Changelog").
 - Put the reason for a non-obvious choice in a code comment next to the code, where the next
   reader looks; keep the commit body short.
@@ -58,7 +58,7 @@ that person before it:
 - changes a CLI flag, a settings key, a saved-state format or the app's `CFBundleIdentifier`;
 - pushes, merges, force pushes or deletes a branch.
 
-An agent never launches the app to verify a change (`CLAUDE.md`, "Working agreement"); it uses
+An agent never launches the app to verify a change (`AGENTS.md`, "Working agreement"); it uses
 the tests and the `rc-git` CLI.
 
 ## What checks what
