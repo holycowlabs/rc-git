@@ -211,13 +211,22 @@ offending commit with an interactive rebase, then push again.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs four jobs: Rust on Linux (fmt, clippy, core standalone, test,
+`.github/workflows/ci.yml` runs a tree check and four jobs: Rust on Linux (fmt, clippy, core standalone, test,
 doc, all but the GPUI crates), cargo deny, macOS (`cargo test --workspace`, clippy and doc for
 rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh` on master pushes only), and
 scripts (shellcheck, shfmt, actionlint, zizmor, the changelog check). Pull requests restore the
 Rust cache from master and never save one. A pull request that touches only `docs/`,
 `scripts/`, `.claude/`, other workflows or top-level Markdown (not `CHANGELOG.md`, which tests
-read) skips the macOS build, and the required check still passes. Actions are pinned to commit hashes; Dependabot bumps
+read) skips the macOS build, and the required check still passes. A master push whose tree
+already passed CI on a pull request head (a rebase merge of a branch that was on top of master)
+skips the checks: a first `Tree check` job asks the Actions API for a successful pull request
+run with the same tree id whose macOS build ran (not skipped as above), and on a match only
+`scripts/build-app.sh` runs, which pull requests never run; that run saves no Rust cache. If
+the tree check itself fails, or the push changes `Cargo.lock`, a `Cargo.toml` or
+`rust-toolchain.toml`, every check runs, so master still saves a fresh Rust cache for pull
+requests. A new push cancels the older run of the same pull
+request or of master: only the latest master commit gets a verdict, and it includes the
+older commits. Actions are pinned to commit hashes; Dependabot bumps
 them and Cargo dependencies weekly.
 
 ## Versions

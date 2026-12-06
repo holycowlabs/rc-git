@@ -13,8 +13,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A rebase merge makes a new commit with the tree its pull request head already passed CI on.
+  # Such a master push skips the checks and runs only what pull requests never run.
+  # A failed gate runs every check (the jobs use !cancelled()), so it never skips one by error.
+  gate:
+    name: Tree check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.tree.outputs.tested }}
+    steps:
+      - id: tree
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+          RANGE: ${{ github.event.before }}...${{ github.sha }}
+        run: |
+          # only a full master run saves the Rust cache pull requests restore, so a dependency or
+          # toolchain change always runs in full
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename')
+          if grep -qE '(^|/)Cargo\.(lock|toml)$|^rust-toolchain\.toml$' <<<"$files"; then
+            echo "::notice::dependencies or toolchain changed; running every check"
+            exit 0
+          fi
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.head_commit.tree_id == env.TREE) | .id][0] // empty')
+          [ -n "$run" ] || exit 0
+          # a pull request without code changes passes with the macOS build skipped, which proves
+          # nothing about this tree; the job and step names are the ones in this file
+          built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+            --jq '.jobs[] | select(.name == "macOS app") | .steps[] | select(.name == "macOS-only crates") | .conclusion')
+          if [ "$built" = success ]; then
+            echo "::notice::tree $TREE already passed CI in run $run; skipping the checks"
+            echo tested=true >> "$GITHUB_OUTPUT"
+          fi
+
   rust:
     name: Rust
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,6 +91,8 @@ jobs:
 
   deny:
     name: cargo deny
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -63,6 +106,8 @@ jobs:
 
   mac:
     name: macOS app
+    needs: gate
+    if: ${{ !cancelled() }}
     runs-on: xcode-27   # the only GitHub-hosted image that ships Xcode 27, the documented floor
     timeout-minutes: 30
     steps:
@@ -96,11 +141,13 @@ jobs:
       - if: steps.changes.outputs.build != 'false'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}   # PRs restore master's cache; saving costs ~80 s on macOS
-      - if: steps.changes.outputs.build != 'false'
+          # PRs restore master's cache; saving costs ~80 s on macOS. A tested tree builds only the
+          # release app, so saving its target would drop the debug deps PRs need.
+          save-if: ${{ github.ref == 'refs/heads/master' && needs.gate.outputs.tested != 'true' }}
+      - if: steps.changes.outputs.build != 'false' && needs.gate.outputs.tested != 'true'
         run: cargo test --locked --workspace   # fixtures under macOS git config and APFS
       - name: macOS-only crates   # GPUI crates and the CLI; excluded from the Linux job
-        if: steps.changes.outputs.build != 'false'
+        if: steps.changes.outputs.build != 'false' && needs.gate.outputs.tested != 'true'
         run: |
           cargo clippy --locked -p rc-git-kit -p rc-git-app -p rc-git-mac -p rc-git-cli \
             --all-targets --all-features -- -D warnings
@@ -114,6 +161,8 @@ jobs:
 
   scripts:
     name: Scripts and workflows
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
