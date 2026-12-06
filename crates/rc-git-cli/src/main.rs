@@ -59,6 +59,7 @@ usage: rc-git [--time] <command> <repo> [args]
   ls      <repo> [rev] [path]             entries of a directory at a revision (default HEAD)
   cat     <repo> <rev> <path> [limit]     file contents; limit in bytes, default 8 MiB
   log     <repo> [rev] [-n N] [--skip N]  commits, newest first (default 20)
+  log     <repo> --all [-n N] [--skip N]  the same from every branch, remote branch and HEAD
   filelog <repo> <path> [rev] [-n N] [--max-scan N]  commits that changed a path
   search  <repo> [rev] [--message S] [--author S] [--since EPOCH] [--until EPOCH]
           [--path P] [-n N] [--max-scan N]  commits matching every given filter;
@@ -1317,12 +1318,25 @@ fn cat(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode
 }
 
 fn log(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode> {
-    let args = split_args("log", args, &["-n", "--skip"], &[])?;
-    args.expect(0, 1, "[rev]")?;
-    let rev = args.positional(0).unwrap_or("HEAD");
+    let args = split_args("log", args, &["-n", "--skip"], &["--all"])?;
     let limit = args.number("-n")?.unwrap_or(20);
     let skip = args.number("--skip")?.unwrap_or(0);
-    let cursor = repo.log_cursor(repo.resolve(rev)?)?;
+    let cursor = if args.has("--all") {
+        args.expect(0, 0, "no rev with --all")?;
+        let mut tips: Vec<Oid> = repo
+            .refs()?
+            .refs
+            .iter()
+            .filter(|r| matches!(r.kind, RefKind::LocalBranch | RefKind::RemoteBranch))
+            .map(|r| r.target)
+            .collect();
+        tips.extend(repo.head()?.target);
+        repo.log_cursor_from(&tips)?
+    } else {
+        args.expect(0, 1, "[rev]")?;
+        let rev = args.positional(0).unwrap_or("HEAD");
+        repo.log_cursor(repo.resolve(rev)?)?
+    };
     cursor.skip(skip)?;
     for commit in cursor.next_page(repo, limit)? {
         write_commit_row(out, &commit)?;

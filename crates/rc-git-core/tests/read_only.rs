@@ -97,6 +97,9 @@ fn walk_history(repo: &Repository, tip: rc_git_core::Oid) {
     let cursor = repo.log_cursor(tip).unwrap();
     cursor.skip(1).unwrap();
     cursor.next_page(repo, 100).unwrap();
+    let from_many = repo.log_cursor_from(&[tip, tip]).unwrap();
+    from_many.skip(1).unwrap();
+    from_many.next_page(repo, 100).unwrap();
     for commit in repo.log_cursor(tip).unwrap().next_page(repo, 100).unwrap() {
         repo.commit(commit.oid).unwrap();
         repo.commit_details(commit.oid).unwrap();

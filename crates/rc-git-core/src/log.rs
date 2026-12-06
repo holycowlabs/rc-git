@@ -125,9 +125,21 @@ impl Repository {
     /// [`Error::WrongKind`] when `tip` is, or tags, a tree or blob, [`Error::Object`] when it
     /// is missing, [`Error::Git`] when the walk cannot start or the shallow file is unreadable.
     pub fn log_cursor(&self, tip: Oid) -> Result<LogCursor> {
+        self.log_cursor_from(&[tip])
+    }
+
+    /// A cursor over the commits reachable from any of `tips`, each commit once, newest
+    /// commit time first, positioned before the newest. Annotated tag tips are followed to
+    /// their commits; no tips is an empty history.
+    ///
+    /// # Errors
+    /// [`Error::WrongKind`] when a tip is, or tags, a tree or blob, [`Error::Object`] when one
+    /// is missing, [`Error::Git`] when the walk cannot start or the shallow file is
+    /// unreadable.
+    pub fn log_cursor_from(&self, tips: &[Oid]) -> Result<LogCursor> {
         self.with(|repo| {
             Ok(LogCursor {
-                traversal: Mutex::new(Traversal::start(repo, tip, None)?),
+                traversal: Mutex::new(Traversal::start(repo, tips, None)?),
             })
         })
     }

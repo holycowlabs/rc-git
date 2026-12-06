@@ -2948,3 +2948,42 @@ fn render_rejects_a_missing_out_a_bad_view_and_a_missing_repository() {
     assert_eq!(missing.status.code(), Some(1));
     assert!(stderr(&missing).contains("cannot open git repository at"));
 }
+
+#[test]
+fn log_all_walks_every_branch_and_head_once() {
+    let fx = Fixture::standard();
+    let path = fx.path().to_str().unwrap();
+    fx.git(&["checkout", "-q", "-b", "side"]);
+    fx.write("side.txt", b"s\n");
+    fx.commit("side only", "2024-01-03T00:00:00Z");
+    fx.git(&["checkout", "-q", "--detach", "main"]);
+    fx.write("tagged.txt", b"t\n");
+    fx.commit("tag only", "2024-01-02T00:00:00Z");
+    fx.git(&["tag", "tagged-only"]);
+    fx.git(&["checkout", "-q", "--detach", "main"]);
+    fx.write("detached.txt", b"d\n");
+    fx.commit("detached only", "2024-01-04T00:00:00Z");
+
+    let one = stdout(&rc_git(&["log", path, "main"]));
+    assert!(!one.contains("side only"));
+    let all = stdout(&rc_git(&["log", path, "--all"]));
+    let titles: Vec<&str> = all
+        .lines()
+        .map(|l| l.rsplit('\t').next().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "detached only",
+            COMMIT_2_TITLE,
+            "side only",
+            "Feature work",
+            COMMIT_1_TITLE
+        ]
+    );
+
+    let paged = stdout(&rc_git(&["log", path, "--all", "-n", "1", "--skip", "1"]));
+    assert!(paged.ends_with(&format!("{COMMIT_2_TITLE}\n")));
+    let extra = rc_git(&["log", path, "--all", "main"]);
+    assert_eq!(extra.status.code(), Some(2));
+}
