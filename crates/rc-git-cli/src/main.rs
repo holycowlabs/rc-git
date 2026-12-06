@@ -8,6 +8,7 @@
 mod auth;
 mod dump;
 mod pr;
+mod render;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -32,11 +33,12 @@ usage: rc-git [--time] <command> <repo> [args]
        rc-git [--config-path <dir>] auth login|status|logout [args]
        rc-git [--time] [--config-path <dir>] pr list|view|checks|logs|diff|merge|auto-merge|rerun|delete-branch [args]
        rc-git [--time] [--config-path <dir>] dump <repo> [--view files|history] [--rows N] [--json]
+       rc-git [--time] [--config-path <dir>] render <repo> --out <file.png> [--view files|history]
 
   --config-path <dir>  keep GitHub accounts and tokens apart from the app's own:
                        settings in <dir>/settings.plist, tokens under a keychain service
                        named after <dir>. <dir> must exist, be yours and be writable only by you;
-                       dump reads the app settings it shows from there too
+                       dump and render read the app settings they show from there too
 
   dump    <repo> [--view files|history] [--rows N] [--json]
                                           what a new tab on <repo> shows, from the app's own
@@ -46,6 +48,11 @@ usage: rc-git [--time] <command> <repo> [args]
                                           more<TAB>list<TAB>left out<TAB>complete|partial.
                                           Dates are UTC. An error the tab shows prints
                                           error<TAB>message and exits 1
+
+  render  <repo> --out <file.png> [--view files|history]
+                                          the app's own window for a new tab on <repo>, drawn
+                                          off screen once it stops changing and saved as a PNG.
+                                          Nothing the window would save is written
 
   head    <repo>                          branch and commit HEAD points to
   refs    <repo>                          every branch, remote branch, and tag
@@ -635,6 +642,8 @@ enum Command {
     Pr(Vec<String>, bool),
     /// `rc-git dump <repo> …`, which reads through rc-git-kit's model, and whether to time it.
     Dump(String, Vec<String>, bool),
+    /// `rc-git render <repo> …`, which draws the app's window, and whether to time it.
+    Render(String, Vec<String>, bool),
 }
 
 /// Runs `auth` and writes what it printed, then reports a failure the way every verb does.
@@ -677,6 +686,7 @@ fn main() -> ExitCode {
         Ok(Command::Auth(args)) => return run_auth(&args),
         Ok(Command::Pr(args, time)) => return run_pr(&args, time),
         Ok(Command::Dump(repo, args, time)) => return dump::run(&repo, &args, time),
+        Ok(Command::Render(repo, args, time)) => return render::run(&repo, &args, time),
         Ok(Command::Help) => {
             if let Err(err) = io::stdout().lock().write_all(USAGE.as_bytes()) {
                 let _ = writeln!(io::stderr().lock(), "error: write usage to stdout: {err}");
@@ -878,7 +888,9 @@ fn parse(mut args: Vec<OsString>) -> std::result::Result<(Command, Option<String
     let (time, config) = take_globals(&mut args)?;
     let command = parse_command(args, time)?;
     if config.is_some() && matches!(command, Command::Run(_)) {
-        return Err(format!("{CONFIG_PATH} applies only to auth, pr and dump"));
+        return Err(format!(
+            "{CONFIG_PATH} applies only to auth, pr, dump and render"
+        ));
     }
     Ok((command, config))
 }
@@ -933,7 +945,12 @@ fn parse_command(mut args: Vec<OsString>, time: bool) -> std::result::Result<Com
     if args.len() < 2 {
         return Err("expected <command> <repo>".to_owned());
     }
-    if args.first().is_some_and(|a| a == "dump") {
+    if let Some(verb) = args
+        .first()
+        .and_then(|a| a.to_str())
+        .filter(|a| matches!(*a, "dump" | "render"))
+        .map(str::to_owned)
+    {
         let mut words = args
             .into_iter()
             .skip(1)
@@ -941,9 +958,15 @@ fn parse_command(mut args: Vec<OsString>, time: bool) -> std::result::Result<Com
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let repo = words.remove(0);
         if repo.starts_with('-') {
-            return Err(format!("dump needs <repo> before its flags, not '{repo}'"));
+            return Err(format!(
+                "{verb} needs <repo> before its flags, not '{repo}'"
+            ));
         }
-        return Ok(Command::Dump(repo, words, time));
+        return Ok(if verb == "dump" {
+            Command::Dump(repo, words, time)
+        } else {
+            Command::Render(repo, words, time)
+        });
     }
     let command = utf8_arg(args.remove(0))?;
     let verb = Verb::parse(&command).ok_or_else(|| format!("unknown command '{command}'"))?;

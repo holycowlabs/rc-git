@@ -84,6 +84,8 @@ Agents do not launch the app; see the working agreement in `AGENTS.md`. Reproduc
 CLI: `cargo run -p rc-git-cli -- --time ls <repo>`. To see what a tab shows without the window,
 `cargo run -p rc-git-cli -- dump <repo> [--view history] [--json]` prints it from the app's own
 model; pass `--config-path <dir>` so your own settings do not change the output.
+`cargo run -p rc-git-cli -- render <repo> --out shot.png [--view history]` saves the window
+itself as a PNG, drawn off screen.
 
 ## Rebuilding from inside the app
 

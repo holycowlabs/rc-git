@@ -25,6 +25,7 @@ rc-git-highlight = { path = "crates/rc-git-highlight" }
 rc-git-testkit = { path = "crates/rc-git-testkit" }
 rc-git-kit = { path = "crates/rc-git-kit" }
 rc-git-mac = { path = "crates/rc-git-mac" }
+rc-git-app = { path = "crates/rc-git-app" }
 gix = { version = "=0.91.0", default-features = false, features = ["max-performance", "revision", "sha1", "auto-chain-error", "blob-diff", "blame", "excludes", "index"] }
 # Must equal the gix-transport that gix resolves to; used only as a dev-dependency.
 gix-transport = { version = "=0.63.0", default-features = false }
