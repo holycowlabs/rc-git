@@ -69,6 +69,122 @@ fn opening_a_repository_shows_its_refs(cx: &mut TestAppContext) {
     assert_eq!(root_labels(&window, cx), ["src", "README.md"]);
 }
 
+fn nested_repo() -> rc_git_kit::fake::FakeRepository {
+    let repo = repo();
+    repo.state().listing.refs.extend([
+        branch("feat/a", oid(FEATURE_COMMIT), RefKind::LocalBranch),
+        branch("origin/feat/a", oid(FEATURE_COMMIT), RefKind::RemoteBranch),
+    ]);
+    repo
+}
+
+fn ref_labels(window: &Entity<RepoWindow>, cx: &TestAppContext) -> Vec<String> {
+    cx.read(|cx| window.read(cx).refs().read(cx).labels())
+}
+
+#[gpui::test]
+fn the_sidebar_lists_refs_as_a_folder_tree_that_collapses_and_hides(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[("/repo/a", nested_repo())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(
+        ref_labels(&window, cx),
+        [
+            "# Branches",
+            "feat",
+            "  a",
+            "feature",
+            "main",
+            "# Remotes",
+            "origin",
+            "  feat",
+            "    a",
+            "# Tags",
+            "v1"
+        ]
+    );
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| {
+        refs.pick(1, cx);
+        refs.toggle_hidden(3, cx);
+    });
+    let changed = [
+        "# Branches",
+        "feat +",
+        "feature",
+        "main (hidden)",
+        "# Remotes",
+        "origin",
+        "  feat",
+        "    a",
+        "# Tags",
+        "v1",
+    ];
+    assert_eq!(ref_labels(&window, cx), changed);
+
+    let harness = harness_with(cx, &[("/repo/a", nested_repo())], &settings);
+    let reopened = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(
+        ref_labels(&reopened, cx),
+        changed,
+        "the state survives a relaunch"
+    );
+}
+
+#[gpui::test]
+fn the_sidebar_tree_keeps_its_folders_while_filtered_and_its_ref_under_a_collapse(
+    cx: &mut TestAppContext,
+) {
+    let harness = harness_with(
+        cx,
+        &[("/repo/a", nested_repo())],
+        &Arc::new(MemorySettings::new()),
+    );
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_window(&harness, cx);
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| refs.pick(2, cx));
+    let browsed = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let model = window.read(cx).model().read(cx);
+            model.selected_ref().map(|entry| entry.short_name.clone())
+        })
+    };
+    wait_until(cx, |cx| browsed(cx).as_deref() == Some("feat/a"));
+    refs.update(cx, |refs, cx| refs.pick(1, cx));
+    assert_eq!(ref_labels(&window, cx)[1], "feat +");
+
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.update(|window_ref, cx| {
+        window.update(cx, |view, cx| {
+            view.switch_mode(ContentMode::History, cx);
+            view.choose_ref(window_ref, cx);
+        });
+    });
+    visual.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(
+        browsed(cx).as_deref(),
+        Some("feat/a"),
+        "no row to start from, so the arrow browses nothing"
+    );
+
+    visual.simulate_input("feat");
+    let filtered = ref_labels(&window, cx);
+    refs.update(cx, |refs, cx| refs.pick(1, cx));
+    assert_eq!(
+        ref_labels(&window, cx),
+        filtered,
+        "a folder click does nothing while filtered"
+    );
+    visual.simulate_keystrokes("escape");
+    assert_eq!(
+        ref_labels(&window, cx)[1],
+        "feat +",
+        "the saved collapse is unchanged"
+    );
+}
+
 #[gpui::test]
 fn a_second_open_of_the_same_repository_reuses_its_tab(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", repo())]);

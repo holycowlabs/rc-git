@@ -14,7 +14,7 @@ mod tab_bar;
 mod toolbar;
 mod tree_actions;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ use gpui_component::resizable::{
 };
 use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
-use rc_git_kit::platform::stores::SharedSettings;
+use rc_git_kit::platform::stores::{RefTreeStore, SharedSettings};
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
 use rc_git_kit::sync::{SyncEvent, SyncModel};
@@ -401,6 +401,12 @@ impl RepoWindow {
         self.has_work_dir = repository.reading.work_dir().is_some();
         self.layout.repository_opened();
         self.watch_refs(&repository, watchers, cx);
+        if let Some((_, common_dir)) = &repository.dirs {
+            let common_dir = rc_git_kit::canonical_path::resolve(Path::new(common_dir));
+            let store =
+                RefTreeStore::new(Arc::clone(&self.settings), &common_dir.to_string_lossy());
+            self.refs.update(cx, |refs, cx| refs.show_tree(store, cx));
+        }
         let changes_source = changes::ChangesSource::of(&repository);
         self.sync = repository.sync;
         if let Some(sync) = &self.sync {

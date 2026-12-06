@@ -11,7 +11,7 @@ use rc_git_kit::platform::host_keys::{HostKeyStore, SettingsHostKeyStore};
 use rc_git_kit::platform::keys;
 use rc_git_kit::platform::stores::{
     ChangeGroupingStore, CommitIdentityStore, HiddenFilesPreference, RecentRepositories,
-    SettingsTabStore, SidebarWidthPin, SubviewFrame, WindowFrame,
+    RefTreeStore, SettingsTabStore, SidebarWidthPin, SubviewFrame, WindowFrame,
 };
 use rc_git_kit::tabs::OpenTabs;
 
@@ -268,6 +268,20 @@ fn the_pin_and_groupings_persist() {
         .unwrap();
     let read = scratch.defaults(&["read", "{domain}", "rc-git.changesGrouping"]);
     assert_eq!(read.trim(), "folders");
+}
+
+#[test]
+fn the_ref_tree_state_survives_a_new_store() {
+    let scratch = Scratch::new();
+    let mut state = rc_git_kit::ref_tree::RefTreeState::default();
+    state.toggle_collapsed("Branches/feat/");
+    state.toggle_hidden("Remotes/origin/dependabot/");
+    state.toggle_shown_only("Remotes/origin/");
+    RefTreeStore::new(scratch.shared(), "/code/app/.git")
+        .save(&state)
+        .unwrap();
+    let reopened: Arc<dyn SettingsStore> = Arc::new(Preferences::domain(&scratch.path).unwrap());
+    assert_eq!(RefTreeStore::new(reopened, "/code/app/.git").load(), state);
 }
 
 #[test]
