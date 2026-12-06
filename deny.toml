@@ -13,6 +13,14 @@ ignore = [
     # A timing side channel needing many observed private-key operations; rc-git performs
     # one interactive ssh signature per sync on a desktop, so the oracle is not exposed.
     "RUSTSEC-2023-0071",
+    # Unmaintained, no fixed release, and reached only through the GPUI stack (gpui-component,
+    # gpui-base, gpui-pre, usvg); none is a direct dependency. Notices, not vulnerabilities:
+    # drop each entry once GPUI moves off the crate.
+    "RUSTSEC-2026-0543", # chrono
+    "RUSTSEC-2024-0384", # instant
+    "RUSTSEC-2024-0436", # paste
+    "RUSTSEC-2026-0206", # rustybuzz
+    "RUSTSEC-2026-0192", # ttf-parser
 ]
 
 [licenses]
