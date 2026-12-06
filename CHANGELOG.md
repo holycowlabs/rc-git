@@ -6,6 +6,14 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- History can list every branch at once: View ▸ Show All Branches (⌥⌘A) or the All Branches
+  button in the toolbar walks your local and remote branches and HEAD as one date-ordered list
+  with the lane graph across them. Branches you hide in the sidebar, or leave out with show-only,
+  stay out of the list. Each repository remembers the switch; turning it on from Files or Changes
+  opens History, and clicking a branch in the sidebar selects its tip row.
+- History rows show badges for HEAD and the branches and tags that point at them, before the
+  subject.
+
 - A tab opens on the screen it was last on (Files, History or Changes) instead of always
   Files: when rc-git relaunches or rebuilds and restores your tabs, and when you open the
   repository again with ⌘O, Open Recent or `open -a RCGit <folder>`. Each worktree

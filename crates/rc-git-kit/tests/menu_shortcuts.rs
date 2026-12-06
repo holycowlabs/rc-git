@@ -9,7 +9,7 @@ use rc_git_kit::menu_shortcuts::{Chord, Modifiers, SHORTCUTS, search_title, shor
 
 /// `MenuShortcuts.swift` as it stood when ported: title, key, and modifiers with ⌘ ⇧ ⌥ ⌃ for
 /// command, shift, option and control. An uppercase key carries Shift, as `AppKit` reads it.
-const SWIFT_TABLE: [(&str, &str, &str); 44] = [
+const SWIFT_TABLE: [(&str, &str, &str); 45] = [
     ("Settings…", ",", "⌘"),
     ("Hide", "h", "⌘"),
     ("Hide Others", "h", "⌘⌥"),
@@ -40,6 +40,7 @@ const SWIFT_TABLE: [(&str, &str, &str); 44] = [
     ("Back", "[", "⌘"),
     ("Forward", "]", "⌘"),
     ("Show Hidden Files", ".", "⌘⇧"),
+    ("Show All Branches", "a", "⌘⌥"),
     ("Show Blame", "b", "⌘⌥"),
     ("History of This File", "y", "⌘⌥"),
     ("Search Commits", "F", "⌘⇧"),

@@ -30,7 +30,9 @@ use gpui_component::resizable::{
 };
 use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
-use rc_git_kit::platform::stores::{RefTreeStore, SharedSettings, WorktreeStateStore};
+use rc_git_kit::platform::stores::{
+    AllBranchesStore, RefTreeStore, SharedSettings, WorktreeStateStore,
+};
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
 use rc_git_kit::sync::{SyncEvent, SyncModel};
@@ -44,7 +46,8 @@ use crate::history::{HistoryEvent, HistoryPane};
 use crate::inbox::Inbox;
 use crate::menus::{
     CloseTab, GoToBranch, MergeAllWindows, Minimize, MoveTabToNewWindow, NextTab, PreviousTab,
-    ShowChanges, ShowFiles, ShowHistory, ToggleDiffExpanded, ToggleFullScreen, ToggleSidebar, Zoom,
+    ShowChanges, ShowFiles, ShowHistory, ToggleAllBranches, ToggleDiffExpanded, ToggleFullScreen,
+    ToggleSidebar, Zoom,
 };
 use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory};
 use crate::pull_requests::page::PullRequestPage;
@@ -115,6 +118,7 @@ pub struct RepoWindow {
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     settings: SharedSettings,
+    all_branches: Option<AllBranchesStore>,
     changes: Option<ChangesParts>,
     actions: Option<Arc<dyn RepositoryActions>>,
     work_dir: Option<String>,
@@ -219,6 +223,7 @@ impl RepoWindow {
             focus,
             _subscriptions: subscriptions,
             settings,
+            all_branches: None,
             changes: None,
             actions: None,
             work_dir: None,
@@ -406,9 +411,18 @@ impl RepoWindow {
         self.watch_refs(&repository, watchers, cx);
         if let Some((_, common_dir)) = &repository.dirs {
             let common_dir = rc_git_kit::canonical_path::resolve(Path::new(common_dir));
-            let store =
-                RefTreeStore::new(Arc::clone(&self.settings), &common_dir.to_string_lossy());
+            let common_dir = common_dir.to_string_lossy();
+            let store = RefTreeStore::new(Arc::clone(&self.settings), &common_dir);
             self.refs.update(cx, |refs, cx| refs.show_tree(store, cx));
+            let all_branches = AllBranchesStore::new(Arc::clone(&self.settings), &common_dir);
+            let on = all_branches.is_on();
+            self.model
+                .update(cx, |model, cx| model.set_all_branches(on, cx));
+            self.all_branches = Some(all_branches);
+        } else {
+            self.all_branches = None;
+            self.model
+                .update(cx, |model, cx| model.set_all_branches(false, cx));
         }
         let changes_source = changes::ChangesSource::of(&repository);
         self.sync = repository.sync;
@@ -623,9 +637,22 @@ impl RepoWindow {
         match event {
             RefListEvent::Picked(entry) => {
                 let entry = entry.clone();
-                self.model
-                    .update(cx, |model, cx| model.select(entry, cx))
-                    .detach();
+                let tip = entry.target;
+                let reveal = self.mode == ContentMode::History && self.shows_all_branches(cx);
+                let selected = self.model.update(cx, |model, cx| model.select(entry, cx));
+                if !reveal {
+                    selected.detach();
+                    return;
+                }
+                cx.spawn(async move |this, cx| {
+                    selected.await;
+                    this.update(cx, |this, cx| {
+                        this.history
+                            .update(cx, |history, cx| history.reveal_commit(tip, cx));
+                    })
+                    .ok();
+                })
+                .detach();
             }
             RefListEvent::WorkingTree => {
                 self.set_mode(ContentMode::Files, cx);
@@ -828,6 +855,32 @@ impl RepoWindow {
             parts
                 .pane
                 .update(cx, |pane, cx| pane.set_expanded(expanded, cx));
+        }
+        cx.emit(WindowEvent::MenusStale);
+        cx.notify();
+    }
+
+    /// Whether History lists every branch the sidebar shows, for the View menu checkmark.
+    pub fn shows_all_branches(&self, cx: &gpui::App) -> bool {
+        self.model.read(cx).shows_all_branches()
+    }
+
+    /// ⌥⌘A: History over every branch the sidebar shows, or the browsed one alone. Remembered
+    /// per repository; turning it on from another pane opens History.
+    pub fn toggle_all_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = &self.all_branches else {
+            return;
+        };
+        let on = !self.shows_all_branches(cx);
+        let saved = store.save(on);
+        self.model.update(cx, |model, cx| {
+            if let Err(error) = saved {
+                cx.emit(BrowserEvent::Error(error.to_string()));
+            }
+            model.set_all_branches(on, cx);
+        });
+        if on && self.mode != ContentMode::History {
+            self.switch_mode(ContentMode::History, cx);
         }
         cx.emit(WindowEvent::MenusStale);
         cx.notify();
@@ -1098,6 +1151,9 @@ impl Render for RepoWindow {
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &ToggleDiffExpanded, _, cx| {
                 this.toggle_diff_expanded(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleAllBranches, _, cx| {
+                this.toggle_all_branches(cx);
             }))
             .map(|root| history_actions(root, commands, cx))
             .map(|root| sync::sync_actions(root, availability, has_author, cx))

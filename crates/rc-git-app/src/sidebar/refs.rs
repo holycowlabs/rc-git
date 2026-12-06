@@ -135,7 +135,16 @@ impl RefListView {
     pub fn show_tree(&mut self, store: RefTreeStore, cx: &mut Context<Self>) {
         self.tree_state = store.load();
         self.tree = Some(store);
+        self.share_tree_state(cx);
         self.reload(cx);
+    }
+
+    fn share_tree_state(&self, cx: &mut Context<Self>) {
+        if self.tree.is_some() {
+            let state = self.tree_state.clone();
+            self.model
+                .update(cx, |model, cx| model.set_ref_tree_state(state, cx));
+        }
     }
 
     fn change_tree(&mut self, change: impl FnOnce(&mut RefTreeState), cx: &mut Context<Self>) {
@@ -147,6 +156,7 @@ impl RefListView {
                 cx.emit(BrowserEvent::Error(error.to_string()));
             });
         }
+        self.share_tree_state(cx);
         self.reload(cx);
     }
 

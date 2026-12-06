@@ -163,6 +163,10 @@ pub const CHANGE_ROW_HEIGHT: Pixels = px(26.);
 pub const TICK_SIZE: Pixels = px(14.);
 /// The corner radius of a tick box.
 pub const TICK_RADIUS: Pixels = px(4.);
+/// The corner radius of a History row's ref badge.
+pub const BADGE_RADIUS: Pixels = px(4.);
+/// How strongly a ref badge's color tints its fill.
+pub const BADGE_TINT: f32 = 0.18;
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Pixels = px(10.);
 /// The width a dialog's fields take.

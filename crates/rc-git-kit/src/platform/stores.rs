@@ -486,6 +486,53 @@ impl RefTreeStore {
     }
 }
 
+/// Whether one repository's History lists every branch at once, remembered between launches.
+/// Keyed by the repository's common directory, like [`RefTreeStore`] whose hide choices decide
+/// those branches.
+pub struct AllBranchesStore {
+    settings: SharedSettings,
+    repository: String,
+}
+
+impl AllBranchesStore {
+    /// The switch kept in `settings` for the repository whose common directory is `common_dir`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, common_dir: &str) -> Self {
+        Self {
+            settings,
+            repository: standardized_path(common_dir),
+        }
+    }
+
+    /// Whether the switch was left on; off when nothing was saved.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.repositories().contains(&self.repository)
+    }
+
+    /// Remembers the switch for this repository.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::ALL_BRANCHES_HISTORY`] when it could not be saved.
+    pub fn save(&self, on: bool) -> Result<(), SettingsError> {
+        let mut repositories = self.repositories();
+        repositories.retain(|repository| *repository != self.repository);
+        if on {
+            repositories.push(self.repository.clone());
+        }
+        let value = (!repositories.is_empty())
+            .then(|| Value::Array(repositories.into_iter().map(Value::String).collect()));
+        self.settings.set_value(keys::ALL_BRANCHES_HISTORY, value)
+    }
+
+    fn repositories(&self) -> Vec<String> {
+        self.settings
+            .value(keys::ALL_BRANCHES_HISTORY)
+            .and_then(|value| value.as_string_array())
+            .unwrap_or_default()
+    }
+}
+
 /// What a tab remembers about one worktree between launches, keyed by the tab's path so each
 /// worktree of a repository keeps its own. Each worktree's entry is a dictionary of fields; a
 /// save rewrites only its own field, so a field another build added survives.
@@ -1215,6 +1262,25 @@ mod tests {
             RefTreeStore::new(settings, "/code/app/.git").load(),
             RefTreeState::default()
         );
+    }
+
+    #[test]
+    fn the_all_branches_switch_reads_back_per_common_dir() {
+        let settings = scratch();
+        let store = AllBranchesStore::new(settings.clone(), "/code/app");
+        assert!(!store.is_on());
+        store.save(true).unwrap();
+        AllBranchesStore::new(settings.clone(), "/code/other")
+            .save(true)
+            .unwrap();
+        assert!(AllBranchesStore::new(settings.clone(), "/code/app/").is_on());
+        store.save(false).unwrap();
+        assert!(!store.is_on());
+        assert!(AllBranchesStore::new(settings.clone(), "/code/other").is_on());
+        AllBranchesStore::new(settings.clone(), "/code/other")
+            .save(false)
+            .unwrap();
+        assert_eq!(settings.value(keys::ALL_BRANCHES_HISTORY), None);
     }
 
     #[test]

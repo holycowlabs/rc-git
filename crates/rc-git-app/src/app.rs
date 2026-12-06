@@ -268,6 +268,7 @@ impl Shell {
             shows_hidden_files: self.hidden.shows(),
             wraps_lines: WrapLines::on(cx),
             diff_expanded: front.is_some_and(|tab| tab.view.read(cx).diff_expanded(cx)),
+            all_branches: front.is_some_and(|tab| tab.view.read(cx).shows_all_branches(cx)),
             mode: front.map_or(ContentMode::Files, |tab| tab.view.read(cx).mode()),
             default_branch: front.and_then(|tab| tab.view.read(cx).default_branch(cx)),
             sync_titles: front.map(|tab| tab.view.read(cx).sync_titles(cx)),

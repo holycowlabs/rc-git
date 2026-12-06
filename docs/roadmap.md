@@ -9,7 +9,7 @@ constraints are clear.
   `HEAD`, `packed-refs`, and `refs/` through `RefFilter` (rc-git-kit), and drives
   `BrowserModel::refresh_refs`. Every object cache stays; only refs re-read. The
   selection survives by name, reloads when its target moved, and falls back when deleted.
-- **Commit list.** The History pane pages through a log cursor on scroll, caches pages per tip with
+- **Commit list.** The History pane pages through a log cursor on scroll, caches pages per tip set with
   the cursor, and offers "Browse Files at This Commit". Selecting a commit shows the files it
   changed against its first parent and each file's line diff.
 - **Syntax highlighting.** Tree-sitter in `rc-git-highlight`, cached per blob and extension
@@ -70,8 +70,10 @@ constraints are clear.
 - **Commit graph.** A lane column in the History pane draws the topology of the paged
   commits: `GraphBuilder` (rc-git-kit, pure, tested) assigns lanes strictly sequentially from
   `CommitSummary.parents`, so appending a page never reshuffles drawn rows, and the builder
-  is cached per tip alongside the pages. Rendering clamps at 12 drawn lanes; the column
-  hides while a path scope or search shows a filtered list. No core change.
+  is cached per tip set alongside the pages. Rendering clamps at 12 drawn lanes; the column
+  hides while a path scope or search shows a filtered list. View ▸ Show All Branches walks
+  every local and remote branch the sidebar ref tree shows, plus HEAD, from one multi-tip
+  `LogCursor`; rows carry badges for HEAD, branches and tags in both modes.
 - **Commit search.** A filter bar over the History pane (⇧⌘F) matches message or author as the user
   types, with optional date bounds; matches stream in scan chunks with a progress count, and a hex
   query jumps straight to that revision. Search pages through the same resumable walk as path
