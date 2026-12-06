@@ -207,6 +207,33 @@ async fn a_failed_relaunch_reclaims_the_handed_off_state(cx: &mut TestAppContext
     assert!(!calls.contains(&"quit"));
 }
 
+#[gpui::test]
+async fn a_new_build_relaunch_skips_the_rebuild(cx: &mut TestAppContext) {
+    let (model, stub) = model(cx, Script::default(), stamped());
+    model.update(cx, UpdateModel::relaunch_new_build).await;
+    cx.run_until_parked();
+    assert_eq!(state(&model, cx), UpdateState::Installed);
+    assert_eq!(stub.calls(), ["handOff", "relaunch", "quit"]);
+    model.update(cx, UpdateModel::relaunch_new_build).await;
+    assert_eq!(stub.calls().len(), 3, "once relaunching, never again");
+}
+
+#[gpui::test]
+async fn a_failed_new_build_relaunch_reclaims_and_fails(cx: &mut TestAppContext) {
+    let script = Script {
+        relaunch_failure: Some("could not launch /checkout/RCGit.app".to_owned()),
+        ..Script::default()
+    };
+    let (model, stub) = model(cx, script, stamped());
+    model.update(cx, UpdateModel::relaunch_new_build).await;
+    cx.run_until_parked();
+    assert_eq!(
+        state(&model, cx),
+        failed(UpdateStep::Relaunch, "could not launch /checkout/RCGit.app")
+    );
+    assert_eq!(stub.calls(), ["handOff", "relaunch", "reclaim"]);
+}
+
 /// A build that never relaunches never hands its state over either.
 #[gpui::test]
 async fn a_failed_build_keeps_the_state(cx: &mut TestAppContext) {

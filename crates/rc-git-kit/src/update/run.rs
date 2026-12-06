@@ -32,13 +32,21 @@ fn with<R>(
     this.update(cx, f).ok()
 }
 
-/// Runs the whole attempt.
+/// Runs the whole attempt, or only its relaunch when the bundle was already rebuilt.
 pub(super) async fn run(
     this: &WeakEntity<UpdateModel>,
     cancel: Arc<CancelToken>,
+    rebuild: bool,
     cx: &mut AsyncApp,
 ) {
-    let _ = steps(this, &cancel, cx).await;
+    if rebuild {
+        let _ = steps(this, &cancel, cx).await;
+        return;
+    }
+    let Some(env) = with(this, cx, |model, _| Rc::clone(&model.environment)) else {
+        return;
+    };
+    let _ = relaunch(this, &env, cx).await;
 }
 
 async fn steps(

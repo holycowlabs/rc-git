@@ -30,6 +30,7 @@ pub struct GitHubAccountsPane {
     selected: Option<usize>,
     /// Why the last sign-out failed, shown under the list until the next one.
     problem: Option<String>,
+    signing_in: Option<WeakEntity<GitHubSignInSheet>>,
 }
 
 impl GitHubAccountsPane {
@@ -43,7 +44,16 @@ impl GitHubAccountsPane {
             rows,
             selected: None,
             problem: None,
+            signing_in: None,
         }
+    }
+
+    /// Whether the sign-in sheet is on screen.
+    #[must_use]
+    pub fn is_signing_in(&self) -> bool {
+        self.signing_in
+            .as_ref()
+            .is_some_and(|sheet| sheet.upgrade().is_some())
     }
 
     /// The accounts on screen, as `login@host`.
@@ -83,6 +93,7 @@ impl GitHubAccountsPane {
                 cx,
             )
         });
+        self.signing_in = Some(sheet.downgrade());
         sheets::open(SIGN_IN_TITLE.into(), &sheet, window, cx);
     }
 

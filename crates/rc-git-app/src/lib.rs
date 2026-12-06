@@ -15,6 +15,7 @@ mod inbox;
 mod list_rows;
 mod log;
 mod menus;
+mod new_build;
 mod palette;
 mod pull_requests;
 #[cfg(feature = "render")]
@@ -212,6 +213,7 @@ fn start(services: Services, launch: &LaunchArgs, urls: Inbox<String>, cx: &mut 
             }
         }
         shell.restore_tabs(cx);
+        shell.watch_new_builds(cx);
     });
     cx.activate(true);
     let weak = shell.downgrade();

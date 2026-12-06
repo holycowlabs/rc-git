@@ -199,6 +199,7 @@ pub struct Shell {
     subscriptions: Vec<Subscription>,
     /// The Settings window and its view, once opened.
     settings_window: Option<(WindowHandle<Root>, Entity<crate::settings::SettingsView>)>,
+    pub(crate) new_build: Option<crate::new_build::NewBuildWatch>,
 }
 
 impl Shell {
@@ -235,7 +236,13 @@ impl Shell {
             services,
             subscriptions: vec![quit, closed],
             settings_window: None,
+            new_build: None,
         }
+    }
+
+    /// What the shell stands on.
+    pub(crate) fn services(&self) -> &Services {
+        &self.services
     }
 
     /// The open windows, in the order they were created.
@@ -690,8 +697,7 @@ impl Shell {
             .ok();
     }
 
-    /// The Settings window and its view, while it is open.
-    #[cfg(test)]
+    /// The Settings window and its view, once opened.
     pub(crate) fn settings_window(
         &self,
     ) -> Option<&(WindowHandle<Root>, Entity<crate::settings::SettingsView>)> {
@@ -714,6 +720,8 @@ impl Shell {
         let accounts =
             rc_git_kit::github::accounts::GitHubAccounts::new(Arc::clone(&self.services.settings));
         let tokens = Arc::clone(&self.services.api_tokens);
+        let new_builds =
+            rc_git_kit::new_build::NewBuildPreference::new(Arc::clone(&self.services.settings));
         let made: Rc<Cell<Option<Entity<crate::settings::SettingsView>>>> = Rc::default();
         let slot = Rc::clone(&made);
         let options = WindowOptions {
@@ -730,7 +738,9 @@ impl Shell {
             ..WindowOptions::default()
         };
         let opened = cx.open_window(options, move |window, cx| {
-            let view = cx.new(|cx| crate::settings::SettingsView::new(store, accounts, tokens, cx));
+            let view = cx.new(|cx| {
+                crate::settings::SettingsView::new(new_builds, store, accounts, tokens, cx)
+            });
             slot.set(Some(view.clone()));
             cx.new(|cx| Root::new(view, window, cx))
         });
@@ -745,15 +755,21 @@ impl Shell {
     /// (and the update model, on first use) when needed. Answers the model, or `None` for a
     /// build that cannot update itself, which has no handler to reach this.
     pub fn show_update(&mut self, cx: &mut Context<Self>) -> Option<Entity<UpdateModel>> {
+        let model = self.update_model(cx)?;
+        self.updater.as_ref()?.show(cx);
+        Some(model)
+    }
+
+    /// The update model, made on first use without opening its window; `None` for a build
+    /// that cannot update itself.
+    pub(crate) fn update_model(&mut self, cx: &mut Context<Self>) -> Option<Entity<UpdateModel>> {
         let build = crate::update::BuildInfo::updatable(cx)?;
         if self.updater.is_none() {
             let window = crate::update::WindowSlot::default();
             let hooks = self.update_hooks(cx);
             self.updater = crate::update::Updater::new(build, hooks, window, cx);
         }
-        let updater = self.updater.as_ref()?;
-        updater.show(cx);
-        Some(updater.model())
+        Some(self.updater.as_ref()?.model())
     }
 
     /// Rebuild Now (⌥⌘R): opens the update window and starts without waiting for its button,
@@ -764,8 +780,7 @@ impl Shell {
         }
     }
 
-    /// The self-update, once its window was first asked for.
-    #[cfg(test)]
+    /// The self-update, once first asked for.
     pub(crate) fn updater(&self) -> Option<&crate::update::Updater> {
         self.updater.as_ref()
     }

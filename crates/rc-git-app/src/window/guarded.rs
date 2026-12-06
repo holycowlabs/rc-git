@@ -221,12 +221,14 @@ impl RepoWindow {
             return;
         };
         let perform = Arc::clone(&guarded.perform);
+        self.writes_in_flight += 1;
         let work = blocking(cx.background_executor(), move || {
             perform(actions.as_ref(), input.as_deref())
         });
         cx.spawn_in(window, async move |this, cx| {
             let outcome = work.await;
             this.update_in(cx, |this, window, cx| {
+                this.writes_in_flight -= 1;
                 this.guarded_landed(guarded, outcome, window, cx);
             })
             .ok();

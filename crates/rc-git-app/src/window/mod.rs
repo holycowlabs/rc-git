@@ -120,6 +120,8 @@ pub struct RepoWindow {
     work_dir: Option<String>,
     visibility: gpui::WindowVisibility,
     sheet: Option<OpenSheet>,
+    /// Guarded actions sent to the background and not landed yet.
+    writes_in_flight: usize,
     handle: gpui::AnyWindowHandle,
     pull_requests: Entity<PullRequestsModel>,
     pull_request_page: Entity<PullRequestPage>,
@@ -226,6 +228,7 @@ impl RepoWindow {
                 gpui::WindowVisibility::Hidden
             },
             sheet: None,
+            writes_in_flight: 0,
             handle: window.window_handle(),
             pull_requests,
             pull_request_page,
@@ -625,7 +628,7 @@ impl RepoWindow {
 
     /// The window's own changes: its size, whether it is in front, its appearance, and its
     /// tab group, which the tab bar draws.
-    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 4] {
+    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 5] {
         let id = window.window_handle().window_id();
         let mut shown = tab_bar::shown_tabs(id, cx);
         [
@@ -648,6 +651,7 @@ impl RepoWindow {
             cx.observe_window_appearance(window, |_, window, cx| {
                 gpui_component::Theme::sync_system_appearance(Some(window), cx);
             }),
+            cx.observe_global::<crate::new_build::NewBuildBanner>(|_, cx| cx.notify()),
             cx.observe_global::<SystemWindowTabController>(move |_, cx| {
                 let now = tab_bar::shown_tabs(id, cx);
                 if now != shown {
@@ -846,8 +850,8 @@ impl RepoWindow {
         }
     }
 
-    /// The content card: the restore notice over the mode's pane, on a rounded, outlined page
-    /// that sits inset on the window chrome beside the sidebar.
+    /// The content card: the new-build banner and the restore notice over the mode's pane, on
+    /// a rounded, outlined page that sits inset on the window chrome beside the sidebar.
     fn render_card(
         notice: Option<gpui::AnyElement>,
         content: gpui::AnyElement,
@@ -863,8 +867,54 @@ impl RepoWindow {
             .border(style::HAIRLINE)
             .border_color(theme.border)
             .bg(theme.background)
+            .children(Self::render_new_build(cx))
             .children(notice)
             .child(div().flex_1().min_h_0().child(content))
+    }
+
+    /// The banner naming a new build on disk, with Update to relaunch into it.
+    fn render_new_build(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
+        let text = cx
+            .try_global::<crate::new_build::NewBuildBanner>()?
+            .0
+            .clone()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .id("new-build-banner")
+                .flex()
+                .items_center()
+                .gap(style::ROW_GAP)
+                .px(style::MARGIN)
+                .py(style::BAR_PADDING)
+                .rounded_t(style::RADIUS_LG - style::HAIRLINE)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .bg(theme.muted)
+                .text_size(style::TEXT_CAPTION)
+                .child(
+                    gpui_component::Icon::new(crate::icons::icon(crate::icons::Glyph::Warning))
+                        .size(style::ICON_SIZE)
+                        .text_color(theme.warning),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .text_color(theme.foreground)
+                        .child(text),
+                )
+                .child(
+                    gpui_component::button::Button::new("update-new-build")
+                        .label(rc_git_kit::new_build::UPDATE_BUTTON)
+                        .on_click(|_, _, cx| {
+                            let shell = cx.try_global::<crate::app::ShellGlobal>();
+                            if let Some(shell) = shell.map(|global| global.0.clone()) {
+                                shell.update(cx, crate::app::Shell::relaunch_new_build);
+                            }
+                        }),
+                ),
+        )
     }
 
     fn render_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {

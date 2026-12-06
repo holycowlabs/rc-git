@@ -628,6 +628,29 @@ async fn cancel_stops_a_merge_only_until_its_request_is_sent(cx: &mut TestAppCon
     assert_eq!(h.merges(), (2, 1));
 }
 
+#[gpui::test]
+async fn a_merge_counts_as_running_until_its_answer_lands(cx: &mut TestAppContext) {
+    let h = harness(cx);
+    h.open(cx).await;
+    let running = |cx: &mut TestAppContext| h.model.read_with(cx, |m, _| m.has_running_flow());
+    assert!(!running(cx));
+    let sent = Arc::new(CallGate::new());
+    h.fake.state().sent_gate = Some(Arc::clone(&sent));
+    h.start(cx);
+    h.settle(cx);
+    h.confirm(cx);
+    assert!(sent.wait_until_arrived());
+    cx.run_until_parked();
+    assert!(running(cx), "a merge whose request is out counts");
+    sent.open();
+    h.settle(cx);
+    assert!(matches!(
+        h.phase(cx),
+        MergePhase::Done(MergeEnd::Merged { .. })
+    ));
+    assert!(!running(cx));
+}
+
 const TOKEN: &str = "ghp_live_merge_token_0123";
 const ID: &str = "PR_kwDOlive7";
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";

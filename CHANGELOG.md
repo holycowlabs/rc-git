@@ -6,6 +6,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- When you rebuild rc-git with `scripts/build-app.sh` while it is open, it relaunches into the
+  new build with your tabs as soon as nothing is in progress (no sync, checkout or pull request
+  merge running, no sheet or GitHub sign-in open, no commit message typed). Turn off
+  Settings ▸ New Builds ▸ "Relaunch
+  automatically when a new build is installed" to get a banner with an Update button instead.
 - Set `RCGIT_DEBUG_LOG=1` to make rc-git write a log of what it does to
   `~/Library/Logs/rc-git/debug.log` (to the `--config-path` folder when the app runs with one),
   or give it an absolute folder instead. The file rolls over at 5 MiB, and Rebuild and Relaunch

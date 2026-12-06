@@ -1,8 +1,11 @@
 //! The running bundle's `Info.plist` (`Bundle.main.infoDictionary` in the Swift app), read
 //! through `CFBundleGetMainBundle` and `CFBundleGetInfoDictionary`, for
-//! [`rc_git_kit::app_build::AppBuild::from_info`].
+//! [`rc_git_kit::app_build::AppBuild::from_info`]; and the `Info.plist` of a bundle on disk,
+//! to tell when a rebuild replaced the running one.
 
 use std::collections::HashMap;
+use std::ffi::c_void;
+use std::ptr;
 
 use rc_git_kit::platform::settings::Value;
 
@@ -12,6 +15,13 @@ use crate::cf::{self, CFTypeRef};
 unsafe extern "C" {
     fn CFBundleGetMainBundle() -> CFTypeRef;
     fn CFBundleGetInfoDictionary(bundle: CFTypeRef) -> CFTypeRef;
+    fn CFPropertyListCreateWithData(
+        allocator: *const c_void,
+        data: CFTypeRef,
+        options: usize,
+        format: *mut isize,
+        error: *mut CFTypeRef,
+    ) -> CFTypeRef;
 }
 
 /// The main bundle's `Info.plist` string keys. Keys holding anything but a string are left
@@ -35,6 +45,36 @@ pub fn main_bundle_info() -> HashMap<String, String> {
     // SAFETY: `info` is a live CF dictionary this function holds a reference to.
     let value = unsafe { cf::to_value(info.as_ptr()) };
     strings(value)
+}
+
+/// The string keys of `<bundle_path>/Contents/Info.plist` as the file reads now. Parsed from
+/// the file's bytes rather than through `CFBundleCreate`, which caches a bundle by URL and
+/// would keep answering the replaced bundle's dictionary. A missing or garbled file reads as
+/// empty: an unstamped build.
+#[must_use]
+pub fn bundle_info_at(bundle_path: &str) -> HashMap<String, String> {
+    let Ok(bytes) = std::fs::read(format!("{bundle_path}/Contents/Info.plist")) else {
+        return HashMap::new();
+    };
+    let Some(data) = cf::data(&bytes) else {
+        return HashMap::new();
+    };
+    // SAFETY: `data` is a live CF data object; null format and error pointers are allowed,
+    // and the result is a new property list under the Create rule, or null.
+    let plist = unsafe {
+        cf::Owned::from_create(CFPropertyListCreateWithData(
+            ptr::null(),
+            data.as_ptr(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        ))
+    };
+    let Some(plist) = plist else {
+        return HashMap::new();
+    };
+    // SAFETY: `plist` is a live CF property list this function owns.
+    strings(unsafe { cf::to_value(plist.as_ptr()) })
 }
 
 /// The string entries of a property-list dictionary.
@@ -79,6 +119,33 @@ mod tests {
     fn anything_but_a_dictionary_reads_as_empty() {
         assert!(strings(None).is_empty());
         assert!(strings(Some(Value::String("x".to_owned()))).is_empty());
+    }
+
+    #[test]
+    fn a_bundle_on_disk_reads_its_plist_string_keys() {
+        let dir = rc_git_testkit::Fixture::standard();
+        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+            <plist version=\"1.0\"><dict>\
+            <key>RCGitSourceRoot</key><string>/src</string>\
+            <key>LSUIElement</key><true/>\
+            </dict></plist>\n";
+        dir.write("RCGit.app/Contents/Info.plist", plist.as_bytes());
+        let bundle = dir.path().join("RCGit.app");
+        let found = bundle_info_at(&bundle.to_string_lossy());
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found.get("RCGitSourceRoot").map(String::as_str),
+            Some("/src")
+        );
+    }
+
+    #[test]
+    fn a_missing_or_garbled_plist_reads_as_empty() {
+        let dir = rc_git_testkit::Fixture::standard();
+        let bundle = dir.path().join("RCGit.app");
+        assert!(bundle_info_at(&bundle.to_string_lossy()).is_empty());
+        dir.write("RCGit.app/Contents/Info.plist", b"not a plist");
+        assert!(bundle_info_at(&bundle.to_string_lossy()).is_empty());
     }
 
     #[test]
