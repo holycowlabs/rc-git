@@ -67,6 +67,8 @@ step "bounded runner"
 scripts/tests/bounded.test.sh
 step "changelog check"
 scripts/tests/changelog-check.test.sh
+step "commit subject check"
+scripts/tests/commit-subject-check.test.sh
 step "github actions"
 actionlint
 zizmor --offline .github

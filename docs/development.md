@@ -133,6 +133,15 @@ pull-request range, and `scripts/tests/changelog-check.test.sh` (run by `scripts
 tests it against scratch repositories. Amend the entry into the offending commit, or add it in
 a fixup and rebase.
 
+## Commit subjects
+
+`scripts/commit-subject-check.sh` refuses a commit whose subject is not a conventional commit,
+`type(scope): what changed` (`CONTRIBUTING.md`, "Commits"). Merge commits and the subjects
+`git revert` writes pass. It takes the same arguments as `changelog-check.sh`, runs at the same
+points (the pre-push hook with no argument, CI on the pushed or pull-request range), and
+`scripts/tests/commit-subject-check.test.sh` (run by `scripts/check.sh`) tests it. Reword the
+offending commit with an interactive rebase, then push again.
+
 ## Lint configuration
 
 | File | Governs |
