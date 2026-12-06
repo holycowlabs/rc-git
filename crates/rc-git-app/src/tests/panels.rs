@@ -444,7 +444,7 @@ fn the_tree_selection_follows_a_file_opened_elsewhere(cx: &mut TestAppContext) {
         .update(cx, |model, cx| model.open_path("README.md", None, cx))
         .detach();
     wait_until(cx, |cx| tree_selection(&window, cx).as_deref() == Some("2"));
-    cx.run_until_parked();
+    wait_until(cx, |cx| opened(&window, cx).as_deref() == Some("README.md"));
     assert_eq!(
         fake.state().read_blob_calls,
         reads + 1,
