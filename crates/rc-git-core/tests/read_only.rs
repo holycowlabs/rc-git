@@ -141,6 +141,7 @@ fn every_operation_leaves_the_repository_untouched() {
     );
 
     let repo = Repository::open(fx.path()).unwrap();
+    Repository::discover(fx.path().join("src")).unwrap();
     repo.head().unwrap();
     let listing = repo.refs().unwrap();
     assert_ne!(listing.refs.len(), 0);

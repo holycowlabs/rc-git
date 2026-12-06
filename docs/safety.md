@@ -62,6 +62,11 @@ Opening a repository someone else produced must be harmless.
   header, or run a credential helper. libcurl itself still honours `http_proxy`,
   `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` from the process environment, as git does; a
   loopback remote bypasses every proxy, environment ones included.
+- Opening a folder inside a repository walks up to the repository (`Repository::discover`)
+  with filesystem checks only: no git config and no environment but `$HOME` is read on the
+  way, the walk stays on the folder's filesystem, and it never climbs into `$HOME`, so a
+  repository at the home folder cannot be opened by accident from a folder under it. The root
+  found is opened isolated, as any other.
 - What `.git/config` itself can name outside the repository:
   - `core.worktree`: refused. Core and guard both open through `require_work_tree_at`, which
     fails unless the working tree resolves to the opened directory (or the parent of an

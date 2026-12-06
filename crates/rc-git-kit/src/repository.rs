@@ -280,6 +280,18 @@ impl LiveRepository {
         })
     }
 
+    /// Opens the repository holding `path`, a folder anywhere inside it
+    /// ([`rc_git_core::Repository::discover`]).
+    ///
+    /// # Errors
+    /// When no repository rc-git can read holds `path`; the message names the path.
+    pub fn discover(path: impl AsRef<Path>) -> ReadResult<Self> {
+        let repository = rc_git_core::Repository::discover(path)?;
+        Ok(Self {
+            repository: Arc::new(repository),
+        })
+    }
+
     /// This worktree's git directory: `.git`, or `.git/worktrees/<name>` for a linked
     /// worktree.
     #[must_use]

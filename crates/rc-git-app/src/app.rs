@@ -109,11 +109,12 @@ pub struct Services {
 #[must_use]
 pub fn live_opener() -> Opener {
     Rc::new(|path: &str| {
-        let repository = LiveRepository::open(path).map_err(|error| error.message().to_owned())?;
+        let repository =
+            LiveRepository::discover(path).map_err(|error| error.message().to_owned())?;
         let key = canonical_path::resolve(repository.git_dir());
         let tab_path = match repository.work_dir() {
             Some(work_dir) => canonical_path::resolve(&work_dir),
-            None => canonical_path::resolve(Path::new(path)),
+            None => canonical_path::resolve(repository.git_dir()),
         };
         let tab_path = tab_path.to_string_lossy().into_owned();
         let dirs = Some((
