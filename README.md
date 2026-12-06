@@ -64,7 +64,11 @@ cargo run --release -p rc-git-cli -- log ~/code/some-repo -n 10
 cargo run --release -p rc-git-cli -- diff ~/code/some-repo v1.1 v1.2 src/main.rs
 cargo run --release -p rc-git-cli -- blame ~/code/some-repo main src/main.rs
 cargo run --release -p rc-git-cli -- status ~/code/some-repo
+cargo run --release -p rc-git-cli -- dump ~/code/some-repo --view history
 ```
+
+`dump` prints what a new tab on the repository shows (the sidebar and the open list), read from
+the app's own model, so a change to what the app shows can be checked as text.
 
 ## Safety
 

@@ -6,6 +6,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Added
 
+- `rc-git dump <repo>` prints what a new tab on that repository shows, as text or with `--json`:
+  in Files the banner and the top of the file tree, with `--view history` the ref list (folders
+  collapsed and hidden as the sidebar shows them) and the first commits. Each list stops at
+  `--rows` rows (40 by default) and says how many it left out. It reads the app's own tab model,
+  so scripts and agents can check what the app shows without opening a window. Add
+  `--config-path <folder>` to use that folder's settings instead of the app's.
 - A copy of rc-git built from a branch other than master shows the branch name beside the
   version in the title bar, in its own color, so you can tell copies built from different
   checkouts apart. Set `RCGIT_BUILD_LABEL` (and `RCGIT_BUILD_TINT=#rrggbb`) when running

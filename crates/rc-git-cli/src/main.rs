@@ -6,6 +6,7 @@
 //! `docs/performance.md` are checked without the GUI; the rows that run in Swift are not.
 
 mod auth;
+mod dump;
 mod pr;
 
 use std::ffi::OsString;
@@ -30,10 +31,21 @@ const USAGE: &str = "\
 usage: rc-git [--time] <command> <repo> [args]
        rc-git [--config-path <dir>] auth login|status|logout [args]
        rc-git [--time] [--config-path <dir>] pr list|view|checks|logs|diff|merge|auto-merge|rerun|delete-branch [args]
+       rc-git [--time] [--config-path <dir>] dump <repo> [--view files|history] [--rows N] [--json]
 
   --config-path <dir>  keep GitHub accounts and tokens apart from the app's own:
                        settings in <dir>/settings.plist, tokens under a keychain service
-                       named after <dir>. <dir> must exist, be yours and be writable only by you
+                       named after <dir>. <dir> must exist, be yours and be writable only by you;
+                       dump reads the app settings it shows from there too
+
+  dump    <repo> [--view files|history] [--rows N] [--json]
+                                          what a new tab on <repo> shows, from the app's own
+                                          model: files (default) is the banner and the tree's
+                                          top level, history the ref list and the first commits.
+                                          Each list stops at N rows (default 40), then prints
+                                          more<TAB>list<TAB>left out<TAB>complete|partial.
+                                          Dates are UTC. An error the tab shows prints
+                                          error<TAB>message and exits 1
 
   head    <repo>                          branch and commit HEAD points to
   refs    <repo>                          every branch, remote branch, and tag
@@ -621,6 +633,8 @@ enum Command {
     Auth(Vec<String>),
     /// `rc-git pr …`, which names its repository after the verb, and whether to time it.
     Pr(Vec<String>, bool),
+    /// `rc-git dump <repo> …`, which reads through rc-git-kit's model, and whether to time it.
+    Dump(String, Vec<String>, bool),
 }
 
 /// Runs `auth` and writes what it printed, then reports a failure the way every verb does.
@@ -662,6 +676,7 @@ fn main() -> ExitCode {
         Ok(Command::Run(invocation)) => invocation,
         Ok(Command::Auth(args)) => return run_auth(&args),
         Ok(Command::Pr(args, time)) => return run_pr(&args, time),
+        Ok(Command::Dump(repo, args, time)) => return dump::run(&repo, &args, time),
         Ok(Command::Help) => {
             if let Err(err) = io::stdout().lock().write_all(USAGE.as_bytes()) {
                 let _ = writeln!(io::stderr().lock(), "error: write usage to stdout: {err}");
@@ -863,7 +878,7 @@ fn parse(mut args: Vec<OsString>) -> std::result::Result<(Command, Option<String
     let (time, config) = take_globals(&mut args)?;
     let command = parse_command(args, time)?;
     if config.is_some() && matches!(command, Command::Run(_)) {
-        return Err(format!("{CONFIG_PATH} applies only to auth and pr"));
+        return Err(format!("{CONFIG_PATH} applies only to auth, pr and dump"));
     }
     Ok((command, config))
 }
@@ -917,6 +932,18 @@ fn parse_command(mut args: Vec<OsString>, time: bool) -> std::result::Result<Com
     }
     if args.len() < 2 {
         return Err("expected <command> <repo>".to_owned());
+    }
+    if args.first().is_some_and(|a| a == "dump") {
+        let mut words = args
+            .into_iter()
+            .skip(1)
+            .map(utf8_arg)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let repo = words.remove(0);
+        if repo.starts_with('-') {
+            return Err(format!("dump needs <repo> before its flags, not '{repo}'"));
+        }
+        return Ok(Command::Dump(repo, words, time));
     }
     let command = utf8_arg(args.remove(0))?;
     let verb = Verb::parse(&command).ok_or_else(|| format!("unknown command '{command}'"))?;
@@ -1152,12 +1179,7 @@ fn refs(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCod
     split_args("refs", args, &[], &[])?.expect(0, 0, "no arguments")?;
     let listing = repo.refs()?;
     for entry in &listing.refs {
-        let kind = match entry.kind {
-            RefKind::LocalBranch => "branch",
-            RefKind::RemoteBranch => "remote",
-            RefKind::Tag => "tag",
-            RefKind::Other => "other",
-        };
+        let kind = ref_kind_name(entry.kind);
         writeln!(
             out,
             "{kind}\t{}\t{}\t{}",
@@ -1197,6 +1219,16 @@ fn ls(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode>
         Records::Lines.end_with_path(out, &entry.name);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The kind column `refs` and `dump` print.
+fn ref_kind_name(kind: RefKind) -> &'static str {
+    match kind {
+        RefKind::LocalBranch => "branch",
+        RefKind::RemoteBranch => "remote",
+        RefKind::Tag => "tag",
+        RefKind::Other => "other",
+    }
 }
 
 /// The kind column `ls` and `status` print.

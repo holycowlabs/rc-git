@@ -71,8 +71,8 @@ pub(crate) fn use_config_dir(config: ConfigDir) {
 /// The `--config-path` folder's settings and keychain service, else the app's own, or the
 /// test hooks' scratch ones in a test build.
 pub(crate) fn stores() -> Result<Stores> {
+    let settings = settings()?;
     if let Some(config) = CONFIG_DIR.get() {
-        let settings: Arc<dyn SettingsStore> = Arc::new(config.settings()?);
         return Ok(Stores {
             accounts: GitHubAccounts::new(Arc::clone(&settings)),
             settings,
@@ -80,11 +80,6 @@ pub(crate) fn stores() -> Result<Stores> {
         });
     }
     let hooks = hook_targets(DEV_ALLOWANCE, |name| std::env::var(name).ok());
-    let settings: Arc<dyn SettingsStore> = match hooks.settings {
-        Some(path) if path.starts_with('/') => Arc::new(Preferences::domain(&path)?),
-        Some(path) => bail!("{SETTINGS_ENV} '{path}' must be an absolute path"),
-        None => Arc::new(Preferences::domain(BUNDLE_IDENTIFIER)?),
-    };
     let tokens = match hooks.keychain_service {
         Some(service) => KeychainApiTokenStore::with_service(&service).map_err(|e| anyhow!(e))?,
         None => KeychainApiTokenStore::new(),
@@ -93,6 +88,20 @@ pub(crate) fn stores() -> Result<Stores> {
         accounts: GitHubAccounts::new(Arc::clone(&settings)),
         settings,
         tokens,
+    })
+}
+
+/// The `--config-path` folder's settings, else the app's own, or the test hook's scratch
+/// plist in a test build.
+pub(crate) fn settings() -> Result<Arc<dyn SettingsStore>> {
+    if let Some(config) = CONFIG_DIR.get() {
+        return Ok(Arc::new(config.settings()?));
+    }
+    let hooks = hook_targets(DEV_ALLOWANCE, |name| std::env::var(name).ok());
+    Ok(match hooks.settings {
+        Some(path) if path.starts_with('/') => Arc::new(Preferences::domain(&path)?),
+        Some(path) => bail!("{SETTINGS_ENV} '{path}' must be an absolute path"),
+        None => Arc::new(Preferences::domain(BUNDLE_IDENTIFIER)?),
     })
 }
 
