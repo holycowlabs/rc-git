@@ -60,6 +60,8 @@ models; a macOS system call goes in `rc-git-mac` behind a kit trait.
   `build/stage/` and deletes the old bundle last. Never delete it before the build: the
   running app is the process running the script.
 - Ask before adding a dependency. Versions are pinned exactly and pass `cargo deny`.
+- `CONTRIBUTING.md` has the branch, pull request and commit rules, and the list of changes an
+  agent asks a person about first.
 - `.claude/rules/` loads the rule for the area you touch. Read it before editing.
 - `docs/` is the long-form reference: `architecture.md`, `performance.md`, `safety.md`,
   `testing.md`, `development.md`, `roadmap.md`.
