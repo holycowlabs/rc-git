@@ -517,6 +517,11 @@ impl Shell {
                     }
                 }
                 WindowEvent::MenusStale => this.rebuild_menus(cx),
+                WindowEvent::AllBranchesChanged => {
+                    for tab in this.windows.iter().filter(|tab| tab.view != view) {
+                        tab.view.update(cx, RepoWindow::reload_all_branches);
+                    }
+                }
                 WindowEvent::BecameFront => {
                     this.last_front = Some(id);
                     let stop = view.read(cx).current_stop(cx);

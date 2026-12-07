@@ -480,6 +480,17 @@ impl BrowserModel {
         self.refs_shown_changed(cx);
     }
 
+    /// [`Self::set_all_branches`] for a switch made in another tab of this repository: the
+    /// list starts over as after a ref reload, so the path scope, the search and the open
+    /// commit stay.
+    pub fn follow_all_branches(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.all_branches == on {
+            return;
+        }
+        self.all_branches = on;
+        self.refs_reloaded(cx);
+    }
+
     /// Takes the sidebar ref tree's hide and show-only choices, which decide the branches the
     /// all-branches History walks and the badges it shows.
     pub fn set_ref_tree_state(&mut self, state: RefTreeState, cx: &mut Context<Self>) {

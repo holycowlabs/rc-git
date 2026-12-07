@@ -207,9 +207,29 @@ pub fn harness_reading(
 ) -> Harness {
     harness_built(
         cx,
-        repos,
+        known(repos, &[]),
         settings,
         pull_requests,
+        Arc::new(rc_git_kit::platform::code_identity::Recognized),
+    )
+}
+
+/// [`harness_with`] whose `worktrees` are linked worktrees: each `(path, main)` opens `main`'s
+/// repository and shares its common directory, as `git worktree add` does.
+pub fn harness_with_worktrees(
+    cx: &mut TestAppContext,
+    repos: &[(&str, FakeRepository)],
+    worktrees: &[(&str, &str)],
+    settings: &Arc<MemorySettings>,
+) -> Harness {
+    let hidden = rc_git_kit::fake::FakePullRequests::with_link(
+        rc_git_kit::pull_requests::link::RepositoryLink::Hidden,
+    );
+    harness_built(
+        cx,
+        known(repos, worktrees),
+        settings,
+        Arc::new(hidden),
         Arc::new(rc_git_kit::platform::code_identity::Recognized),
     )
 }
@@ -221,38 +241,49 @@ pub fn harness_identified(cx: &mut TestAppContext, identity: Arc<dyn CodeIdentit
     );
     harness_built(
         cx,
-        &[],
+        HashMap::new(),
         &Arc::new(MemorySettings::new()),
         Arc::new(hidden),
         identity,
     )
 }
 
+fn known(
+    repos: &[(&str, FakeRepository)],
+    worktrees: &[(&str, &str)],
+) -> HashMap<String, (FakeRepository, String)> {
+    let mut known: HashMap<String, (FakeRepository, String)> = repos
+        .iter()
+        .map(|(path, repo)| ((*path).to_owned(), (repo.clone(), format!("{path}/.git"))))
+        .collect();
+    for (path, main) in worktrees {
+        let main = known[*main].clone();
+        known.insert((*path).to_owned(), main);
+    }
+    known
+}
+
 fn harness_built(
     cx: &mut TestAppContext,
-    repos: &[(&str, FakeRepository)],
+    known: HashMap<String, (FakeRepository, String)>,
     settings: &Arc<MemorySettings>,
     pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
     identity: Arc<dyn CodeIdentity>,
 ) -> Harness {
     cx.executor().allow_parking();
     cx.update(gpui_component::init);
-    let known: HashMap<String, FakeRepository> = repos
-        .iter()
-        .map(|(path, repo)| ((*path).to_owned(), repo.clone()))
-        .collect();
     let watchers = Arc::new(ManualWatchers::new());
     let services = Services {
         settings: settings.clone(),
         opener: Rc::new(move |path: &str| {
-            let repo = known
+            let (repo, common_dir) = known
                 .get(path)
                 .ok_or_else(|| format!("{path} is not a repository"))?;
             Ok(Opened {
                 reading: Arc::new(repo.clone()),
                 key: format!("{path}/.git"),
                 tab_path: path.to_owned(),
-                dirs: Some((format!("{path}/.git"), format!("{path}/.git"))),
+                dirs: Some((format!("{path}/.git"), common_dir.clone())),
                 actions: None,
             })
         }),

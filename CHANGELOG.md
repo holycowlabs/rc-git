@@ -35,6 +35,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   nothing. A line above the list shows while it loads. It loads up to 2,000 commits per click;
   if the tip is further down, the line says so and another click loads more. A branch History
   does not reach gets a line saying so.
+- Turning Show All Branches (⌥⌘A) on or off now applies at once to every open tab of the same
+  repository, such as a tab for another of its worktrees, instead of only after that tab is
+  opened again. Those tabs stay on the screen they are on, and keep their file history, search
+  and open commit.
 
 ## 2026-12-06
 
