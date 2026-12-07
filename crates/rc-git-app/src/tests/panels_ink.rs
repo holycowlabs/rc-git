@@ -63,6 +63,7 @@ pub fn headless(
         )),
         home: "/Users/me".to_owned(),
         app_name: "rc-git".to_owned(),
+        code_identity: Arc::new(rc_git_kit::platform::code_identity::Recognized),
     };
     let shell = cx.update(|cx| cx.new(|cx| Shell::new(services, cx)));
     (cx, shell)

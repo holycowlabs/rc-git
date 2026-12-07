@@ -5,6 +5,7 @@
 //! splitting, every persisted key and its shape) live here and are tested here.
 
 pub mod api_tokens;
+pub mod code_identity;
 pub mod credentials;
 pub mod host_keys;
 pub mod keys;

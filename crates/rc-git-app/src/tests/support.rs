@@ -9,6 +9,7 @@ use gpui::{AppContext, Entity, HeadlessAppContext, TestAppContext};
 use rc_git_core::{EntryKind, Head, RefKind, RefListing, TreeEntry};
 use rc_git_kit::fake::{FakeRepository, branch, oid, text_blob};
 use rc_git_kit::platform::api_tokens::MemoryApiTokenStore;
+use rc_git_kit::platform::code_identity::CodeIdentity;
 use rc_git_kit::platform::credentials::MemoryCredentialStore;
 use rc_git_kit::platform::host_keys::MemoryHostKeyStore;
 use rc_git_kit::platform::settings::MemorySettings;
@@ -204,6 +205,36 @@ pub fn harness_reading(
     settings: &Arc<MemorySettings>,
     pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
 ) -> Harness {
+    harness_built(
+        cx,
+        repos,
+        settings,
+        pull_requests,
+        Arc::new(rc_git_kit::platform::code_identity::Recognized),
+    )
+}
+
+/// A shell with no repositories whose code identity check answers through `identity`.
+pub fn harness_identified(cx: &mut TestAppContext, identity: Arc<dyn CodeIdentity>) -> Harness {
+    let hidden = rc_git_kit::fake::FakePullRequests::with_link(
+        rc_git_kit::pull_requests::link::RepositoryLink::Hidden,
+    );
+    harness_built(
+        cx,
+        &[],
+        &Arc::new(MemorySettings::new()),
+        Arc::new(hidden),
+        identity,
+    )
+}
+
+fn harness_built(
+    cx: &mut TestAppContext,
+    repos: &[(&str, FakeRepository)],
+    settings: &Arc<MemorySettings>,
+    pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
+    identity: Arc<dyn CodeIdentity>,
+) -> Harness {
     cx.executor().allow_parking();
     cx.update(gpui_component::init);
     let known: HashMap<String, FakeRepository> = repos
@@ -232,6 +263,7 @@ pub fn harness_reading(
         pull_requests,
         home: "/Users/me".to_owned(),
         app_name: "rc-git".to_owned(),
+        code_identity: identity,
     };
     let shell = cx.new(|cx| Shell::new(services, cx));
     Harness { shell, watchers }

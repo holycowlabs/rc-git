@@ -45,16 +45,8 @@ fn show_changes_tab(cx: &mut HeadlessAppContext, tab: &crate::app::Tab) {
     }
 }
 
-#[test]
-fn the_history_pane_puts_ink_on_the_page() {
-    let fixture = Fixture::standard();
-    let text_system = Arc::new(gpui_apple::AppleTextSystem::new());
-    let mut cx =
-        HeadlessAppContext::with_platform(text_system, Arc::new(crate::icons::Assets), || {
-            gpui_platform::current_headless_renderer()
-        });
-    cx.update(gpui_component::init);
-    let services = Services {
+fn headless_services() -> Services {
+    Services {
         settings: Arc::new(MemorySettings::new()),
         opener: live_opener(),
         watchers: Arc::new(ManualWatchers::new()),
@@ -66,7 +58,20 @@ fn the_history_pane_puts_ink_on_the_page() {
         )),
         home: String::new(),
         app_name: "rc-git".to_owned(),
-    };
+        code_identity: Arc::new(rc_git_kit::platform::code_identity::Recognized),
+    }
+}
+
+#[test]
+fn the_history_pane_puts_ink_on_the_page() {
+    let fixture = Fixture::standard();
+    let text_system = Arc::new(gpui_apple::AppleTextSystem::new());
+    let mut cx =
+        HeadlessAppContext::with_platform(text_system, Arc::new(crate::icons::Assets), || {
+            gpui_platform::current_headless_renderer()
+        });
+    cx.update(gpui_component::init);
+    let services = headless_services();
     let path = fixture.path().to_string_lossy().into_owned();
     let shell = cx.update(|cx| {
         let shell = cx.new(|cx| Shell::new(services, cx));
@@ -125,19 +130,7 @@ fn a_long_diff_line_scrolls_inside_the_history_pane() {
             gpui_platform::current_headless_renderer()
         });
     cx.update(gpui_component::init);
-    let services = Services {
-        settings: Arc::new(MemorySettings::new()),
-        opener: live_opener(),
-        watchers: Arc::new(ManualWatchers::new()),
-        credentials: Arc::new(MemoryCredentialStore::new()),
-        host_keys: Arc::new(MemoryHostKeyStore::new()),
-        api_tokens: Arc::new(MemoryApiTokenStore::new()),
-        pull_requests: Arc::new(rc_git_kit::fake::FakePullRequests::with_link(
-            rc_git_kit::pull_requests::link::RepositoryLink::Hidden,
-        )),
-        home: String::new(),
-        app_name: "rc-git".to_owned(),
-    };
+    let services = headless_services();
     let path = fixture.path().to_string_lossy().into_owned();
     let shell = cx.update(|cx| {
         let shell = cx.new(|cx| Shell::new(services, cx));
