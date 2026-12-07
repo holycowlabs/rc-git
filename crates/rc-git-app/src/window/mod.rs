@@ -637,22 +637,14 @@ impl RepoWindow {
         match event {
             RefListEvent::Picked(entry) => {
                 let entry = entry.clone();
-                let tip = entry.target;
                 let reveal = self.mode == ContentMode::History && self.shows_all_branches(cx);
-                let selected = self.model.update(cx, |model, cx| model.select(entry, cx));
-                if !reveal {
-                    selected.detach();
-                    return;
-                }
-                cx.spawn(async move |this, cx| {
-                    selected.await;
-                    this.update(cx, |this, cx| {
-                        this.history
-                            .update(cx, |history, cx| history.reveal_commit(tip, cx));
-                    })
-                    .ok();
-                })
-                .detach();
+                self.model.update(cx, |model, cx| {
+                    let (tip, name) = (entry.target, entry.short_name.clone());
+                    model.select(entry, cx).detach();
+                    if reveal {
+                        model.reveal_in_history(tip, &name, cx).detach();
+                    }
+                });
             }
             RefListEvent::WorkingTree => {
                 self.set_mode(ContentMode::Files, cx);

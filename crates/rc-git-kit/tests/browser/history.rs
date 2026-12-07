@@ -8,7 +8,8 @@ use gpui::{Entity, TestAppContext};
 use rc_git_core::{BrokenRef, CommitFilter, CommitSummary, Head, Oid, RefKind, RefListing};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::{
-    BrowserEvent, BrowserModel, HISTORY_CACHE_LIMIT, HISTORY_PAGE_SIZE, SEARCH_FIRST_SCAN_CHUNK,
+    BrowserEvent, BrowserModel, HISTORY_CACHE_LIMIT, HISTORY_PAGE_SIZE, REVEAL_PAGE_LIMIT,
+    SEARCH_FIRST_SCAN_CHUNK,
 };
 use rc_git_kit::fake::{FakeRepository, branch, commit_summary, oid};
 use rc_git_kit::history_refs::SkippedBranch;
@@ -1341,4 +1342,205 @@ async fn a_moved_branch_keeps_the_path_scope_search_and_open_commit(cx: &mut Tes
             Some(oid(MAIN_COMMIT))
         );
     });
+}
+
+fn reveal_feature_setup(repo: &FakeRepository, main_commits: usize) {
+    let main = (0..main_commits)
+        .map(|index| {
+            let seed = u32::try_from(index).unwrap_or(0);
+            let bytes = seed.to_be_bytes();
+            let mut raw = [0u8; 20];
+            raw[16..].copy_from_slice(&bytes);
+            raw[0] = 0x50;
+            commit_summary(
+                Oid::from_bytes(&raw).unwrap(),
+                &[],
+                &format!("main {index}"),
+            )
+        })
+        .collect();
+    repo.state().commits.insert(oid(MAIN_COMMIT), main);
+}
+
+async fn reveal(cx: &mut TestAppContext, model: &Entity<BrowserModel>, name: &str) {
+    let target = model.read_with(cx, |m, _| {
+        m.refs()
+            .refs
+            .iter()
+            .find(|r| r.short_name == name)
+            .unwrap()
+            .target
+    });
+    model
+        .update(cx, |m, cx| m.reveal_in_history(target, name, cx))
+        .await;
+}
+
+fn revealed(seen: &[BrowserEvent]) -> Vec<Oid> {
+    seen.iter()
+        .filter_map(|event| match event {
+            BrowserEvent::HistoryRevealed(oid) => Some(*oid),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+async fn revealing_a_tip_past_the_loaded_pages_pages_until_its_row_loads(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    more(cx, &model).await;
+    assert!(
+        !model
+            .read_with(cx, |m, _| titles(m))
+            .contains(&"feature 0".to_owned())
+    );
+    let seen = events(cx, &model);
+
+    reveal(cx, &model, "feature").await;
+
+    assert!(
+        model
+            .read_with(cx, |m, _| titles(m))
+            .contains(&"feature 0".to_owned())
+    );
+    assert_eq!(revealed(&seen.borrow()), [oid(FEATURE_COMMIT)]);
+    assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
+}
+
+#[gpui::test]
+async fn revealing_a_loaded_tip_reads_nothing(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    more(cx, &model).await;
+    let calls = repo.state().log_calls;
+    let loaded = model.read_with(cx, |m, _| m.history()[5].oid);
+    let seen = events(cx, &model);
+
+    model
+        .update(cx, |m, cx| m.reveal_in_history(loaded, "main", cx))
+        .await;
+
+    assert_eq!(revealed(&seen.borrow()), [loaded]);
+    assert_eq!(repo.state().log_calls, calls);
+}
+
+#[gpui::test]
+async fn revealing_stops_after_the_page_limit_and_says_so(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    reveal_feature_setup(&repo, (REVEAL_PAGE_LIMIT + 3) * HISTORY_PAGE_SIZE);
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    more(cx, &model).await;
+    let seen = events(cx, &model);
+
+    reveal(cx, &model, "feature").await;
+
+    assert_eq!(
+        history_len(cx, &model),
+        (REVEAL_PAGE_LIMIT + 1) * HISTORY_PAGE_SIZE,
+        "one click reads at most the page limit"
+    );
+    assert!(revealed(&seen.borrow()).is_empty());
+    let notice = model.read_with(cx, |m, _| m.history_reveal_notice());
+    assert!(notice.is_some_and(|text| text.contains("feature") && text.contains("again")));
+
+    select(cx, &model, "feature").await;
+    reveal(cx, &model, "feature").await;
+    assert_eq!(revealed(&seen.borrow()), [oid(FEATURE_COMMIT)]);
+    assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
+}
+
+#[gpui::test]
+async fn revealing_a_commit_the_walk_never_reaches_says_so(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    model.update(cx, |m, cx| {
+        m.set_ref_tree_state(hiding("Branches/feature"), cx);
+    });
+    let seen = events(cx, &model);
+
+    reveal(cx, &model, "feature").await;
+
+    assert!(model.read_with(cx, |m, _| m.history_complete()));
+    assert!(revealed(&seen.borrow()).is_empty());
+    let notice = model.read_with(cx, |m, _| m.history_reveal_notice());
+    assert!(notice.is_some_and(|text| text.contains("feature")));
+}
+
+#[gpui::test]
+async fn a_reveal_waits_for_the_page_already_loading(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    let first = model.update(cx, BrowserModel::load_more_history);
+    let seen = events(cx, &model);
+
+    reveal(cx, &model, "feature").await;
+    first.await;
+
+    assert_eq!(revealed(&seen.borrow()), [oid(FEATURE_COMMIT)]);
+}
+
+#[gpui::test]
+async fn switching_refs_drops_a_running_reveal(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    let target = oid(FEATURE_COMMIT);
+    let seen = events(cx, &model);
+
+    let running = model.update(cx, |m, cx| m.reveal_in_history(target, "feature", cx));
+    model.update(cx, |m, cx| m.set_all_branches(false, cx));
+    running.await;
+    load_all(cx, &model).await;
+
+    assert!(revealed(&seen.borrow()).is_empty());
+    assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
+}
+
+#[gpui::test]
+async fn a_stop_notice_clears_once_a_later_page_loads(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    reveal_feature_setup(&repo, (REVEAL_PAGE_LIMIT + 3) * HISTORY_PAGE_SIZE);
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    reveal(cx, &model, "feature").await;
+    assert!(
+        model
+            .read_with(cx, |m, _| m.history_reveal_notice())
+            .is_some()
+    );
+
+    more(cx, &model).await;
+
+    assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
+}
+
+#[gpui::test]
+async fn a_search_drops_a_running_reveal(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    let target = oid(FEATURE_COMMIT);
+    let seen = events(cx, &model);
+
+    let running = model.update(cx, |m, cx| m.reveal_in_history(target, "feature", cx));
+    search(cx, &model, message("feature")).await;
+    running.await;
+    load_all(cx, &model).await;
+
+    assert!(revealed(&seen.borrow()).is_empty());
+    assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
 }

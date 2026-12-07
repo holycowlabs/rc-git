@@ -36,6 +36,7 @@ impl HistoryPane {
         let search = self.render_search(cx);
         let scope = self.render_scope_bar(cx);
         let skipped = self.render_skipped_bar(cx);
+        let reveal = self.render_reveal_bar(cx);
         let error = self.render_error_bar(cx);
         let body = self.render_list_body(cx);
         div()
@@ -45,6 +46,7 @@ impl HistoryPane {
             .child(search)
             .children(scope)
             .children(skipped)
+            .children(reveal)
             .children(error)
             .child(div().flex_1().min_h_0().child(body))
     }
@@ -235,6 +237,24 @@ impl HistoryPane {
                 .text_size(style::TEXT_CAPTION)
                 .text_color(theme.warning)
                 .child(SharedString::from(label)),
+        )
+    }
+
+    fn render_reveal_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let notice = self.model.read(cx).history_reveal_notice()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .px(style::MARGIN)
+                .py(style::ROW_GAP)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(style::TEXT_CAPTION)
+                .text_color(theme.muted_foreground)
+                .child(SharedString::from(notice)),
         )
     }
 

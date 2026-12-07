@@ -30,6 +30,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   is damaged). History lists every other branch, and a line above the list in warning color
   names the branches it left out and why. Branches the sidebar already marks as broken are named
   there too.
+- With Show All Branches on, clicking a branch in the sidebar whose tip is further down History
+  than you have scrolled now loads History down to it and selects its row, instead of doing
+  nothing. A line above the list shows while it loads. It loads up to 2,000 commits per click;
+  if the tip is further down, the line says so and another click loads more. A branch History
+  does not reach gets a line saying so.
 
 ## 2026-12-06
 

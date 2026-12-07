@@ -44,6 +44,7 @@ impl BrowserModel {
         if let HistoryScope::Path(path) = &self.history_scope {
             filter.path = Some(path.clone());
         }
+        self.drop_reveal();
         self.generations.search += 1;
         self.search_pager = None;
         self.search_filter = Some(filter);
