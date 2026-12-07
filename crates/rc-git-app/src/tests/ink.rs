@@ -54,6 +54,7 @@ fn a_repository_window_puts_ink_on_the_page() {
         )),
         home: String::new(),
         app_name: "rc-git".to_owned(),
+        code_identity: Arc::new(rc_git_kit::platform::code_identity::Recognized),
     };
     let path = fixture.path().to_string_lossy().into_owned();
     let shell = cx.update(|cx| {

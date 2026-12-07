@@ -24,7 +24,8 @@ use crate::list_rows::WrapLines;
 use crate::menus::{ShowHistory, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
 use crate::tests::support::{
-    FEATURE_COMMIT, Harness, harness, harness_with, open_settled, repo, wait_until,
+    FEATURE_COMMIT, Harness, harness, harness_identified, harness_with, open_settled, repo,
+    wait_until,
 };
 use crate::window::{RepoWindow, SidebarLayout};
 
@@ -747,4 +748,42 @@ fn the_live_opener_keys_a_folder_inside_a_repository_as_the_repository() {
         assert_eq!(inner.key, root.key);
         assert_eq!(inner.tab_path, root.tab_path);
     }
+}
+
+struct Unrecognized;
+
+impl rc_git_kit::platform::code_identity::CodeIdentity for Unrecognized {
+    fn check(&self) -> Result<(), String> {
+        Err("macOS has no signed code for this process (pid 7, status 100002)".to_owned())
+    }
+}
+
+#[gpui::test]
+fn an_unrecognized_process_gets_an_alert_instead_of_a_silent_open_panel(cx: &mut TestAppContext) {
+    let harness = harness_identified(cx, Arc::new(Unrecognized));
+    harness.shell.update(cx, Shell::choose_repository);
+    cx.run_until_parked();
+    assert!(!cx.did_prompt_for_paths(), "the panel is not asked for");
+    only_window(&harness, cx);
+    let (title, detail) = cx
+        .pending_prompt()
+        .unwrap_or_else(|| panic!("the failure is shown"));
+    assert_eq!(title, "The Open panel could not be shown");
+    assert!(detail.contains("status 100002"), "{detail}");
+    assert!(detail.contains("Quit rc-git and open it again"), "{detail}");
+}
+
+#[gpui::test]
+fn a_recognized_process_asks_the_open_panel_and_a_cancel_says_nothing(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[]);
+    harness.shell.update(cx, Shell::choose_repository);
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    let count = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows().len());
+    assert_eq!(count, 0);
 }

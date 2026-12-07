@@ -101,6 +101,9 @@ pub struct Services {
     pub pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
     /// The home directory Open Recent abbreviates.
     pub home: String,
+    /// Checked before the Open panel shows: macOS refuses the panel to a process it no longer
+    /// matches to signed code.
+    pub code_identity: Arc<dyn rc_git_kit::platform::code_identity::CodeIdentity>,
     /// The app's name in the menus.
     pub app_name: String,
 }
@@ -657,8 +660,12 @@ impl Shell {
         .detach();
     }
 
-    /// Asks for a repository with the Open panel.
-    pub fn choose_repository(cx: &mut Context<Self>) {
+    /// Asks for a repository with the Open panel, or says why the panel cannot show.
+    pub fn choose_repository(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = self.services.code_identity.check() {
+            self.open_panel_failed(&error, cx);
+            return;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -666,17 +673,39 @@ impl Shell {
             prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            this.update(cx, |this, cx| {
-                for path in paths {
-                    this.open(&path.to_string_lossy(), cx);
+            let error = match picked.await {
+                Ok(Ok(Some(paths))) => {
+                    this.update(cx, |this, cx| {
+                        for path in paths {
+                            this.open(&path.to_string_lossy(), cx);
+                        }
+                    })
+                    .ok();
+                    return;
                 }
-            })
-            .ok();
+                Ok(Ok(None)) => return,
+                Ok(Err(error)) => format!("{error:#}"),
+                Err(_) => "the Open panel closed without an answer".to_owned(),
+            };
+            this.update(cx, |this, cx| this.open_panel_failed(&error, cx))
+                .ok();
         })
         .detach();
+    }
+
+    fn open_panel_failed(&mut self, error: &str, cx: &mut Context<Self>) {
+        log::error(&format!("open panel: {error}"));
+        if self.front(cx).is_none() {
+            self.new_window(cx);
+        }
+        self.alert(
+            "The Open panel could not be shown",
+            &format!(
+                "{error}. This happens when rc-git is rebuilt or replaced while it runs. \
+                 Quit rc-git and open it again."
+            ),
+            cx,
+        );
     }
 
     /// Open Recent Repository (⌃R): the picker over the front window, or over a new empty one

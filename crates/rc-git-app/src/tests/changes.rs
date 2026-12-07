@@ -220,6 +220,7 @@ fn open_changes(cx: &mut TestAppContext) -> Opened1 {
         )),
         home: "/Users/me".to_owned(),
         app_name: "rc-git".to_owned(),
+        code_identity: Arc::new(rc_git_kit::platform::code_identity::Recognized),
     };
     let shell = cx.new(|cx| Shell::new(services, cx));
     let id = shell.update(cx, |shell, cx| shell.open(PATH, cx));

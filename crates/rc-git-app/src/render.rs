@@ -69,6 +69,7 @@ pub fn render(
         )),
         home: String::new(),
         app_name: "rc-git".to_owned(),
+        code_identity: Arc::new(rc_git_kit::platform::code_identity::Recognized),
     };
     let shell = cx.update(|cx| {
         let shell = cx.new(|cx| Shell::new(services, cx));

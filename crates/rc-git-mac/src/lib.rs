@@ -9,6 +9,7 @@
 pub mod api_tokens;
 pub mod bundle;
 pub mod cf;
+pub mod code_identity;
 pub mod config_dir;
 pub mod debug_log;
 pub mod fsevents;
@@ -21,6 +22,7 @@ pub mod update;
 pub mod window_tabs;
 
 pub use api_tokens::KeychainApiTokenStore;
+pub use code_identity::OwnProcess;
 pub use config_dir::{ConfigDir, ConfigDirError};
 pub use debug_log::DebugLog;
 pub use fsevents::{FsEventsWatcher, FsEventsWatchers};

@@ -21,6 +21,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Fixed
 
+- File ▸ Open Repository… (⌘O) and the + button in the tab bar no longer do nothing when
+  macOS refuses to show the Open panel, which can happen after rc-git is rebuilt or replaced
+  while it runs. An alert now says the panel could not be shown and to quit rc-git and open it
+  again.
 - Show All Branches no longer fails the whole History list when one branch cannot be read (it
   points at a file or folder instead of a commit, HEAD points at a missing commit, or the commit
   is damaged). History lists every other branch, and a line above the list in warning color

@@ -86,6 +86,7 @@ fn live_services(config: Option<&ConfigDir>) -> Result<Services, String> {
         pull_requests: Arc::new(pull_requests),
         home: std::env::var("HOME").unwrap_or_default(),
         app_name: "rc-git".to_owned(),
+        code_identity: Arc::new(rc_git_mac::OwnProcess),
     })
 }
 
@@ -114,8 +115,8 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     on_shell(shell, cx, |shell, _: &ReopenClosedTab, cx| {
         shell.reopen_closed_tab(cx);
     });
-    on_shell(shell, cx, |_, _: &OpenRepository, cx| {
-        Shell::choose_repository(cx);
+    on_shell(shell, cx, |shell, _: &OpenRepository, cx| {
+        shell.choose_repository(cx);
     });
     on_shell(shell, cx, |shell, action: &OpenRecent, cx| {
         shell.open(&action.path, cx);
