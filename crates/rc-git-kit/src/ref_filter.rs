@@ -2,7 +2,7 @@
 //! search decide with: the ref list's natural order (`RefListing`), the filter's matching and
 //! Return pick, and `CommitFilter`'s day bounds, listed time and revision jump.
 
-use rc_git_core::{BrokenRef, CommitFilter, CommitSummary, RefEntry, RefKind, RefListing};
+use rc_git_core::{BrokenRef, CommitFilter, CommitSummary, Head, RefEntry, RefKind, RefListing};
 
 use crate::natural_sort;
 use crate::ref_tree::{self, RefNode, RefTreeRow, RefTreeState};
@@ -173,6 +173,21 @@ impl RefRow {
         self.entry().is_some_and(|entry| {
             !browsing_working_tree
                 && selected.is_some_and(|selected| selected.full_name == entry.full_name)
+        })
+    }
+
+    /// Whether this row is the local branch `head` is on. A detached `HEAD`, or a name that
+    /// is not valid UTF-8 on either side, marks no row: a U+FFFD spelling could name another
+    /// branch.
+    #[must_use]
+    pub fn is_head(&self, head: Option<&Head>) -> bool {
+        let Some(head) = head.filter(|head| head.exact_ref_name) else {
+            return false;
+        };
+        self.entry().is_some_and(|entry| {
+            entry.kind == RefKind::LocalBranch
+                && entry.exact_name
+                && head.ref_name.as_deref() == Some(entry.full_name.as_str())
         })
     }
 

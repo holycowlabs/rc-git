@@ -343,6 +343,9 @@ impl RefListView {
         let theme = cx.theme();
         let row = self.rows.get(index).cloned();
         let current = row.as_ref().is_some_and(|row| self.is_current(row, cx));
+        let head = row
+            .as_ref()
+            .is_some_and(|row| row.is_head(self.model.read(cx).head()));
         let lit = self
             .highlight
             .map_or(current, |highlight| highlight == index);
@@ -418,16 +421,16 @@ impl RefListView {
                     .when(look.hidden, |icon| icon.opacity(HIDDEN_OPACITY)),
             );
         }
-        let mut element = element.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .when(look.hidden, |label| label.opacity(HIDDEN_OPACITY))
-                .child(SharedString::from(look.label)),
-        );
+        let mut element = element
+            .child(label(look.label, look.hidden, head))
+            .when(head, |row| {
+                row.child(
+                    Icon::new(icon(Glyph::TickOn))
+                        .size(style::ICON_SIZE)
+                        .flex_none()
+                        .text_color(theme.foreground),
+                )
+            });
         if look.tree {
             element = element.child(eye(index, look.hidden, group, theme.muted_foreground, cx));
         }
@@ -439,6 +442,18 @@ impl RefListView {
 }
 
 const HIDDEN_OPACITY: f32 = 0.45;
+
+fn label(text: String, hidden: bool, head: bool) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .when(hidden, |label| label.opacity(HIDDEN_OPACITY))
+        .when(head, |label| label.font_weight(FontWeight::BOLD))
+        .child(SharedString::from(text))
+}
 
 fn glyph_tint(glyph: Glyph, theme: &gpui_component::Theme) -> gpui::Hsla {
     if let Glyph::Ref(kind) = glyph {

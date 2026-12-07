@@ -9,6 +9,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Settings ▸ Tabs ▸ "Open new tabs on History instead of Files" picks the screen a tab opens on
   until you switch it to another screen yourself. A tab you switched still opens on the screen it
   was last on.
+- The sidebar shows the branch you have checked out in bold with a check mark, even while you
+  browse another branch. A detached HEAD marks no branch.
 
 ## 2026-12-07
 
