@@ -31,7 +31,8 @@ use crate::diff::{DiffContent, RowPrefix};
 use crate::history::{DetailTab, HistoryPane, TYPING_PAUSE};
 use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory, ToggleAllBranches};
 use crate::tests::support::{
-    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness, harness_with, open_settled, repo, wait_until,
+    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness, harness_with, harness_with_worktrees,
+    open_settled, repo, wait_until,
 };
 use crate::window::RepoWindow;
 
@@ -655,4 +656,48 @@ fn all_branches_lists_a_second_branch_until_the_sidebar_hides_it(cx: &mut TestAp
         cx.read(|cx| reopened.read(cx).shows_all_branches(cx)),
         "the switch survives a relaunch"
     );
+}
+
+#[gpui::test]
+fn all_branches_follows_a_switch_in_another_tab_of_the_same_repository(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/a", repo()), ("/repo/b", repo())],
+        &[("/repo/a-wt", "/repo/a")],
+        &settings,
+    );
+    let main = open_settled(&harness, cx, "/repo/a");
+    let linked = open_settled(&harness, cx, "/repo/a-wt");
+    let other = open_settled(&harness, cx, "/repo/b");
+    let shows = |window: &Entity<RepoWindow>, cx: &TestAppContext| {
+        cx.read(|cx| window.read(cx).shows_all_branches(cx))
+    };
+    let main_tab = harness.shell.read_with(cx, |shell, _| {
+        shell
+            .windows()
+            .iter()
+            .find(|tab| tab.view == main)
+            .cloned()
+            .unwrap_or_else(|| panic!("{} tabs", shell.windows().len()))
+    });
+    let mut visual = VisualTestContext::from_window(main_tab.handle.into(), cx);
+
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert!(shows(&main, cx));
+    assert!(shows(&linked, cx), "the other worktree's tab follows");
+    assert!(
+        !shows(&other, cx),
+        "another repository keeps its own switch"
+    );
+    assert_eq!(
+        cx.read(|cx| linked.read(cx).mode()),
+        ContentMode::Files,
+        "only the tab that switched opens History"
+    );
+
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert!(!shows(&linked, cx), "turning it off follows too");
 }

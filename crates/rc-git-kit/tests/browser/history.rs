@@ -1344,6 +1344,37 @@ async fn a_moved_branch_keeps_the_path_scope_search_and_open_commit(cx: &mut Tes
     });
 }
 
+#[gpui::test]
+async fn a_switch_from_another_tab_keeps_the_path_scope_search_and_open_commit(
+    cx: &mut TestAppContext,
+) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    load_all(cx, &model).await;
+    show_path(cx, &model, "src").await;
+    search(cx, &model, message("main")).await;
+    let open = commit_summary(oid(MAIN_COMMIT), &[], "main 0");
+    model
+        .update(cx, |m, cx| m.load_commit_changes(open, cx))
+        .await;
+    model.update(cx, |m, cx| m.follow_all_branches(true, cx));
+    cx.run_until_parked();
+    model.read_with(cx, |m, _| {
+        assert!(m.shows_all_branches());
+        assert_eq!(m.history_scope(), &HistoryScope::Path("src".to_owned()));
+        assert_eq!(
+            m.search_filter()
+                .and_then(|filter| filter.message.as_deref()),
+            Some("main")
+        );
+        assert_eq!(
+            m.diff_commit().map(|commit| commit.oid),
+            Some(oid(MAIN_COMMIT))
+        );
+    });
+}
+
 fn reveal_feature_setup(repo: &FakeRepository, main_commits: usize) {
     let main = (0..main_commits)
         .map(|index| {

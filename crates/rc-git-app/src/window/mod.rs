@@ -79,6 +79,8 @@ pub enum WindowEvent {
     BecameFront,
     /// Something a menu title names changed: the default branch.
     MenusStale,
+    /// The user flipped Show All Branches, which every tab of the repository shares.
+    AllBranchesChanged,
 }
 
 /// The repository a window shows.
@@ -874,7 +876,20 @@ impl RepoWindow {
         if on && self.mode != ContentMode::History {
             self.switch_mode(ContentMode::History, cx);
         }
+        cx.emit(WindowEvent::AllBranchesChanged);
         cx.emit(WindowEvent::MenusStale);
+        cx.notify();
+    }
+
+    /// Picks up a Show All Branches switch another tab saved; a tab of another repository reads
+    /// back what it already shows, and stays as it is.
+    pub fn reload_all_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = &self.all_branches else {
+            return;
+        };
+        let on = store.is_on();
+        self.model
+            .update(cx, |model, cx| model.follow_all_branches(on, cx));
         cx.notify();
     }
 
