@@ -67,6 +67,24 @@ pub fn history_error_label(error: &str) -> String {
     format!("Could not load history: {error}")
 }
 
+/// The notice while History pages toward the tip of the ref `name`.
+#[must_use]
+pub fn reveal_loading_label(name: &str) -> String {
+    format!("Loading History to find {name}\u{2026}")
+}
+
+/// The notice when History stopped paging toward `name` after `loaded` commits.
+#[must_use]
+pub fn reveal_too_far_label(name: &str, loaded: usize) -> String {
+    format!("{name} is not in the newest {loaded} commits. Click it again to load more.")
+}
+
+/// The notice when History ended without reaching `name`.
+#[must_use]
+pub fn reveal_missing_label(name: &str) -> String {
+    format!("{name} is not on any branch History shows.")
+}
+
 /// The warning above the all-branches History when branches were left out: the one branch and
 /// why, or the first three names and how many more. `None` when nothing was left out.
 #[must_use]

@@ -66,6 +66,9 @@ pub use refs::{can_open_ref_picker, initial_ref};
 
 /// How many commits one history page fetches.
 pub const HISTORY_PAGE_SIZE: usize = 100;
+/// How many history pages one reveal of a commit reads before it stops and asks for another
+/// click.
+pub const REVEAL_PAGE_LIMIT: usize = 20;
 /// How many commits one repository call may examine while filtering by path.
 pub const PATH_HISTORY_SCAN_CHUNK: usize = 5_000;
 /// How many commits the first repository call of a search page may examine. Each later call
@@ -96,6 +99,9 @@ pub enum BrowserEvent {
     DiffChanged,
     /// The blame state changed.
     BlameChanged,
+    /// The row of this commit is loaded in the history list, which should scroll to and open
+    /// it.
+    HistoryRevealed(Oid),
     /// The location changed, once per move: a ref switch that also closes the open file
     /// reports where it ended up, never the step in between.
     LocationChanged,
@@ -252,6 +258,8 @@ pub struct BrowserModel {
     /// The tips the last walk opened over a tip set left out; a property of the tip set, so
     /// the plain list and a path scope over the same tips share it.
     history_skipped: Option<(Tips, Vec<SkippedTip>)>,
+    history_reveal: Option<history::Reveal>,
+    reveal_notice: Option<String>,
 
     search_filter: Option<CommitFilter>,
     search_results: Vec<CommitSummary>,
@@ -328,6 +336,8 @@ impl BrowserModel {
             history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
             path_history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
             path_pager: None,
+            history_reveal: None,
+            reveal_notice: None,
             history_skipped: None,
             search_filter: None,
             search_results: Vec::new(),

@@ -10,14 +10,16 @@ use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid, SkippedTip};
 
 use super::{
     BrowserEvent, BrowserModel, HISTORY_PAGE_SIZE, HistoryPages, PATH_HISTORY_SCAN_CHUNK,
-    PathHistoryKey, PathPages, Tips, with,
+    PathHistoryKey, PathPages, REVEAL_PAGE_LIMIT, Tips, with,
 };
 use crate::back_forward::HistoryScope;
 use crate::blocking::blocking;
 use crate::commit_graph::{GraphBuilder, GraphRow};
 use crate::history_paging::{HistoryPager, LogPager, PageRequest};
 use crate::history_refs::{RefBadge, SkippedBranch, history_tips, ref_badges, skipped_branches};
+use crate::history_text::{reveal_loading_label, reveal_missing_label, reveal_too_far_label};
 use crate::models::path_refusal;
+use crate::oneshot;
 use crate::ref_tree::RefTreeState;
 use crate::repository::ReadResult;
 
@@ -31,7 +33,97 @@ enum PathStep {
     Read(Task<ReadResult<(Arc<HistoryPager>, CommitPage)>>),
 }
 
+pub(super) struct Reveal {
+    oid: Oid,
+    name: String,
+    pages_left: usize,
+    done: oneshot::Sender<()>,
+}
+
 impl BrowserModel {
+    /// Pages the plain history until the row of `oid`, the tip of the ref `name`, is loaded,
+    /// then sends [`BrowserEvent::HistoryRevealed`]. Reads at most [`REVEAL_PAGE_LIMIT`] pages
+    /// per call; when it stops short, [`Self::history_reveal_notice`] says why. Anything that
+    /// starts the history over drops it. The task ends when the reveal does.
+    pub fn reveal_in_history(&mut self, oid: Oid, name: &str, cx: &mut Context<Self>) -> Task<()> {
+        self.end_reveal(None, cx);
+        if self.history_scope != HistoryScope::All || self.search_filter.is_some() {
+            return Task::ready(());
+        }
+        let (done, receiver) = oneshot::channel();
+        self.history_reveal = Some(Reveal {
+            oid,
+            name: name.to_owned(),
+            pages_left: REVEAL_PAGE_LIMIT,
+            done,
+        });
+        self.advance_reveal(cx);
+        cx.spawn(async move |_, _| {
+            receiver.await;
+        })
+    }
+
+    /// What the history list says about the running reveal, or why the last one stopped
+    /// short of its commit.
+    #[must_use]
+    pub fn history_reveal_notice(&self) -> Option<String> {
+        match &self.history_reveal {
+            Some(reveal) => Some(reveal_loading_label(&reveal.name)),
+            None => self.reveal_notice.clone(),
+        }
+    }
+
+    fn advance_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(reveal) = self.history_reveal.as_mut() else {
+            return;
+        };
+        let oid = reveal.oid;
+        if self.history.iter().any(|commit| commit.oid == oid) {
+            self.end_reveal(None, cx);
+            Self::changed(BrowserEvent::HistoryRevealed(oid), cx);
+            return;
+        }
+        if self.is_loading_history {
+            return;
+        }
+        if self.history_error.is_some() {
+            self.end_reveal(None, cx);
+        } else if self.history_complete {
+            let notice = reveal_missing_label(&reveal.name);
+            self.end_reveal(Some(notice), cx);
+        } else if reveal.pages_left == 0 {
+            let notice = reveal_too_far_label(&reveal.name, self.history.len());
+            self.end_reveal(Some(notice), cx);
+        } else {
+            reveal.pages_left -= 1;
+            self.load_more_log(cx).detach();
+            if self.is_loading_history {
+                Self::changed(BrowserEvent::HistoryChanged, cx);
+            } else {
+                self.end_reveal(None, cx);
+            }
+        }
+    }
+
+    pub(super) fn drop_reveal(&mut self) {
+        if let Some(reveal) = self.history_reveal.take() {
+            reveal.done.send(());
+        }
+        self.reveal_notice = None;
+    }
+
+    fn end_reveal(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        let ended = self.history_reveal.take();
+        let changed = ended.is_some() || notice.is_some() || self.reveal_notice.is_some();
+        if let Some(reveal) = ended {
+            reveal.done.send(());
+        }
+        self.reveal_notice = notice;
+        if changed {
+            Self::changed(BrowserEvent::HistoryChanged, cx);
+        }
+    }
+
     /// Fetches the next page of commits for the history pane. Does nothing while a page is
     /// loading, after the last page, after a failed page until [`Self::retry_history`], or
     /// when nothing is selected.
@@ -96,6 +188,7 @@ impl BrowserModel {
         self.is_loading_history = false;
         match result {
             Ok((pager, page)) => {
+                self.reveal_notice = None;
                 self.history_skipped = Some((Arc::clone(&tips), pager.skipped().to_vec()));
                 // Released first, so the appends extend the loaded pages in place rather
                 // than copying everything the cache shares with them.
@@ -118,6 +211,7 @@ impl BrowserModel {
                 Self::fail(error.message(), cx);
             }
         }
+        self.advance_reveal(cx);
     }
 
     /// The lane graph rows aligned with the history. Empty while a path scope or search shows
@@ -289,6 +383,7 @@ impl BrowserModel {
             return false;
         };
         self.generations.history += 1;
+        self.drop_reveal();
         self.path_pager = None;
         self.is_loading_history = false;
         self.history_error = None;
@@ -339,6 +434,7 @@ impl BrowserModel {
     /// for an anchor keeps waiting.
     pub(super) fn reset_history(&mut self, anchor: Option<Oid>, cx: &mut Context<Self>) {
         self.generations.history += 1;
+        self.drop_reveal();
         self.path_pager = None;
         self.is_loading_history = false;
         self.history_error = None;
