@@ -2154,9 +2154,14 @@ fn interrupting_a_stalled_fetch_exits_130() {
     assert_eq!(out.status.code(), Some(130), "{}", stderr(&out));
 }
 
-/// Opens the FIFO at `path` for writing on a helper thread and waits up to `limit` for a
-/// reader: the open returns only once another process has opened it to read.
-fn await_fifo_reader(path: &std::path::Path, limit: std::time::Duration) -> std::fs::File {
+/// Opens the FIFO at `path` for writing on a helper thread and waits for `child` to open it to
+/// read: the open returns only once another process has. Fails at once, with the child's
+/// stderr, if the child exits first; `hang_limit` only bounds a child that never gets there.
+fn await_fifo_reader(
+    path: &std::path::Path,
+    child: &mut std::process::Child,
+    hang_limit: std::time::Duration,
+) -> std::fs::File {
     let (opened, writer) = std::sync::mpsc::channel();
     let path = path.to_owned();
     std::thread::spawn(move || {
@@ -2164,7 +2169,28 @@ fn await_fifo_reader(path: &std::path::Path, limit: std::time::Duration) -> std:
         let file = std::fs::OpenOptions::new().write(true).open(&path);
         drop(opened.send(file));
     });
-    writer.recv_timeout(limit).unwrap().unwrap()
+    let deadline = std::time::Instant::now() + hang_limit;
+    loop {
+        match writer.recv_timeout(std::time::Duration::from_millis(50)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            opened => return opened.unwrap().unwrap(),
+        }
+        let exited = child.try_wait().unwrap();
+        let mut err = String::new();
+        if exited.is_some()
+            && let Some(mut stderr) = child.stderr.take()
+        {
+            std::io::Read::read_to_string(&mut stderr, &mut err).unwrap();
+        }
+        assert!(
+            exited.is_none(),
+            "the child exited ({exited:?}) before opening the FIFO: {err}"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the child never opened the FIFO within {hang_limit:?}"
+        );
+    }
 }
 
 #[test]
@@ -2193,7 +2219,7 @@ fn second_signal_ends_a_step_that_ignores_the_first() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let _held_open = await_fifo_reader(&config, std::time::Duration::from_secs(10));
+    let _held_open = await_fifo_reader(&config, &mut child, std::time::Duration::from_secs(120));
 
     send_signal(child.id(), "INT");
     std::thread::sleep(std::time::Duration::from_secs(1));
