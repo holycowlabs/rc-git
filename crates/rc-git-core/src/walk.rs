@@ -23,6 +23,16 @@ const WALK_OBJECT_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// boundary commit lists but the clone does not have.
 type ParentFilter = Box<dyn FnMut(&gix::hash::oid) -> bool + Send>;
 
+/// A tip a walk over several tips left out because it is not a readable commit: missing, a
+/// tree or blob, or unreadable. The rest of the tips are still walked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedTip {
+    /// The tip as it was passed in.
+    pub oid: Oid,
+    /// Why it could not be followed to a commit.
+    pub error: String,
+}
+
 /// Commits reachable from any of several tips, newest commit time first, resumable across calls.
 pub(crate) struct Traversal {
     simple: Simple<gix::OdbHandle, ParentFilter>,
@@ -35,13 +45,37 @@ pub(crate) struct Traversal {
 
 impl Traversal {
     /// Starts at every tip, each followed through annotated tags to its commit. One walk with
-    /// one seen set, so a commit two tips reach comes out once. No tips yields nothing. With
-    /// `after`, the traversal ends at the first commit older than that committer time instead
-    /// of walking to the root.
-    pub(crate) fn start(repo: &gix::Repository, tips: &[Oid], after: Option<i64>) -> Result<Self> {
+    /// one seen set, so a commit two tips reach comes out once. No tips yields nothing. A tip
+    /// that is not a readable commit is skipped and returned, so one broken branch does not
+    /// hide the others; when no tip is readable, the first tip's error is returned instead.
+    /// With `after`, the traversal ends at the first commit older than that committer time
+    /// instead of walking to the root.
+    pub(crate) fn start(
+        repo: &gix::Repository,
+        tips: &[Oid],
+        after: Option<i64>,
+    ) -> Result<(Self, Vec<SkippedTip>)> {
         let mut peeled = Vec::with_capacity(tips.len());
+        let mut skipped: Vec<SkippedTip> = Vec::new();
+        let mut first_error = None;
         for tip in tips {
-            peeled.push(peel_to_commit(repo, *tip)?.id);
+            match peel_to_commit(repo, *tip) {
+                Ok(commit) => peeled.push(commit.id),
+                Err(error) => {
+                    if !skipped.iter().any(|known| known.oid == *tip) {
+                        skipped.push(SkippedTip {
+                            oid: *tip,
+                            error: error.to_string(),
+                        });
+                    }
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(error) = first_error
+            && peeled.is_empty()
+        {
+            return Err(error);
         }
         peeled.sort();
         peeled.dedup();
@@ -64,11 +98,12 @@ impl Traversal {
             .sorting(sorting)
             .map_err(git("start commit walk"))?
             .commit_graph(graph);
-        Ok(Self {
+        let traversal = Self {
             simple,
             pending: None,
             broken: false,
-        })
+        };
+        Ok((traversal, skipped))
     }
 
     /// The next commit, or `None` at the end of history.

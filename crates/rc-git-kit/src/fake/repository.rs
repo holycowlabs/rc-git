@@ -9,7 +9,7 @@ use std::time::Duration;
 use rc_git_core::{
     Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage, CommitSummary,
     ContentQuery, DefaultBranch, FileSearch, Head, MergeBase, Oid, RefListing, SearchBatch,
-    SearchLimits, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
+    SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
     WorktreeListing,
 };
 
@@ -45,6 +45,9 @@ pub struct FakeState {
     pub path_histories: HashMap<(Oid, String), Vec<CommitSummary>>,
     /// Pages taken from path walks, across every walk.
     pub path_history_calls: usize,
+    /// Per tip, the error a walk over it gives: the walk skips the tip, or fails when every
+    /// tip is in here, as the core does.
+    pub unreadable_tips: HashMap<Oid, String>,
     /// When set, a path walk page fails once its walk stands at or past this index.
     pub path_history_fail_from: Option<usize>,
     /// When set, a path walk page returns at most this many matches.
@@ -185,6 +188,7 @@ impl Default for FakeState {
             path_history_fail_from: None,
             path_matches_per_call: None,
             path_history_delay: Duration::ZERO,
+            unreadable_tips: HashMap::new(),
             resolves: HashMap::new(),
             resolve_gates: HashMap::new(),
             commit_gates: HashMap::new(),
@@ -286,6 +290,28 @@ impl FakeRepository {
     /// The answers and counters, locked.
     pub fn state(&self) -> MutexGuard<'_, FakeState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn split_tips(&self, tips: &[Oid]) -> ReadResult<(Vec<Oid>, Vec<SkippedTip>)> {
+        let state = self.state();
+        let (skipped, readable): (Vec<Oid>, Vec<Oid>) = tips
+            .iter()
+            .partition(|tip| state.unreadable_tips.contains_key(tip));
+        let mut skipped = skipped;
+        skipped.dedup();
+        let skipped: Vec<SkippedTip> = skipped
+            .into_iter()
+            .map(|oid| SkippedTip {
+                oid,
+                error: state.unreadable_tips[&oid].clone(),
+            })
+            .collect();
+        if readable.is_empty()
+            && let Some(first) = skipped.first()
+        {
+            return fail(first.error.clone());
+        }
+        Ok((readable, skipped))
     }
 
     /// One page of a log cursor that has handed out `skip` commits; counts in `log_calls`.
@@ -559,9 +585,11 @@ impl RepositoryReading for FakeRepository {
     }
 
     fn log_cursor(&self, tips: &[Oid]) -> ReadResult<Box<dyn LogCursorReading>> {
+        let (tips, skipped) = self.split_tips(tips)?;
         Ok(Box::new(FakeLogCursor {
             repository: self.clone(),
-            tips: tips.to_vec(),
+            tips,
+            skipped,
             position: Mutex::new(0),
         }))
     }
@@ -606,9 +634,11 @@ impl RepositoryReading for FakeRepository {
         tips: &[Oid],
         filter: CommitFilter,
     ) -> ReadResult<Box<dyn HistoryWalkReading>> {
+        let (tips, skipped) = self.split_tips(tips)?;
         Ok(Box::new(FakeHistoryWalk {
             repository: self.clone(),
-            tips: tips.to_vec(),
+            tips,
+            skipped,
             filter,
             position: Mutex::new(0),
         }))
@@ -855,6 +885,7 @@ fn tips_delay(state: &FakeState, tips: &[Oid]) -> Duration {
 struct FakeLogCursor {
     repository: FakeRepository,
     tips: Vec<Oid>,
+    skipped: Vec<SkippedTip>,
     position: Mutex<usize>,
 }
 
@@ -865,6 +896,10 @@ impl LogCursorReading for FakeLogCursor {
         *position += page.len();
         Ok(page)
     }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
+    }
 }
 
 /// A filtered walk over the fake's stored lists: it remembers how many commits it examined. A
@@ -873,6 +908,7 @@ impl LogCursorReading for FakeLogCursor {
 struct FakeHistoryWalk {
     repository: FakeRepository,
     tips: Vec<Oid>,
+    skipped: Vec<SkippedTip>,
     filter: CommitFilter,
     position: Mutex<usize>,
 }
@@ -896,6 +932,10 @@ impl HistoryWalkReading for FakeHistoryWalk {
         };
         *position += page.scanned;
         Ok(page)
+    }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
     }
 }
 
