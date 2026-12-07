@@ -42,6 +42,7 @@ pub use search::{
 };
 pub use stash::{StashEntry, StashReflogLine, stash_reflog_lines};
 pub use tree::{EntryKind, TreeEntry};
+pub use walk::SkippedTip;
 pub use worktree::{
     StatusEntry, StatusReport, UnreadableEntry, WorktreeEntry, WorktreeFile, WorktreeFileList,
     WorktreeListing, WorktreeStatus,

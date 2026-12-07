@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid};
+use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid, SkippedTip};
 
 use crate::repository::{HistoryWalkReading, LogCursorReading, ReadResult, RepositoryReading};
 
@@ -23,6 +23,12 @@ impl std::fmt::Debug for LogPager {
 }
 
 impl LogPager {
+    /// The tips the cursor left out because they are not readable commits.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        self.cursor.skipped()
+    }
+
     /// The `limit` commits after the first `start` reachable from `tips`, and the pager that
     /// now stands after them. Resumes `pager` when it stands at `start`; otherwise opens a new
     /// cursor and passes over the first `start` commits again.
@@ -92,6 +98,12 @@ pub struct PageRequest {
 }
 
 impl HistoryPager {
+    /// The tips the walk left out because they are not readable commits.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        self.walk.skipped()
+    }
+
     /// The next page of the walk over `tips` and `filter` after its first `request.start`
     /// examined commits, and the pager that now stands after it. Resumes `pager` when it
     /// stands at the start; otherwise opens a new walk and examines the first `start` commits

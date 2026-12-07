@@ -21,6 +21,7 @@ use rc_git_kit::dates::format_list_date_time;
 use rc_git_kit::history_refs::{BadgeKind, RefBadge};
 use rc_git_kit::history_text::{
     ListSource, history_error_label, list_placeholder, scope_label, search_progress, short_hash,
+    skipped_branches_label,
 };
 use rc_git_kit::layout_policy::HistoryColumns;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
@@ -34,6 +35,7 @@ impl HistoryPane {
     pub(super) fn render_commits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let search = self.render_search(cx);
         let scope = self.render_scope_bar(cx);
+        let skipped = self.render_skipped_bar(cx);
         let error = self.render_error_bar(cx);
         let body = self.render_list_body(cx);
         div()
@@ -42,6 +44,7 @@ impl HistoryPane {
             .flex_col()
             .child(search)
             .children(scope)
+            .children(skipped)
             .children(error)
             .child(div().flex_1().min_h_0().child(body))
     }
@@ -214,6 +217,24 @@ impl HistoryPane {
                             this.model.update(cx, BrowserModel::clear_history_scope);
                         })),
                 ),
+        )
+    }
+
+    fn render_skipped_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let label = skipped_branches_label(&self.model.read(cx).skipped_branches())?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .px(style::MARGIN)
+                .py(style::ROW_GAP)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(style::TEXT_CAPTION)
+                .text_color(theme.warning)
+                .child(SharedString::from(label)),
         )
     }
 

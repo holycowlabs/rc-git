@@ -16,8 +16,8 @@ use std::sync::Arc;
 use rc_git_core::{
     Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage, CommitSummary,
     ContentQuery, DefaultBranch, Head, HistoryWalk, LogCursor, MergeBase, Oid, RefListing,
-    SearchBatch, SearchLimits, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
-    WorktreeListing,
+    SearchBatch, SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry,
+    WorktreeFileList, WorktreeListing,
 };
 
 /// The cap a full working-tree status scan stops at, matching the path-search cap.
@@ -112,10 +112,11 @@ pub trait RepositoryReading: Send + Sync {
     fn read_blob(&self, oid: Oid, limit: u64) -> ReadResult<BlobContent>;
 
     /// A walk over the commits reachable from any of `tips`, each once, positioned before the
-    /// newest. No tips is an empty history.
+    /// newest. No tips is an empty history. A tip that is not a readable commit is skipped and
+    /// listed in [`LogCursorReading::skipped`].
     ///
     /// # Errors
-    /// When a tip is missing or not a commit.
+    /// When no tip is a readable commit.
     fn log_cursor(&self, tips: &[Oid]) -> ReadResult<Box<dyn LogCursorReading>>;
 
     /// One commit's list-view parts.
@@ -131,10 +132,11 @@ pub trait RepositoryReading: Send + Sync {
     fn commit_details(&self, oid: Oid) -> ReadResult<CommitDetail>;
 
     /// A filtered walk over the commits reachable from any of `tips`, each once, positioned
-    /// before the newest.
+    /// before the newest. A tip that is not a readable commit is skipped and listed in
+    /// [`HistoryWalkReading::skipped`].
     ///
     /// # Errors
-    /// When a tip is missing or not a commit, or the filter's path cannot be looked up.
+    /// When no tip is a readable commit, or the filter's path cannot be looked up.
     fn history_walk(
         &self,
         tips: &[Oid],
@@ -250,6 +252,9 @@ pub trait LogCursorReading: Send + Sync {
     /// # Errors
     /// When the walk cannot advance or a commit cannot be read.
     fn next(&self, limit: usize) -> ReadResult<Vec<CommitSummary>>;
+
+    /// The tips this walk left out because they are not readable commits.
+    fn skipped(&self) -> &[SkippedTip];
 }
 
 /// A filtered walk over the commits reachable from one tip, newest first. Each call resumes
@@ -261,6 +266,9 @@ pub trait HistoryWalkReading: Send + Sync {
     /// # Errors
     /// When the walk cannot advance or a commit cannot be read.
     fn next(&self, limit: usize, max_scan: usize) -> ReadResult<CommitPage>;
+
+    /// The tips this walk left out because they are not readable commits.
+    fn skipped(&self) -> &[SkippedTip];
 }
 
 /// An open repository backed by the core. Cheap to clone and safe from any thread: the core
@@ -463,6 +471,10 @@ impl LogCursorReading for LiveLogCursor {
     fn next(&self, limit: usize) -> ReadResult<Vec<CommitSummary>> {
         Ok(self.cursor.next_page(&self.repository, limit)?)
     }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        self.cursor.skipped()
+    }
 }
 
 /// A core filtered walk and the repository that made it.
@@ -474,5 +486,9 @@ struct LiveHistoryWalk {
 impl HistoryWalkReading for LiveHistoryWalk {
     fn next(&self, limit: usize, max_scan: usize) -> ReadResult<CommitPage> {
         Ok(self.walk.next_page(&self.repository, limit, max_scan)?)
+    }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        self.walk.skipped()
     }
 }

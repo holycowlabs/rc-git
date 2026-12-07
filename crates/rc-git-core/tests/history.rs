@@ -1007,15 +1007,106 @@ fn log_from_follows_an_annotated_tag_tip() {
 }
 
 #[test]
-fn log_from_rejects_a_tree_tip() {
+fn log_from_skips_a_tree_tip_and_walks_the_rest() {
     let fx = diverged_fixture();
     let repo = Repository::open(fx.path()).unwrap();
     let tree = repo.resolve_tree("main").unwrap();
     let a = repo.resolve("a").unwrap();
+
+    let cursor = repo.log_cursor_from(&[a, tree, tree]).unwrap();
+    assert_eq!(
+        cursor.next_page(&repo, 100).unwrap(),
+        log_from(&repo, &[a], 100).unwrap()
+    );
+    let skipped = cursor.skipped();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].oid, tree);
+    assert!(
+        skipped[0].error.contains("is a tree"),
+        "{}",
+        skipped[0].error
+    );
+}
+
+#[test]
+fn log_from_skips_a_missing_tip_and_an_unreadable_commit() {
+    let fx = diverged_fixture();
+    let unreadable = "cd".repeat(20);
+    fx.write(
+        &format!(".git/objects/{}/{}", &unreadable[..2], &unreadable[2..]),
+        &truncated_loose_object(b"commit 200\0tree ", 400),
+    );
+    let repo = Repository::open(fx.path()).unwrap();
+    let missing = Oid::from_hex(&"ab".repeat(20)).unwrap();
+    let unreadable = Oid::from_hex(&unreadable).unwrap();
+    let b = repo.resolve("b").unwrap();
+
+    let cursor = repo.log_cursor_from(&[missing, b, unreadable]).unwrap();
+    assert_eq!(
+        cursor.next_page(&repo, 100).unwrap(),
+        log_from(&repo, &[b], 100).unwrap()
+    );
+    let skipped: Vec<Oid> = cursor.skipped().iter().map(|tip| tip.oid).collect();
+    assert_eq!(skipped, [missing, unreadable]);
+}
+
+#[test]
+fn log_from_fails_when_no_tip_is_a_commit() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tree = repo.resolve_tree("main").unwrap();
+    let missing = Oid::from_hex(&"ab".repeat(20)).unwrap();
     assert!(matches!(
-        repo.log_cursor_from(&[a, tree]),
+        repo.log_cursor_from(&[tree, missing]),
         Err(Error::WrongKind { .. })
     ));
+    assert!(matches!(
+        repo.history_walk_from(&[missing], CommitFilter::default()),
+        Err(Error::Object { .. })
+    ));
+}
+
+#[test]
+fn a_walk_over_good_tips_skips_nothing() {
+    let fx = diverged_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tips = [repo.resolve("a").unwrap(), repo.resolve("b").unwrap()];
+    assert_eq!(repo.log_cursor_from(&tips).unwrap().skipped(), []);
+    let walk = repo
+        .history_walk_from(&tips, CommitFilter::default())
+        .unwrap();
+    assert_eq!(walk.skipped(), []);
+}
+
+#[test]
+fn history_walk_from_skips_a_blob_tip() {
+    let fx = diverged_fixture();
+    let blob = fx.hash_blob(b"not a commit\n");
+    let repo = Repository::open(fx.path()).unwrap();
+    let blob = Oid::from_hex(&blob).unwrap();
+    let b = repo.resolve("b").unwrap();
+    let filter = CommitFilter {
+        path: Some("b.txt".to_owned()),
+        ..CommitFilter::default()
+    };
+    let walk = repo.history_walk_from(&[blob, b], filter).unwrap();
+    assert_eq!(
+        titles(&walk.next_page(&repo, 100, 1000).unwrap()),
+        ["b2", "b1"]
+    );
+    assert_eq!(walk.skipped().len(), 1);
+    assert_eq!(walk.skipped()[0].oid, blob);
+    assert!(walk.skipped()[0].error.contains("is a blob"));
+}
+
+/// A loose object whose zlib stream declares a stored block of `declared` bytes but ends after
+/// `data`: the object header inflates, the full object does not.
+fn truncated_loose_object(data: &[u8], declared: u16) -> Vec<u8> {
+    let mut out = vec![0x78, 0x01, 0x01];
+    out.extend_from_slice(&declared.to_le_bytes());
+    out.extend_from_slice(&(!declared).to_le_bytes());
+    out.extend_from_slice(data);
+    out
 }
 
 #[test]

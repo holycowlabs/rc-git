@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid};
+use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid, SkippedTip};
 
 use super::{
     BrowserEvent, BrowserModel, HISTORY_PAGE_SIZE, HistoryPages, PATH_HISTORY_SCAN_CHUNK,
@@ -16,7 +16,7 @@ use crate::back_forward::HistoryScope;
 use crate::blocking::blocking;
 use crate::commit_graph::{GraphBuilder, GraphRow};
 use crate::history_paging::{HistoryPager, LogPager, PageRequest};
-use crate::history_refs::{RefBadge, history_tips, ref_badges};
+use crate::history_refs::{RefBadge, SkippedBranch, history_tips, ref_badges, skipped_branches};
 use crate::models::path_refusal;
 use crate::ref_tree::RefTreeState;
 use crate::repository::ReadResult;
@@ -96,6 +96,7 @@ impl BrowserModel {
         self.is_loading_history = false;
         match result {
             Ok((pager, page)) => {
+                self.history_skipped = Some((Arc::clone(&tips), pager.skipped().to_vec()));
                 // Released first, so the appends extend the loaded pages in place rather
                 // than copying everything the cache shares with them.
                 self.history_cache.remove(&tips);
@@ -228,6 +229,7 @@ impl BrowserModel {
                     .path_history_cache
                     .remove(key)
                     .map_or(0, |pages| pages.scanned);
+                self.history_skipped = Some((Arc::clone(&key.tips), pager.skipped().to_vec()));
                 self.path_pager = Some((key.clone(), generation, pager));
                 Arc::make_mut(&mut self.history).extend(page.commits);
                 self.history_complete = page.complete;
@@ -352,6 +354,9 @@ impl BrowserModel {
             .as_ref()
             .and_then(|tips| self.history_cache.value(tips).cloned());
         if let Some(cached) = cached {
+            if let (Some(tips), Some(pager)) = (&self.history_tips, &cached.pager) {
+                self.history_skipped = Some((Arc::clone(tips), pager.skipped().to_vec()));
+            }
             self.history = cached.commits;
             self.history_complete = cached.complete;
             self.graph = cached.graph;
@@ -388,6 +393,20 @@ impl BrowserModel {
         if !same_refs {
             self.refs_shown_changed(cx);
         }
+    }
+
+    /// The branches the all-branches History leaves out because they are not readable
+    /// commits, with why. Empty while all-branches is off.
+    #[must_use]
+    pub fn skipped_branches(&self) -> Vec<SkippedBranch> {
+        let (true, Some(head)) = (self.all_branches, &self.head) else {
+            return Vec::new();
+        };
+        let skipped: &[SkippedTip] = match (&self.history_skipped, &self.history_tips) {
+            (Some((walked, skipped)), Some(tips)) if walked == tips => skipped,
+            _ => &[],
+        };
+        skipped_branches(&self.refs, head, &self.ref_tree, skipped)
     }
 
     /// The badges before the subject of the History row for `oid`: `HEAD` and the refs that

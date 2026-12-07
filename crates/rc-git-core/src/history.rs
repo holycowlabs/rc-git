@@ -12,7 +12,7 @@ use crate::log::{CommitSummary, summarize};
 use crate::oid::Oid;
 use crate::repo::Repository;
 use crate::tree::lookup_path;
-use crate::walk::{self, Traversal};
+use crate::walk::{self, SkippedTip, Traversal};
 
 /// One page of a filtered history walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +57,7 @@ pub struct CommitFilter {
 /// made it.
 pub struct HistoryWalk {
     state: Mutex<FilteredWalk>,
+    skipped: Vec<SkippedTip>,
 }
 
 impl std::fmt::Debug for HistoryWalk {
@@ -88,16 +89,17 @@ impl Repository {
     }
 
     /// [`history_walk`](Self::history_walk) over the commits reachable from any of `tips`,
-    /// each commit once; no tips is an empty history.
+    /// each commit once; no tips is an empty history. A tip that is not a readable commit is
+    /// left out and listed in [`HistoryWalk::skipped`].
     ///
     /// # Errors
-    /// [`Error::WrongKind`](crate::Error::WrongKind) when a tip is, or tags, a tree or blob,
-    /// [`Error::Object`](crate::Error::Object) when one is missing,
-    /// [`Error::Git`](crate::Error::Git) when the walk cannot start or the shallow file is
-    /// unreadable.
+    /// When no tip is a readable commit: [`Error::WrongKind`](crate::Error::WrongKind) when
+    /// the first is, or tags, a tree or blob, [`Error::Object`](crate::Error::Object) when it
+    /// is missing or unreadable. [`Error::Git`](crate::Error::Git) when the walk cannot start
+    /// or the shallow file is unreadable.
     pub fn history_walk_from(&self, tips: &[Oid], filter: CommitFilter) -> Result<HistoryWalk> {
         self.with(|repo| {
-            let traversal = Traversal::start(repo, tips, filter.after)?;
+            let (traversal, skipped) = Traversal::start(repo, tips, filter.after)?;
             let path_test = match &filter.path {
                 Some(path) => Some(PathTest::new(repo, path)?),
                 None => None,
@@ -108,12 +110,20 @@ impl Repository {
                     filter,
                     path_test,
                 }),
+                skipped,
             })
         })
     }
 }
 
 impl HistoryWalk {
+    /// The tips this walk left out because they are not readable commits. Always empty for a
+    /// walk over one tip, which fails instead.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
+    }
+
     /// The next page: at most `limit` matches, from at most `max_scan` commits examined,
     /// whatever they match. The cap keeps one call from holding a repository handle while it
     /// scans a long history; loop until [`CommitPage::complete`]. A `max_scan` of 0 counts as

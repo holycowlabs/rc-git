@@ -6,6 +6,7 @@ use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{CommitDetail, Oid, TreeChange};
 
 use crate::dates::{format_date, format_date_time};
+use crate::history_refs::SkippedBranch;
 
 /// How many rows before the end of the loaded list the next page is asked for: about the
 /// 600 points of the Swift pane's prefetch margin at its row height.
@@ -64,6 +65,33 @@ pub fn scope_label(path: &str) -> String {
 #[must_use]
 pub fn history_error_label(error: &str) -> String {
     format!("Could not load history: {error}")
+}
+
+/// The warning above the all-branches History when branches were left out: the one branch and
+/// why, or the first three names and how many more. `None` when nothing was left out.
+#[must_use]
+pub fn skipped_branches_label(skipped: &[SkippedBranch]) -> Option<String> {
+    const SHOWN: usize = 3;
+    match skipped {
+        [] => None,
+        [one] => Some(format!("Skipped branch {}: {}", one.name, one.error)),
+        many => {
+            let names: Vec<&str> = many
+                .iter()
+                .take(SHOWN)
+                .map(|branch| branch.name.as_str())
+                .collect();
+            let more = match many.len().saturating_sub(SHOWN) {
+                0 => String::new(),
+                rest => format!(", and {rest} more"),
+            };
+            Some(format!(
+                "Skipped {} branches that are not readable commits: {}{more}",
+                many.len(),
+                names.join(", ")
+            ))
+        }
+    }
 }
 
 /// The search progress line: the failure once a chunk failed, a running count while the walk

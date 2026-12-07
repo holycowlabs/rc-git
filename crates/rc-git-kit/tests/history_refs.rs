@@ -1,8 +1,11 @@
 //! Which tips the all-branches History walks and which badges its rows carry.
 #![expect(clippy::unwrap_used, reason = "the fixed ids are valid hex")]
 
-use rc_git_core::{Head, Oid, RefEntry, RefKind, RefListing};
-use rc_git_kit::history_refs::{BadgeKind, RefBadge, history_tips, ref_badges};
+use rc_git_core::{BrokenRef, Head, Oid, RefEntry, RefKind, RefListing, SkippedTip};
+use rc_git_kit::history_refs::{
+    BadgeKind, RefBadge, SkippedBranch, history_tips, ref_badges, skipped_branches,
+};
+use rc_git_kit::history_text::skipped_branches_label;
 use rc_git_kit::ref_tree::RefTreeState;
 
 fn oid(n: u8) -> Oid {
@@ -133,4 +136,104 @@ fn hidden_refs_lose_their_badge_only_when_hiding_applies() {
     assert!(!hiding.contains_key(&oid(4)));
     let all = ref_badges(&listing(), &head(Some(1)), None);
     assert_eq!(all[&oid(3)], vec![badge(BadgeKind::Remote, "origin/fix")]);
+}
+
+fn skipped(name: &str, error: &str) -> SkippedBranch {
+    SkippedBranch {
+        name: name.to_owned(),
+        error: error.to_owned(),
+    }
+}
+
+#[test]
+fn skipped_tips_name_their_branches_and_broken_branches_join_them() {
+    let mut listing = listing();
+    listing.broken = vec![
+        BrokenRef {
+            full_name: "refs/remotes/origin/gone".to_owned(),
+            error: "missing".to_owned(),
+        },
+        BrokenRef {
+            full_name: "refs/tags/v0".to_owned(),
+            error: "missing".to_owned(),
+        },
+    ];
+    let tip = SkippedTip {
+        oid: oid(3),
+        error: "is a blob".to_owned(),
+    };
+    assert_eq!(
+        skipped_branches(
+            &listing,
+            &head(Some(1)),
+            &RefTreeState::default(),
+            std::slice::from_ref(&tip)
+        ),
+        [
+            skipped("origin/fix", "is a blob"),
+            skipped("origin/gone", "missing")
+        ],
+        "tags are not walked, so a broken tag is not named"
+    );
+    assert_eq!(
+        skipped_branches(&listing, &head(Some(1)), &RefTreeState::default(), &[]).len(),
+        1
+    );
+    let mut state = RefTreeState::default();
+    state.toggle_hidden("Remotes/origin/gone");
+    state.toggle_hidden("Remotes/origin/fix");
+    assert_eq!(
+        skipped_branches(&listing, &head(Some(1)), &state, &[tip]),
+        [],
+        "a hidden branch is not walked, so it is not named"
+    );
+}
+
+#[test]
+fn a_skipped_detached_head_is_named_head() {
+    let detached = Head {
+        ref_name: None,
+        target: Some(oid(9)),
+        exact_ref_name: true,
+    };
+    let tip = SkippedTip {
+        oid: oid(9),
+        error: "missing".to_owned(),
+    };
+    assert_eq!(
+        skipped_branches(
+            &listing(),
+            &detached,
+            &RefTreeState::default(),
+            std::slice::from_ref(&tip)
+        ),
+        [skipped("HEAD", "missing")]
+    );
+    assert_eq!(
+        skipped_branches(&listing(), &head(Some(9)), &RefTreeState::default(), &[tip]),
+        [],
+        "on a branch, HEAD is named by that branch"
+    );
+}
+
+#[test]
+fn the_skipped_label_names_one_branch_with_why_and_caps_many() {
+    assert_eq!(skipped_branches_label(&[]), None);
+    assert_eq!(
+        skipped_branches_label(&[skipped("origin/x", "object is a blob")]).as_deref(),
+        Some("Skipped branch origin/x: object is a blob")
+    );
+    let two = [skipped("a", "e"), skipped("b", "e")];
+    assert_eq!(
+        skipped_branches_label(&two).as_deref(),
+        Some("Skipped 2 branches that are not readable commits: a, b")
+    );
+    let five: Vec<SkippedBranch> = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|name| skipped(name, "e"))
+        .collect();
+    assert_eq!(
+        skipped_branches_label(&five).as_deref(),
+        Some("Skipped 5 branches that are not readable commits: a, b, c, and 2 more")
+    );
 }

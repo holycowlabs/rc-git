@@ -19,6 +19,14 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   repository again with ⌘O, Open Recent or `open -a RCGit <folder>`. Each worktree
   remembers its own screen. A repository with no working tree opens on Files instead of Changes.
 
+### Fixed
+
+- Show All Branches no longer fails the whole History list when one branch cannot be read (it
+  points at a file or folder instead of a commit, HEAD points at a missing commit, or the commit
+  is damaged). History lists every other branch, and a line above the list in warning color
+  names the branches it left out and why. Branches the sidebar already marks as broken are named
+  there too.
+
 ## 2026-12-06
 
 ### Added

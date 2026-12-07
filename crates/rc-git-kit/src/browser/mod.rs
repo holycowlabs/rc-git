@@ -35,7 +35,7 @@ use std::sync::atomic::AtomicBool;
 
 use gpui::{AppContext, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 use rc_git_core::{
-    CommitFilter, CommitSummary, DEFAULT_BLOB_LIMIT, Head, Oid, RefEntry, RefListing,
+    CommitFilter, CommitSummary, DEFAULT_BLOB_LIMIT, Head, Oid, RefEntry, RefListing, SkippedTip,
 };
 
 use crate::back_forward::{BrowserLocation, HistoryScope};
@@ -249,6 +249,9 @@ pub struct BrowserModel {
     path_history_cache: RecentCache<PathHistoryKey, PathPages>,
     /// The path walk of the current scope, for one key and history generation.
     path_pager: Option<(PathHistoryKey, u64, Arc<HistoryPager>)>,
+    /// The tips the last walk opened over a tip set left out; a property of the tip set, so
+    /// the plain list and a path scope over the same tips share it.
+    history_skipped: Option<(Tips, Vec<SkippedTip>)>,
 
     search_filter: Option<CommitFilter>,
     search_results: Vec<CommitSummary>,
@@ -325,6 +328,7 @@ impl BrowserModel {
             history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
             path_history_cache: RecentCache::new(HISTORY_CACHE_LIMIT),
             path_pager: None,
+            history_skipped: None,
             search_filter: None,
             search_results: Vec::new(),
             search_scanned: 0,

@@ -7,7 +7,7 @@ use gix::bstr::ByteSlice;
 use crate::error::{Error, ObjectKind, Result, object};
 use crate::oid::Oid;
 use crate::repo::{Repository, peel_tags};
-use crate::walk::{self, Traversal};
+use crate::walk::{self, SkippedTip, Traversal};
 
 /// The parts of a commit a list view shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +57,7 @@ pub struct CommitDetail {
 /// Pass the cursor the [`Repository`] that made it.
 pub struct LogCursor {
     traversal: Mutex<Traversal>,
+    skipped: Vec<SkippedTip>,
 }
 
 impl std::fmt::Debug for LogCursor {
@@ -66,6 +67,13 @@ impl std::fmt::Debug for LogCursor {
 }
 
 impl LogCursor {
+    /// The tips this cursor left out because they are not readable commits. Always empty for a
+    /// cursor over one tip, which fails instead.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
+    }
+
     /// The next at most `limit` commits; fewer only at the end of history.
     ///
     /// # Errors
@@ -130,16 +138,19 @@ impl Repository {
 
     /// A cursor over the commits reachable from any of `tips`, each commit once, newest
     /// commit time first, positioned before the newest. Annotated tag tips are followed to
-    /// their commits; no tips is an empty history.
+    /// their commits; no tips is an empty history. A tip that is not a readable commit is
+    /// left out and listed in [`LogCursor::skipped`].
     ///
     /// # Errors
-    /// [`Error::WrongKind`] when a tip is, or tags, a tree or blob, [`Error::Object`] when one
-    /// is missing, [`Error::Git`] when the walk cannot start or the shallow file is
-    /// unreadable.
+    /// When no tip is a readable commit: [`Error::WrongKind`] when the first is, or tags, a
+    /// tree or blob, [`Error::Object`] when it is missing or unreadable. [`Error::Git`] when
+    /// the walk cannot start or the shallow file is unreadable.
     pub fn log_cursor_from(&self, tips: &[Oid]) -> Result<LogCursor> {
         self.with(|repo| {
+            let (traversal, skipped) = Traversal::start(repo, tips, None)?;
             Ok(LogCursor {
-                traversal: Mutex::new(Traversal::start(repo, tips, None)?),
+                traversal: Mutex::new(traversal),
+                skipped,
             })
         })
     }

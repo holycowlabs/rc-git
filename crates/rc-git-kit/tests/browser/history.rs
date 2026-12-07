@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{Entity, TestAppContext};
-use rc_git_core::{CommitFilter, CommitSummary, Head, Oid, RefKind, RefListing};
+use rc_git_core::{BrokenRef, CommitFilter, CommitSummary, Head, Oid, RefKind, RefListing};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::{
     BrowserEvent, BrowserModel, HISTORY_CACHE_LIMIT, HISTORY_PAGE_SIZE, SEARCH_FIRST_SCAN_CHUNK,
 };
 use rc_git_kit::fake::{FakeRepository, branch, commit_summary, oid};
+use rc_git_kit::history_refs::SkippedBranch;
 use rc_git_kit::ref_tree::RefTreeState;
 
 use crate::support::{arrived, attach, count, errors, events, gate, model, record, until};
@@ -1185,6 +1186,88 @@ async fn all_branches_lists_every_shown_branch_and_hiding_one_drops_it(cx: &mut 
 
     model.update(cx, |m, cx| m.set_all_branches(false, cx));
     assert_eq!(model.read_with(cx, |m, _| titles(m)), main_only);
+}
+
+#[gpui::test]
+async fn a_branch_that_is_not_a_readable_commit_is_skipped_and_named(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    {
+        let mut state = repo.state();
+        state
+            .listing
+            .refs
+            .push(branch("origin/blob", oid(0x41), RefKind::RemoteBranch));
+        state.listing.broken.push(BrokenRef {
+            full_name: "refs/remotes/origin/gone".to_owned(),
+            error: "object missing".to_owned(),
+        });
+        state
+            .unreadable_tips
+            .insert(oid(0x41), "object is a blob".to_owned());
+    }
+    attach(cx, &model, &repo).await;
+    load_all(cx, &model).await;
+    let main_only = model.read_with(cx, |m, _| titles(m));
+    assert_eq!(model.read_with(cx, |m, _| m.skipped_branches()), []);
+
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    load_all(cx, &model).await;
+    assert_eq!(
+        model.read_with(cx, |m, _| m.history_error().map(str::to_owned)),
+        None
+    );
+    let all = model.read_with(cx, |m, _| titles(m));
+    assert_eq!(
+        all.len(),
+        main_only.len() + 1,
+        "main and feature still load"
+    );
+    let skipped = model.read_with(cx, |m, _| m.skipped_branches());
+    assert_eq!(
+        skipped,
+        [
+            SkippedBranch {
+                name: "origin/blob".to_owned(),
+                error: "object is a blob".to_owned(),
+            },
+            SkippedBranch {
+                name: "origin/gone".to_owned(),
+                error: "object missing".to_owned(),
+            },
+        ]
+    );
+
+    model.update(cx, |m, cx| m.set_all_branches(false, cx));
+    load_all(cx, &model).await;
+    assert_eq!(model.read_with(cx, |m, _| m.skipped_branches()), []);
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    assert_eq!(
+        model.read_with(cx, |m, _| m.skipped_branches()),
+        skipped,
+        "the cached list keeps its warning"
+    );
+}
+
+#[gpui::test]
+async fn all_branches_fails_only_when_no_tip_is_readable(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    {
+        let mut state = repo.state();
+        state
+            .unreadable_tips
+            .insert(oid(MAIN_COMMIT), "main is a tree".to_owned());
+        state
+            .unreadable_tips
+            .insert(oid(FEATURE_COMMIT), "feature is a tree".to_owned());
+    }
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    more(cx, &model).await;
+    let error = model.read_with(cx, |m, _| m.history_error().map(str::to_owned));
+    assert!(error.is_some_and(|error| error.ends_with("is a tree")));
+    assert_eq!(history_len(cx, &model), 0);
 }
 
 #[gpui::test]
