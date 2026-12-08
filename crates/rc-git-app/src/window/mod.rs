@@ -41,6 +41,7 @@ use crate::app::OpenedRepository;
 use crate::blame::BlamePanel;
 use crate::files::pane::FilePane;
 use crate::files::tree::FileTreeView;
+use crate::fixed_rem::fixed_rem;
 use crate::history::search::Clock;
 use crate::history::{HistoryEvent, HistoryPane};
 use crate::inbox::Inbox;
@@ -1200,8 +1201,8 @@ impl Render for RepoWindow {
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
                 cx.emit(WindowEvent::OpenPaths(paths.paths().to_vec()));
             }))
-            .child(toolbar)
-            .children(tab_bar)
+            .child(fixed_rem(toolbar))
+            .children(tab_bar.map(fixed_rem))
             .child(
                 div()
                     .flex_1()

@@ -68,6 +68,7 @@ pub mod tab_routing;
 pub mod tabs;
 pub mod text_document;
 pub mod text_find;
+pub mod text_zoom;
 pub mod tree_placeholder;
 pub mod tree_store;
 pub mod update;

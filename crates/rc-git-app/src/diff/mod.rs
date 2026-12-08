@@ -434,7 +434,7 @@ impl DiffView {
             .gap(style::ROW_GAP)
             .pl(style::MARGIN)
             .pr(style::BAR_PADDING)
-            .h(style::LIST_ROW_HEIGHT + style::BAR_PADDING * 2.)
+            .h(style::pixels(style::LIST_ROW_HEIGHT, cx) + style::BAR_PADDING * 2.)
             .border_b(style::HAIRLINE)
             .border_color(theme.border)
             .child(
@@ -575,8 +575,8 @@ fn line_body(line: &DiffLine, color: Hsla, muted: Hsla, wraps: bool) -> AnyEleme
 }
 
 impl Render for DiffView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.scroll.follow(WrapLines::on(cx));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scroll.follow(WrapLines::on(cx), window.rem_size());
         let body = match &self.content {
             DiffContent::Empty => div().into_any_element(),
             DiffContent::Placeholder(text) => Self::render_placeholder(text.clone(), cx),

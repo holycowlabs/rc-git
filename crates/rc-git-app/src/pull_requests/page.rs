@@ -539,7 +539,7 @@ impl PullRequestPage {
             strip = strip.child(
                 h_flex()
                     .id(SharedString::from(format!("pull-request-tab-{number}")))
-                    .h(style::TAB_HEIGHT)
+                    .min_h(style::TAB_HEIGHT)
                     .max_w(style::TAB_MAX_WIDTH)
                     .px(style::ROW_GAP)
                     .gap(style::ROW_GAP)
@@ -631,7 +631,7 @@ impl PullRequestPage {
             detail.map_or_else(|| format!("#{}", tab.number()), |d| d.summary.title.clone());
         column = column.child(
             div()
-                .text_size(style::TEXT_BODY + gpui::px(3.))
+                .text_size(style::zoomed(16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(SharedString::from(title)),
         );

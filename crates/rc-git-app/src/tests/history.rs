@@ -581,6 +581,28 @@ fn the_date_column_opens_fitted_and_a_drag_widens_and_saves_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn zooming_in_widens_the_author_column_and_refits_the_date(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let date = width_of(&mut visual, "date-column");
+    harness.shell.update(&mut visual, |shell, cx| {
+        for _ in 0..10 {
+            shell.zoom_in(cx);
+        }
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        width_of(&mut visual, "author-column").to_bits(),
+        (HISTORY_AUTHOR_WIDTH * 2.0).to_bits()
+    );
+    assert!(width_of(&mut visual, "date-column") > date * 1.5);
+}
+
+#[gpui::test]
 fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[("/repo/a", history_repo(3))], &settings);

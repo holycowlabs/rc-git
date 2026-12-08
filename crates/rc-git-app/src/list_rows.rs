@@ -39,6 +39,9 @@ pub struct RowScroll {
     wrapped: ListState,
     /// Whether the last frame wrapped, so a switch can carry the top row over.
     wraps: bool,
+    /// The rem the wrapping list last laid out at: `list` re-measures rows only when its
+    /// width changes, so a text zoom must ask for it.
+    rem: Option<Pixels>,
     count: usize,
 }
 
@@ -49,6 +52,7 @@ impl RowScroll {
             one_line: UniformListScrollHandle::new(),
             wrapped: ListState::new(count, ListAlignment::Top, WRAPPED_OVERDRAW),
             wraps: WrapLines::on(cx),
+            rem: None,
             count,
         }
     }
@@ -80,8 +84,12 @@ impl RowScroll {
         self.wrapped.reset(count);
     }
 
-    /// Draws wrapped rows when `wraps`, one-line rows otherwise, keeping the top row in view.
-    pub fn follow(&mut self, wraps: bool) {
+    /// Draws wrapped rows when `wraps`, one-line rows otherwise, keeping the top row in view;
+    /// a new `rem` re-measures the wrapped rows.
+    pub fn follow(&mut self, wraps: bool, rem: Pixels) {
+        if self.rem.replace(rem).is_some_and(|last| last != rem) {
+            self.wrapped.remeasure();
+        }
         if wraps == self.wraps {
             return;
         }

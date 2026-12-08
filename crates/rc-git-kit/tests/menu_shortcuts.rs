@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 
 use rc_git_kit::back_forward::ContentMode;
-use rc_git_kit::menu_shortcuts::{Chord, Modifiers, SHORTCUTS, search_title, shortcut_for};
+use rc_git_kit::menu_shortcuts::{
+    Chord, Modifiers, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title, shortcut_for,
+};
 
 /// `MenuShortcuts.swift` as it stood when ported: title, key, and modifiers with ⌘ ⇧ ⌥ ⌃ for
 /// command, shift, option and control. An uppercase key carries Shift, as `AppKit` reads it.
@@ -105,7 +107,7 @@ fn the_table_matches_the_swift_table_entry_for_entry() {
 
 #[test]
 fn every_keystroke_parses_and_is_lowercase() {
-    for row in SHORTCUTS {
+    for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES) {
         assert!(Chord::parse(row.keystroke).is_some(), "{}", row.keystroke);
         assert_eq!(row.keystroke, row.keystroke.to_lowercase(), "{}", row.id);
     }
@@ -124,7 +126,7 @@ fn every_id_is_unique_and_found() {
 #[test]
 fn no_two_items_share_a_chord() {
     let mut seen: HashMap<Chord, &str> = HashMap::new();
-    for row in SHORTCUTS {
+    for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES) {
         if let Some(other) = seen.insert(chord(row.keystroke), row.title) {
             panic!("{} and {other} share {}", row.title, row.keystroke);
         }
@@ -189,4 +191,19 @@ fn a_dash_key_and_malformed_keystrokes() {
     assert_eq!(dash.map(|chord| chord.modifiers), Some(Modifiers::CMD));
     assert_eq!(Chord::parse("hyper-x"), None, "an unknown modifier");
     assert_eq!(Chord::parse(""), None, "no key");
+}
+
+#[test]
+fn zoom_uses_the_command_chords_and_control_as_a_second_chord() {
+    let ids = |rows: &[rc_git_kit::menu_shortcuts::MenuShortcut]| {
+        rows.iter().map(|row| row.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&ZOOM_SHORTCUTS), ids(&ZOOM_ALIASES));
+    for (shown, alias) in ZOOM_SHORTCUTS.iter().zip(&ZOOM_ALIASES) {
+        let shown = chord(shown.keystroke);
+        let alias = chord(alias.keystroke);
+        assert_eq!(shown.modifiers, Modifiers::CMD, "{}", shown.key);
+        assert_eq!(alias.modifiers, Modifiers::CTRL, "{}", alias.key);
+        assert_eq!(shown.key, alias.key);
+    }
 }

@@ -222,7 +222,8 @@ impl FileTreeView {
     /// Measures the rows on screen once they changed and tells the window when the width that
     /// shows them all in full moved.
     fn report_width(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.width_stale) {
+        let stale = std::mem::take(&mut self.width_stale);
+        if !stale && !self.widths.resized(cx) {
             return;
         }
         let width = self.widths.widest(&self.extents, window, cx);

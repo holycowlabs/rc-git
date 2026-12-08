@@ -45,7 +45,8 @@ struct DragOrigin {
 pub struct ColumnWidths {
     store: HistoryColumnsStore,
     saved: SavedHistoryColumns,
-    date_fit: Option<f64>,
+    date_fit: Option<(Pixels, f64)>,
+    zoom: f64,
     drag: Option<DragOrigin>,
 }
 
@@ -57,32 +58,33 @@ impl ColumnWidths {
             saved: store.load(),
             store,
             date_fit: None,
+            zoom: 1.0,
             drag: None,
         }
     }
 
-    /// Measures the widest date the list can show, once.
+    /// Measures the widest date the list can show, once per text size, and takes the text zoom.
     pub fn fit_date(&mut self, window: &Window, cx: &App) {
-        if self.date_fit.is_some() {
+        let size = style::pixels(style::TEXT_CAPTION, cx);
+        self.zoom = f64::from(cx.theme().font_size / style::REM);
+        if self.date_fit.is_some_and(|(measured, _)| measured == size) {
             return;
         }
         let family = cx.theme().font_family.clone();
         let mut widest = Pixels::ZERO;
         for sample in list_date_time_samples() {
-            widest = widest.max(shaped_width(
-                &sample,
-                &family,
-                style::TEXT_CAPTION,
-                window,
-                cx,
-            ));
+            widest = widest.max(shaped_width(&sample, &family, size, window, cx));
         }
-        self.date_fit = Some(value(widest).ceil() + value(style::COLUMN_FIT_SLACK));
+        self.date_fit = Some((size, value(widest).ceil() + value(style::COLUMN_FIT_SLACK)));
     }
 
     /// The widths the columns are drawn at now.
     pub fn current(&self) -> HistoryColumns {
-        history_columns(self.saved, self.date_fit.unwrap_or(0.0))
+        history_columns(
+            self.saved,
+            self.date_fit.map_or(0.0, |(_, width)| width),
+            self.zoom,
+        )
     }
 
     fn start(&mut self, column: HistoryColumn, x: Pixels) {
@@ -143,7 +145,7 @@ impl HistoryPane {
         } else {
             graph::width(model.graph_max_lane_count()) + style::ROW_GAP
         };
-        lead + style::HASH_COLUMN_WIDTH + style::ROW_GAP * 3. + style::MARGIN
+        lead + style::pixels(style::HASH_COLUMN_WIDTH, cx) + style::ROW_GAP * 3. + style::MARGIN
     }
 
     /// The header over the commit rows: a label per column, with a drag handle on the left

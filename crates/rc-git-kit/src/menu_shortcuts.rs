@@ -90,6 +90,22 @@ pub const SHORTCUTS: [MenuShortcut; 45] = [
     shortcut("next_tab", "Show Next Tab", "cmd-shift-]"),
 ];
 
+/// View > Zoom In, Zoom Out and Actual Size, which the Swift app never had, so they stay out
+/// of [`SHORTCUTS`], the table that matches it entry for entry. The menu shows these chords.
+pub const ZOOM_SHORTCUTS: [MenuShortcut; 3] = [
+    shortcut("zoom_in", "Zoom In", "cmd-="),
+    shortcut("zoom_out", "Zoom Out", "cmd--"),
+    shortcut("actual_size", "Actual Size", "cmd-0"),
+];
+
+/// Second chords for the zoom commands, bound after [`ZOOM_SHORTCUTS`] so the menu keeps
+/// showing the Command ones: the menu shows a command's first binding.
+pub const ZOOM_ALIASES: [MenuShortcut; 3] = [
+    shortcut("zoom_in", "Zoom In", "ctrl-="),
+    shortcut("zoom_out", "Zoom Out", "ctrl--"),
+    shortcut("actual_size", "Actual Size", "ctrl-0"),
+];
+
 /// The binding for command `id`, `None` for an id the table lacks.
 #[must_use]
 pub fn shortcut_for(id: &str) -> Option<&'static MenuShortcut> {

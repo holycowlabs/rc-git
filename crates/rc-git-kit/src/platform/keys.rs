@@ -26,6 +26,8 @@ pub const COMMIT_CHANGES_GROUPING: &str = "rc-git.commitChangesGrouping";
 /// Whether diff panes and the file viewer wrap long lines; rc-git's own key, which the Swift
 /// app never had.
 pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
+/// The text zoom level in percent, one for the whole app; rc-git's own key.
+pub const TEXT_ZOOM: &str = "rc-git.textZoom";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
 /// in the keychain). rc-git's own key.
@@ -79,7 +81,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 19] = [
+pub const ALL: [&str; 20] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -90,6 +92,7 @@ pub const ALL: [&str; 19] = [
     CHANGES_GROUPING,
     COMMIT_CHANGES_GROUPING,
     WRAP_DIFF_LINES,
+    TEXT_ZOOM,
     HISTORY_AUTHOR_COLUMN,
     HISTORY_DATE_COLUMN,
     GITHUB_ACCOUNTS,
@@ -120,6 +123,7 @@ mod tests {
                 "rc-git.changesGrouping",
                 "rc-git.commitChangesGrouping",
                 "rc-git.wrapDiffLines",
+                "rc-git.textZoom",
                 "rc-git.history-author-width.v1",
                 "rc-git.history-date-width.v1",
                 "rc-git.githubAccounts",

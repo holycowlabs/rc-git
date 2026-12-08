@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui_component::ActiveTheme as _;
 use gpui_component::tree::TreeEvent;
 use rc_git_core::RefKind;
 use rc_git_kit::back_forward::{ContentMode, Direction};
@@ -14,10 +15,11 @@ use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{
-    DefaultScreenPreference, SettingsTabStore, SharedSettings, SubviewFrame, WorktreeStateStore,
-    WrapLinesPreference,
+    DefaultScreenPreference, SettingsTabStore, SharedSettings, SubviewFrame, TextZoomPreference,
+    WorktreeStateStore, WrapLinesPreference,
 };
 use rc_git_kit::tabs::OpenTabs;
+use rc_git_kit::text_zoom::TextZoom;
 use rc_git_kit::window_geometry::sidebar_frames;
 
 use crate::app::{Shell, Tab};
@@ -329,6 +331,48 @@ fn the_wrap_lines_toggle_starts_from_the_saved_choice_and_flips_every_diff(
     assert!(WrapLinesPreference::new(settings.clone()).wraps(), "saved");
     harness.shell.update(cx, Shell::toggle_wrap_lines);
     assert_eq!(wraps(cx), (false, false));
+}
+
+#[gpui::test]
+fn text_zoom_starts_from_the_saved_level_and_steps_the_rem_of_every_window(
+    cx: &mut TestAppContext,
+) {
+    let settings = Arc::new(MemorySettings::new());
+    let saved = TextZoom::ACTUAL_SIZE.zoomed_in();
+    TextZoomPreference::new(settings.clone())
+        .set(saved)
+        .unwrap();
+    let harness = harness_with(cx, &[], &settings);
+    let rem = |cx: &TestAppContext| cx.read(|cx| f32::from(cx.theme().font_size));
+    assert!((rem(cx) - 16. * 1.1).abs() < 1e-3, "{}", rem(cx));
+    harness.shell.update(cx, Shell::zoom_in);
+    assert!((rem(cx) - 16. * 1.2).abs() < 1e-3, "{}", rem(cx));
+    assert_eq!(
+        TextZoomPreference::new(settings.clone()).zoom().percent(),
+        120,
+        "saved"
+    );
+    harness.shell.update(cx, Shell::zoom_out);
+    harness.shell.update(cx, Shell::zoom_out);
+    assert!((rem(cx) - 16.).abs() < 1e-3, "{}", rem(cx));
+    harness.shell.update(cx, Shell::zoom_in);
+    harness.shell.update(cx, Shell::actual_size);
+    assert!((rem(cx) - 16.).abs() < 1e-3, "{}", rem(cx));
+    assert_eq!(
+        TextZoomPreference::new(settings).zoom(),
+        TextZoom::ACTUAL_SIZE
+    );
+}
+
+#[gpui::test]
+fn a_text_zoom_that_cannot_save_still_zooms(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    settings.fail_writes(true);
+    harness.shell.update(cx, Shell::zoom_in);
+    harness.shell.update(cx, Shell::zoom_in);
+    let rem = cx.read(|cx| f32::from(cx.theme().font_size));
+    assert!((rem - 16. * 1.2).abs() < 1e-3, "{rem}");
 }
 
 #[gpui::test]

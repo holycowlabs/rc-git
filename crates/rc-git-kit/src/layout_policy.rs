@@ -197,15 +197,16 @@ impl HistoryColumns {
 /// The History author and date columns' widths: each as `saved` by a drag, else its default,
 /// never under its floor.
 ///
-/// The author column defaults to [`HISTORY_AUTHOR_WIDTH`]. The date column defaults to
-/// `date_fit`, the widest date the list can show, so it is no wider than its text and the
-/// message gets the rest.
+/// The author column defaults to [`HISTORY_AUTHOR_WIDTH`] times `zoom`, the text zoom factor,
+/// so it shows as many letters at every text size. The date column defaults to `date_fit`,
+/// the widest date the list can show, so it is no wider than its text and the message gets
+/// the rest.
 #[must_use]
-pub fn history_columns(saved: SavedHistoryColumns, date_fit: f64) -> HistoryColumns {
+pub fn history_columns(saved: SavedHistoryColumns, date_fit: f64, zoom: f64) -> HistoryColumns {
     HistoryColumns {
         author: saved
             .author
-            .unwrap_or(HISTORY_AUTHOR_WIDTH)
+            .unwrap_or(HISTORY_AUTHOR_WIDTH * zoom)
             .max(HISTORY_AUTHOR_MIN_WIDTH),
         date: saved.date.unwrap_or(date_fit).max(HISTORY_DATE_MIN_WIDTH),
     }

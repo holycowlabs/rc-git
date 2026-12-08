@@ -15,6 +15,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   the switch, and changes nothing, when a file it would change has uncommitted work.
 - Double-click a local branch in the sidebar to check it out. A single click still only shows
   the branch in History and Files; double-clicking a tag or a remote branch checks nothing out.
+- Make the text larger or smaller: View ▸ Zoom In (⌘=), Zoom Out (⌘-) and Actual Size (⌘0),
+  or the same keys with Control. Text grows in steps of 10% from 50% to 200%, and the rows,
+  line numbers and columns that hold it grow with it; the toolbar and window tabs keep their
+  size. Every window follows the same level, and rc-git remembers it after a relaunch.
 
 ## 2026-12-07
 
