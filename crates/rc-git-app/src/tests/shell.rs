@@ -14,7 +14,8 @@ use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{
-    SettingsTabStore, SharedSettings, SubviewFrame, WorktreeStateStore, WrapLinesPreference,
+    DefaultScreenPreference, SettingsTabStore, SharedSettings, SubviewFrame, WorktreeStateStore,
+    WrapLinesPreference,
 };
 use rc_git_kit::tabs::OpenTabs;
 use rc_git_kit::window_geometry::sidebar_frames;
@@ -503,6 +504,32 @@ fn opening_a_repository_again_shows_the_pane_it_was_last_on(cx: &mut TestAppCont
     let harness = harness_with(cx, &[("/repo/a", repo())], &settings);
     let window = open_settled(&harness, cx, "/repo/a");
     assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::History);
+}
+
+#[gpui::test]
+fn a_tab_with_no_remembered_pane_opens_on_the_default_screen(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let shared: SharedSettings = settings.clone();
+    DefaultScreenPreference::new(Arc::clone(&shared))
+        .set(ContentMode::History)
+        .unwrap();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/b")
+        .save_screen(ContentMode::Files)
+        .unwrap();
+    let harness = harness_with(cx, &[("/repo/a", repo()), ("/repo/b", repo())], &settings);
+    let fresh = open_settled(&harness, cx, "/repo/a");
+    let remembered = open_settled(&harness, cx, "/repo/b");
+    assert_eq!(cx.read(|cx| fresh.read(cx).mode()), ContentMode::History);
+    assert_eq!(
+        cx.read(|cx| remembered.read(cx).mode()),
+        ContentMode::Files,
+        "the remembered pane wins over the default"
+    );
+    assert_eq!(
+        WorktreeStateStore::new(shared, "/repo/a").screen(),
+        None,
+        "opening on the default is not remembered, so the tab follows a later change"
+    );
 }
 
 #[gpui::test]

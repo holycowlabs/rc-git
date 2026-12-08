@@ -11,7 +11,6 @@ use rc_git_kit::content_search::ContentSearchStatus;
 use rc_git_kit::fake::{FakeRepository, oid};
 use rc_git_kit::github::accounts::{GitHubAccount, GitHubAccounts, SignInMethod};
 use rc_git_kit::github::{ApiToken, GitHubHost, TokenSet, save_sign_in};
-use rc_git_kit::new_build::NewBuildPreference;
 use rc_git_kit::platform::api_tokens::{AccountKey, MemoryApiTokenStore};
 use rc_git_kit::platform::host_keys::{HostKeyStore, MemoryHostKeyStore};
 use rc_git_kit::platform::settings::MemorySettings;
@@ -24,10 +23,6 @@ use crate::tests::support::{
 };
 use crate::window::RepoWindow;
 use crate::window::panels::Showing;
-
-fn no_new_builds() -> NewBuildPreference {
-    NewBuildPreference::new(Arc::new(MemorySettings::new()))
-}
 
 /// The standard fake with its hidden `.git` folder readable, so the path index can walk it.
 fn indexable_repo() -> FakeRepository {
@@ -244,7 +239,15 @@ fn settings_lists_approved_hosts_and_removes_the_selection(cx: &mut TestAppConte
     let shared: Arc<dyn HostKeyStore> = store.clone();
     let accounts = GitHubAccounts::new(Arc::new(MemorySettings::new()));
     let tokens = Arc::new(MemoryApiTokenStore::new());
-    let view = cx.new(|cx| SettingsView::new(no_new_builds(), shared, accounts, tokens, cx));
+    let view = cx.new(|cx| {
+        SettingsView::new(
+            Arc::new(MemorySettings::new()),
+            shared,
+            accounts,
+            tokens,
+            cx,
+        )
+    });
     assert_eq!(
         cx.read(|cx| view.read(cx).hosts()),
         ["a.example", "github.com", "gitlab.com"]
@@ -289,7 +292,15 @@ fn settings_lists_github_accounts_and_signs_the_selected_one_out(cx: &mut TestAp
     }
     let host_keys: Arc<dyn HostKeyStore> = Arc::new(MemoryHostKeyStore::new());
     let store = Arc::clone(&tokens);
-    let view = cx.new(|cx| SettingsView::new(no_new_builds(), host_keys, accounts, store, cx));
+    let view = cx.new(|cx| {
+        SettingsView::new(
+            Arc::new(MemorySettings::new()),
+            host_keys,
+            accounts,
+            store,
+            cx,
+        )
+    });
     let pane = cx.read(|cx| view.read(cx).github().clone());
     assert_eq!(
         cx.read(|cx| pane.read(cx).rows()),

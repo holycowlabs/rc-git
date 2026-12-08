@@ -2,6 +2,14 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-08
+
+### Added
+
+- Settings ▸ Tabs ▸ "Open new tabs on History instead of Files" picks the screen a tab opens on
+  until you switch it to another screen yourself. A tab you switched still opens on the screen it
+  was last on.
+
 ## 2026-12-07
 
 ### Added

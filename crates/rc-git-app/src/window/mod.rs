@@ -31,7 +31,7 @@ use gpui_component::resizable::{
 use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
 use rc_git_kit::platform::stores::{
-    AllBranchesStore, RefTreeStore, SharedSettings, WorktreeStateStore,
+    AllBranchesStore, DefaultScreenPreference, RefTreeStore, SharedSettings, WorktreeStateStore,
 };
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
@@ -451,9 +451,10 @@ impl RepoWindow {
         self.show_changes(changes_source, watchers, window, cx);
         let saved =
             WorktreeStateStore::new(Arc::clone(&self.settings), &repository.tab_path).screen();
-        let mode = ContentMode::reopened(saved, self.has_work_dir);
+        let default = DefaultScreenPreference::new(Arc::clone(&self.settings)).screen();
+        let mode = ContentMode::reopened(saved, default, self.has_work_dir);
         if mode != self.mode {
-            self.set_mode(mode, cx);
+            self.show_mode(mode, cx);
         }
         let tab_path = repository.tab_path.clone();
         self.pull_requests
@@ -553,18 +554,24 @@ impl RepoWindow {
         }
     }
 
-    /// Shows the pane of `mode` and the section that belongs to it in the sidebar.
+    /// Shows the pane of `mode` and the section that belongs to it in the sidebar, and
+    /// remembers it as the tab's screen.
     pub fn set_mode(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
-        self.close_picker(cx);
-        self.pull_requests
-            .update(cx, |model, cx| model.set_page_visible(false, cx));
-        self.mode = mode;
         if let Some(shown) = &self.shown
             && let Err(error) =
                 WorktreeStateStore::new(Arc::clone(&self.settings), &shown.path).save_screen(mode)
         {
             crate::log::error(&error.to_string());
         }
+        self.show_mode(mode, cx);
+    }
+
+    // not saved => a tab opened on the default keeps following the setting
+    fn show_mode(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
+        self.close_picker(cx);
+        self.pull_requests
+            .update(cx, |model, cx| model.set_page_visible(false, cx));
+        self.mode = mode;
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_mode(mode, cx));
         self.sync_changes_visibility(cx);

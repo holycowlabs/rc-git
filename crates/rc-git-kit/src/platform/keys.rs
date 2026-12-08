@@ -42,6 +42,8 @@ pub const ALL_BRANCHES_HISTORY: &str = "rc-git.allBranchesHistory";
 /// What each tab remembers about its worktree (the pane it was last on), per tab path;
 /// rc-git's own key.
 pub const WORKTREE_STATE: &str = "rc-git.worktreeState";
+/// The screen a tab opens on when it remembers none: `files` or `history`; rc-git's own key.
+pub const DEFAULT_SCREEN: &str = "rc-git.defaultScreen";
 
 /// What the app does when a new build replaces its bundle: `relaunch` or `banner`; rc-git's
 /// own key.
@@ -77,7 +79,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 18] = [
+pub const ALL: [&str; 19] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -95,6 +97,7 @@ pub const ALL: [&str; 18] = [
     REF_TREE,
     ALL_BRANCHES_HISTORY,
     WORKTREE_STATE,
+    DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
 ];
 
@@ -124,6 +127,7 @@ mod tests {
                 "rc-git.refTree",
                 "rc-git.allBranchesHistory",
                 "rc-git.worktreeState",
+                "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
             ]
         );
