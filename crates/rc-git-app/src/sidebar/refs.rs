@@ -22,7 +22,7 @@ use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::picker;
 use rc_git_kit::platform::stores::RefTreeStore;
 use rc_git_kit::ref_filter::{RefList, RefRow as Row, query, ref_rows};
-use rc_git_kit::ref_menu::{RefMenu, RefMenuAction, ref_menu};
+use rc_git_kit::ref_menu::{self, RefMenu, RefMenuAction, ref_menu};
 use rc_git_kit::ref_tree::{RefNode, RefTreeRow, RefTreeState};
 
 use crate::icons::{Glyph, icon, is_accented, ref_tint};
@@ -293,7 +293,18 @@ impl RefListView {
         }
     }
 
-    fn clicked(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn clicked(&mut self, index: usize, event: &gpui::ClickEvent, cx: &mut Context<Self>) {
+        self.click(index, event.click_count(), cx);
+    }
+
+    pub(crate) fn click(&mut self, index: usize, count: usize, cx: &mut Context<Self>) {
+        // == 2, not >= 2: a triple click would queue a second checkout behind the first
+        if count == 2
+            && let Some((action, entry)) = self.double_click_action(index, cx)
+        {
+            cx.emit(RefListEvent::Action(action, entry));
+            return;
+        }
         if self.is_pickable(index) {
             self.highlight = Some(index);
         }
@@ -303,6 +314,20 @@ impl RefListView {
             self.pick(index, cx);
         }
         cx.notify();
+    }
+
+    fn double_click_action(
+        &self,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> Option<(RefMenuAction, RefEntry)> {
+        if self.picker {
+            return None;
+        }
+        let entry = self.rows.get(index)?.entry()?.clone();
+        let model = self.model.read(cx);
+        ref_menu::double_click(&entry, model.head(), has_work_dir(model))
+            .map(|action| (action, entry))
     }
 
     /// The picker's pick: the row browsed now closes it with nothing to reload, so the tree
@@ -379,7 +404,7 @@ impl RefListView {
         if look.clickable() {
             element = element
                 .hover(|style| style.bg(theme.list_hover))
-                .on_click(cx.listener(move |this, _, _, cx| this.clicked(index, cx)))
+                .on_click(cx.listener(move |this, event, _, cx| this.clicked(index, event, cx)))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, _, _| {
@@ -668,7 +693,7 @@ fn tree_menu(
     menu
 }
 
-/// The ref list's context menu for `target`, as kit's [`ref_menu`] lays it out.
+/// The ref list's context menu for `target`, as kit's [`ref_menu()`] lays it out.
 fn ref_context_menu(
     mut menu: gpui_component::menu::PopupMenu,
     target: Option<RefEntry>,

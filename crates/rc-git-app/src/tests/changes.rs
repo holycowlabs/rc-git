@@ -729,6 +729,63 @@ fn check_out_switches_through_the_guard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_double_click_checks_out_a_branch_head_is_not_on(cx: &mut TestAppContext) {
+    use crate::sidebar::refs::{RefListEvent, RefListView};
+    use rc_git_kit::ref_menu::RefMenuAction;
+
+    let opened = open_changes(cx);
+    let model = cx.read(|cx| opened.window.read(cx).model().clone());
+    let mut visual = opened.visual(cx);
+    let list = visual.update(|window, cx| cx.new(|cx| RefListView::new(model.clone(), window, cx)));
+    let picker = visual.update(|window, cx| cx.new(|cx| RefListView::new(model, window, cx)));
+    cx.update(|cx| picker.update(cx, RefListView::set_picker));
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = events.clone();
+    let _subscription = cx.update(|cx| {
+        let seen_in_picker = seen.clone();
+        [
+            cx.subscribe(&list, move |_, event: &RefListEvent, _| {
+                seen.borrow_mut().push(event.clone());
+            }),
+            cx.subscribe(&picker, move |_, event: &RefListEvent, _| {
+                seen_in_picker.borrow_mut().push(event.clone());
+            }),
+        ]
+    });
+    let click = |list: &Entity<RefListView>, name: &str, count: usize, cx: &mut TestAppContext| {
+        let labels = cx.read(|cx| list.read(cx).labels());
+        let index = labels
+            .iter()
+            .position(|label| label == name)
+            .unwrap_or_else(|| panic!("{name} is listed: {labels:?}"));
+        cx.update(|cx| list.update(cx, |list, cx| list.click(index, count, cx)));
+    };
+    click(&list, "feature", 1, cx);
+    click(&list, "feature", 2, cx);
+    click(&list, "feature", 3, cx);
+    click(&list, "main", 2, cx);
+    click(&list, "v1", 2, cx);
+    click(&picker, "feature", 2, cx);
+    let events = events.borrow();
+    let checkouts: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            RefListEvent::Action(RefMenuAction::Checkout, entry) => Some(entry.short_name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        checkouts,
+        ["feature"],
+        "only the sidebar's second click on feature: {events:?}"
+    );
+    assert!(
+        matches!(events.first(), Some(RefListEvent::Picked(entry)) if entry.short_name == "feature"),
+        "the first click picks: {events:?}"
+    );
+}
+
+#[gpui::test]
 fn a_trusted_host_key_retries_with_it(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     {

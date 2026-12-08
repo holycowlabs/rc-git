@@ -13,6 +13,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   browse another branch. A detached HEAD marks no branch.
 - Right-click a local branch in the sidebar and pick Check Out to switch to it. rc-git refuses
   the switch, and changes nothing, when a file it would change has uncommitted work.
+- Double-click a local branch in the sidebar to check it out. A single click still only shows
+  the branch in History and Files; double-clicking a tag or a remote branch checks nothing out.
 
 ## 2026-12-07
 
