@@ -20,6 +20,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   line numbers and columns that hold it grow with it; the toolbar and window tabs keep their
   size. Every window follows the same level, and rc-git remembers it after a relaunch.
 
+### Fixed
+
+- `rc-git dump <repo>` marks a file deleted from disk with `D` in the Files tree, as `rc-git
+  status` does, instead of `-`, which read as a file with no change.
+
 ## 2026-12-07
 
 ### Added

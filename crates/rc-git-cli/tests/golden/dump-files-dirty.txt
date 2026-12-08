@@ -8,4 +8,4 @@ tree	blob	M	alpha.txt
 tree	blob	-	bin.dat
 tree	link	-	link
 tree	blob	-	README.md
-tree	blob	-	Zeta.txt
+tree	blob	D	Zeta.txt
