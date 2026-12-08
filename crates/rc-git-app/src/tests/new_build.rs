@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
 use rc_git_kit::app_build::AppBuild;
+use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::canonical_path;
 use rc_git_kit::new_build::{NewBuildAction, NewBuildPreference};
 use rc_git_kit::platform::api_tokens::MemoryApiTokenStore;
 use rc_git_kit::platform::host_keys::{HostKeyStore, MemoryHostKeyStore};
 use rc_git_kit::platform::settings::MemorySettings;
+use rc_git_kit::platform::stores::DefaultScreenPreference;
 use rc_git_testkit::Fixture;
 
 use crate::github_accounts::GitHubAccountsPane;
@@ -141,18 +143,25 @@ fn the_settings_checkbox_saves_what_a_new_build_does(cx: &mut TestAppContext) {
     let host_keys: Arc<dyn HostKeyStore> = Arc::new(MemoryHostKeyStore::new());
     let accounts = rc_git_kit::github::accounts::GitHubAccounts::new(settings.clone());
     let tokens = Arc::new(MemoryApiTokenStore::new());
-    let view = cx.new(|cx| {
-        SettingsView::new(
-            NewBuildPreference::new(settings.clone()),
-            host_keys,
-            accounts,
-            tokens,
-            cx,
-        )
-    });
+    let view = cx.new(|cx| SettingsView::new(settings.clone(), host_keys, accounts, tokens, cx));
     assert_eq!(preference.action(), NewBuildAction::Relaunch);
     view.update(cx, |view, cx| view.set_relaunch(false, cx));
     assert_eq!(preference.action(), NewBuildAction::Banner);
     view.update(cx, |view, cx| view.set_relaunch(true, cx));
     assert_eq!(preference.action(), NewBuildAction::Relaunch);
+}
+
+#[gpui::test]
+fn the_settings_checkbox_saves_the_screen_new_tabs_open_on(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let preference = DefaultScreenPreference::new(settings.clone());
+    let host_keys: Arc<dyn HostKeyStore> = Arc::new(MemoryHostKeyStore::new());
+    let accounts = rc_git_kit::github::accounts::GitHubAccounts::new(settings.clone());
+    let tokens = Arc::new(MemoryApiTokenStore::new());
+    let view = cx.new(|cx| SettingsView::new(settings.clone(), host_keys, accounts, tokens, cx));
+    assert_eq!(preference.screen(), ContentMode::Files);
+    view.update(cx, |view, cx| view.set_history_first(true, cx));
+    assert_eq!(preference.screen(), ContentMode::History);
+    view.update(cx, |view, cx| view.set_history_first(false, cx));
+    assert_eq!(preference.screen(), ContentMode::Files);
 }

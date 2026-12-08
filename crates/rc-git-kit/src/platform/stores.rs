@@ -597,6 +597,40 @@ impl WorktreeStateStore {
     }
 }
 
+/// The screen a tab opens on when it remembers none ([`WorktreeStateStore::screen`]), chosen
+/// in Settings.
+pub struct DefaultScreenPreference {
+    settings: SharedSettings,
+}
+
+impl DefaultScreenPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// The saved screen; [`ContentMode::Files`] until set or when the saved name is unknown.
+    #[must_use]
+    pub fn screen(&self) -> ContentMode {
+        self.settings
+            .string(keys::DEFAULT_SCREEN)
+            .and_then(|name| ContentMode::named(&name))
+            .unwrap_or(ContentMode::Files)
+    }
+
+    /// Saves `mode` as the screen new tabs open on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::DEFAULT_SCREEN`] when it could not be saved.
+    pub fn set(&self, mode: ContentMode) -> Result<(), SettingsError> {
+        self.settings.set_value(
+            keys::DEFAULT_SCREEN,
+            Some(Value::String(mode.as_str().to_owned())),
+        )
+    }
+}
+
 /// A rectangle in `AppKit`'s bottom-left screen coordinates, in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -1332,6 +1366,25 @@ mod tests {
                 ("theme".to_owned(), Value::String("dark".to_owned())),
             ])))
         );
+    }
+
+    #[test]
+    fn the_default_screen_is_files_until_set() {
+        let settings = scratch();
+        let preference = DefaultScreenPreference::new(settings.clone());
+        assert_eq!(preference.screen(), ContentMode::Files);
+        preference.set(ContentMode::History).unwrap();
+        assert_eq!(
+            DefaultScreenPreference::new(settings.clone()).screen(),
+            ContentMode::History
+        );
+        settings
+            .set_value(
+                keys::DEFAULT_SCREEN,
+                Some(Value::String("timeline".to_owned())),
+            )
+            .unwrap();
+        assert_eq!(preference.screen(), ContentMode::Files, "an unknown name");
     }
 
     #[test]

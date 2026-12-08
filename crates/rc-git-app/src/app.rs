@@ -755,8 +755,7 @@ impl Shell {
         let accounts =
             rc_git_kit::github::accounts::GitHubAccounts::new(Arc::clone(&self.services.settings));
         let tokens = Arc::clone(&self.services.api_tokens);
-        let new_builds =
-            rc_git_kit::new_build::NewBuildPreference::new(Arc::clone(&self.services.settings));
+        let settings = Arc::clone(&self.services.settings);
         let made: Rc<Cell<Option<Entity<crate::settings::SettingsView>>>> = Rc::default();
         let slot = Rc::clone(&made);
         let options = WindowOptions {
@@ -774,7 +773,7 @@ impl Shell {
         };
         let opened = cx.open_window(options, move |window, cx| {
             let view = cx.new(|cx| {
-                crate::settings::SettingsView::new(new_builds, store, accounts, tokens, cx)
+                crate::settings::SettingsView::new(settings, store, accounts, tokens, cx)
             });
             slot.set(Some(view.clone()));
             cx.new(|cx| Root::new(view, window, cx))

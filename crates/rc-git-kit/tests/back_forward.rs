@@ -243,20 +243,22 @@ fn mouse_buttons_and_swipes_name_a_direction() {
 
 #[test]
 fn a_tab_reopens_on_its_last_pane_and_changes_needs_a_working_tree() {
-    assert_eq!(ContentMode::reopened(None, true), ContentMode::Files);
+    use ContentMode::{Changes, Files, History};
+    assert_eq!(ContentMode::reopened(None, Files, true), Files);
+    assert_eq!(ContentMode::reopened(None, History, true), History);
     assert_eq!(
-        ContentMode::reopened(Some(ContentMode::History), false),
-        ContentMode::History
+        ContentMode::reopened(Some(Files), History, true),
+        Files,
+        "the remembered pane wins over the default"
     );
+    assert_eq!(ContentMode::reopened(Some(History), Files, false), History);
+    assert_eq!(ContentMode::reopened(Some(Changes), Files, true), Changes);
     assert_eq!(
-        ContentMode::reopened(Some(ContentMode::Changes), true),
-        ContentMode::Changes
-    );
-    assert_eq!(
-        ContentMode::reopened(Some(ContentMode::Changes), false),
-        ContentMode::Files,
+        ContentMode::reopened(Some(Changes), History, false),
+        History,
         "a bare repository has no changes to list"
     );
+    assert_eq!(ContentMode::reopened(Some(Changes), Changes, false), Files);
 }
 
 #[test]
