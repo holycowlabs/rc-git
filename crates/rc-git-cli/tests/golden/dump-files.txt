@@ -1,0 +1,11 @@
+$ rc-git dump <repo>
+exit: 0
+view	files
+banner	Working Tree	on main
+tree	tree	-	docs
+tree	tree	-	src
+tree	blob	-	alpha.txt
+tree	blob	-	bin.dat
+tree	link	-	link
+tree	blob	-	README.md
+tree	blob	-	Zeta.txt

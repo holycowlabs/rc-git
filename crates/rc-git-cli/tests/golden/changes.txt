@@ -1,0 +1,5 @@
+$ rc-git changes <repo>
+exit: 0
+D	Zeta.txt
+M	alpha.txt
+?	docs/new.md

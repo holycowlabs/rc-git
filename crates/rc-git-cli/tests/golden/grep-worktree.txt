@@ -1,0 +1,4 @@
+$ rc-git grep <repo> changed --worktree
+exit: 0
+alpha.txt	2	changed
+stderr: warning: skipped 1 binary, 0 over 1 MiB, 0 unreadable

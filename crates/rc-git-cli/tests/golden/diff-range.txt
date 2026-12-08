@@ -1,0 +1,10 @@
+$ rc-git diff <repo> feature main
+exit: 0
+M	README.md
+A	Zeta.txt
+A	alpha.txt
+A	docs/guide.md
+D	feature.txt
+A	link
+A	src/lib.rs
+M	src/main.rs
