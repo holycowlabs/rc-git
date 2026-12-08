@@ -1,0 +1,3 @@
+$ rc-git head <repo>
+exit: 0
+refs/heads/main	<main>

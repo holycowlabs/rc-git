@@ -1,0 +1,16 @@
+$ rc-git dump <repo> --view history
+exit: 0
+view	history
+ref	0	shown	worktree	*	Working Tree
+section	0	shown	open	-	Branches
+ref	1	shown	branch	-	feature
+ref	1	shown	branch	-	main
+section	0	shown	open	-	Remotes
+folder	1	shown	open	-	origin
+ref	2	shown	remote	-	origin/main
+section	0	shown	open	-	Tags
+ref	1	shown	tag	-	v0.9
+ref	1	shown	tag	-	v1.0
+commit	<main>	2024-01-04 00:00	Test Author	Edit readme and main
+commit	<main~1>	2024-01-03 00:00	Test Author	Add docs and library
+commit	<main~2>	2024-01-01 00:00	Test Author	Initial import

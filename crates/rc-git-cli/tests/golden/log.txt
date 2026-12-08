@@ -1,0 +1,5 @@
+$ rc-git log <repo>
+exit: 0
+<main>	1704326400	Test Author	Edit readme and main
+<main~1>	1704240000	Test Author	Add docs and library
+<main~2>	1704067200	Test Author	Initial import

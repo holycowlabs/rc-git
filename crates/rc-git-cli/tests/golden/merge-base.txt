@@ -1,0 +1,3 @@
+$ rc-git merge-base <repo> main feature
+exit: 0
+<main~2>

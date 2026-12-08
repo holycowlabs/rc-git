@@ -1,0 +1,7 @@
+$ rc-git refs <repo>
+exit: 0
+branch	feature	<feature>	refs/heads/feature
+branch	main	<main>	refs/heads/main
+remote	origin/main	<main~1>	refs/remotes/origin/main
+tag	v0.9	<main~2>	refs/tags/v0.9
+tag	v1.0	<main~1>	refs/tags/v1.0

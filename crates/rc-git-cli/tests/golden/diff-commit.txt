@@ -1,0 +1,4 @@
+$ rc-git diff <repo> HEAD
+exit: 0
+M	README.md
+M	src/main.rs

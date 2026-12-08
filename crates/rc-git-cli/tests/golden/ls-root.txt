@@ -1,0 +1,9 @@
+$ rc-git ls <repo>
+exit: 0
+tree	<main:docs>	docs
+tree	<main:src>	src
+blob	<main:alpha.txt>	alpha.txt
+blob	<main:bin.dat>	bin.dat
+link	<main:link>	link
+blob	<main:README.md>	README.md
+blob	<main:Zeta.txt>	Zeta.txt

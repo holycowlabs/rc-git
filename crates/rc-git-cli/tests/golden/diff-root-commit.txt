@@ -1,0 +1,5 @@
+$ rc-git diff <repo> v0.9
+exit: 0
+A	README.md
+A	bin.dat
+A	src/main.rs

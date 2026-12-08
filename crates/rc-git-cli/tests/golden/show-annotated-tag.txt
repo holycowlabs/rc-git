@@ -1,0 +1,9 @@
+$ rc-git show <repo> v1.0
+exit: 0
+commit	<main~1>
+tree	<main~1^{tree}>
+parent	<main~2>
+author	Test Author <author@example.com>	1704240000	0
+committer	Test Committer <committer@example.com>	1704240000	0
+
+Add docs and library
