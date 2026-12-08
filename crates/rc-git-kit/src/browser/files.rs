@@ -244,7 +244,7 @@ pub fn rows(listing: &WorktreeListing) -> Vec<BrowseRow> {
     for entry in &listing.missing {
         let row = BrowseRow {
             entry: entry.clone(),
-            status: None,
+            status: Some(WorktreeStatus::Deleted),
             missing: true,
         };
         let key = entry.name.to_str_lossy().to_lowercase();

@@ -456,7 +456,7 @@ async fn a_missing_working_tree_row_opens_its_blob_and_load_anyway_stays_there(
         .insert(oid(GONE), text_blob("deleted on disk\n"));
     attach(cx, &model, &repo).await;
     select_working_tree(cx, &model).await;
-    let missing = row(gone(), None, true);
+    let missing = row(gone(), Some(WorktreeStatus::Deleted), true);
     model
         .update(cx, |m, cx| m.open_tree_row(&missing, "gone.txt", true, cx))
         .await;
