@@ -80,6 +80,23 @@ pub fn ref_menu(entry: &RefEntry, head: Option<&Head>, has_work_dir: bool) -> Re
     RefMenu::Items(items)
 }
 
+/// What a double click on `entry` in the sidebar does beyond the single click's select: check
+/// it out when the menu offers Check Out, else nothing.
+#[must_use]
+pub fn double_click(
+    entry: &RefEntry,
+    head: Option<&Head>,
+    has_work_dir: bool,
+) -> Option<RefMenuAction> {
+    match ref_menu(entry, head, has_work_dir) {
+        RefMenu::Items(items) => items
+            .into_iter()
+            .map(|(_, action, _)| action)
+            .find(|action| *action == RefMenuAction::Checkout),
+        RefMenu::NotExact(_) => None,
+    }
+}
+
 /// The verb that titles the action's alerts and challenge.
 #[must_use]
 pub fn verb(action: RefMenuAction) -> &'static str {
@@ -168,6 +185,28 @@ mod tests {
         };
         assert_eq!(items[0].1, RefMenuAction::NewBranch);
         assert!(!items[0].0, "no separator above the first item");
+    }
+
+    #[test]
+    fn a_double_click_checks_out_only_a_local_branch_head_is_not_on() {
+        let head = Head {
+            ref_name: Some("refs/heads/x".into()),
+            target: None,
+            exact_ref_name: true,
+        };
+        let local = entry(RefKind::LocalBranch, true);
+        let remote = entry(RefKind::RemoteBranch, true);
+        let tag = entry(RefKind::Tag, true);
+        let inexact = entry(RefKind::LocalBranch, false);
+        assert_eq!(
+            double_click(&local, None, true),
+            Some(RefMenuAction::Checkout)
+        );
+        assert_eq!(double_click(&local, Some(&head), true), None);
+        assert_eq!(double_click(&local, None, false), None);
+        assert_eq!(double_click(&remote, None, true), None);
+        assert_eq!(double_click(&tag, None, true), None);
+        assert_eq!(double_click(&inexact, None, true), None);
     }
 
     #[test]
