@@ -1,4 +1,4 @@
-//! New Branch, New Tag, Delete Branch and Delete Tag from the ref list's context menu
+//! Check Out, New Branch, New Tag, Delete Branch and Delete Tag from the ref list's context menu
 //! (`MainWindowController.performRefAction`). Names are asked for with the name sheet,
 //! deletions follow the guard's plan (a branch's plan is read off the UI thread, since it
 //! walks the branch's commits), and success needs no handling: the ref watcher sees the
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, PromptLevel, Window};
 use rc_git_core::RefEntry;
 use rc_git_kit::blocking::blocking;
-use rc_git_kit::guard_bridge::failure_title;
+use rc_git_kit::guard_bridge::{checkout_warning, failure_title};
 use rc_git_kit::ref_menu::{RefMenuAction, name_prompt, verb};
 use rc_git_kit::repository_actions::plan_tag_delete;
 
@@ -50,6 +50,16 @@ impl RepoWindow {
         cx: &mut Context<Self>,
     ) {
         match action {
+            RefMenuAction::Checkout => {
+                let name = entry.short_name.clone();
+                let perform: Perform = Arc::new(move |actions, _| {
+                    actions
+                        .checkout(&name)
+                        .map(|outcome| checkout_warning(&outcome))
+                });
+                let guarded = Guarded::refreshing(verb(action), perform);
+                self.run_guarded(guarded, None, window, cx);
+            }
             RefMenuAction::NewBranch | RefMenuAction::NewTag => {
                 self.ask_ref_name(action, entry, window, cx);
             }

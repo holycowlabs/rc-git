@@ -71,7 +71,7 @@ pub(super) struct Guarded {
 
 impl Guarded {
     /// `perform` under `verb`, refreshing the Changes lists once it lands.
-    fn refreshing(verb: &str, perform: Perform) -> Self {
+    pub(super) fn refreshing(verb: &str, perform: Perform) -> Self {
         Self {
             verb: verb.to_owned(),
             perform,

@@ -17,7 +17,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Sizable};
-use rc_git_core::{EntryKind, RefEntry};
+use rc_git_core::{EntryKind, Head, RefEntry};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::picker;
 use rc_git_kit::platform::stores::RefTreeStore;
@@ -203,9 +203,7 @@ impl RefListView {
         let filter = self.filter.read(cx).value().to_string();
         let model = self.model.read(cx);
         let list = RefList::new(model.refs().clone());
-        let has_work_dir = model
-            .repository()
-            .is_some_and(|repository| repository.work_dir().is_some());
+        let has_work_dir = has_work_dir(model);
         self.rows = ref_rows(
             &list,
             has_work_dir,
@@ -443,6 +441,12 @@ impl RefListView {
 
 const HIDDEN_OPACITY: f32 = 0.45;
 
+fn has_work_dir(model: &BrowserModel) -> bool {
+    model
+        .repository()
+        .is_some_and(|repository| repository.work_dir().is_some())
+}
+
 fn label(text: String, hidden: bool, head: bool) -> impl IntoElement {
     div()
         .flex_1()
@@ -612,7 +616,9 @@ impl Render for RefListView {
                     }
                     Row::WorkingTree | Row::Header(_) | Row::Ref(_) | Row::Unreadable(_) => menu,
                 };
-                ref_context_menu(menu, target.entry().cloned(), &weak)
+                let model = list.model.read(cx);
+                let (head, has_work_dir) = (model.head(), has_work_dir(model));
+                ref_context_menu(menu, target.entry().cloned(), head, has_work_dir, &weak)
             }
         })
     }
@@ -666,12 +672,14 @@ fn tree_menu(
 fn ref_context_menu(
     mut menu: gpui_component::menu::PopupMenu,
     target: Option<RefEntry>,
+    head: Option<&Head>,
+    has_work_dir: bool,
     list: &gpui::WeakEntity<RefListView>,
 ) -> gpui_component::menu::PopupMenu {
     let Some(entry) = target else {
         return menu;
     };
-    match ref_menu(&entry) {
+    match ref_menu(&entry, head, has_work_dir) {
         RefMenu::NotExact(note) => menu.item(PopupMenuItem::new(note).disabled(true)),
         RefMenu::Items(items) => {
             for (separated, action, title) in items {

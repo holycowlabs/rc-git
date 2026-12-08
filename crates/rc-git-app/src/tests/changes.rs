@@ -711,6 +711,24 @@ fn new_branch_asks_for_a_name_then_creates_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn check_out_switches_through_the_guard(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let entry =
+        rc_git_kit::fake::branch("topic", oid(MAIN_COMMIT), rc_git_core::RefKind::LocalBranch);
+    let mut visual = opened.visual(cx);
+    opened.window.update_in(&mut visual, |window, w, cx| {
+        window.run_ref_action(rc_git_kit::ref_menu::RefMenuAction::Checkout, &entry, w, cx);
+    });
+    wait_until(cx, |_| !opened.calls(ActionKind::Checkout).is_empty());
+    assert_eq!(
+        opened.calls(ActionKind::Checkout),
+        [ActionCall::Checkout {
+            branch: "topic".to_owned(),
+        }]
+    );
+}
+
+#[gpui::test]
 fn a_trusted_host_key_retries_with_it(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     {

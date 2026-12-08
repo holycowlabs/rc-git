@@ -11,6 +11,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   was last on.
 - The sidebar shows the branch you have checked out in bold with a check mark, even while you
   browse another branch. A detached HEAD marks no branch.
+- Right-click a local branch in the sidebar and pick Check Out to switch to it. rc-git refuses
+  the switch, and changes nothing, when a file it would change has uncommitted work.
 
 ## 2026-12-07
 
