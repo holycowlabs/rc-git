@@ -271,6 +271,9 @@ pub struct MarkdownPreview {
     links: LinkPolicy,
     rendered: Option<Arc<Rendered>>,
     list: ListState,
+    /// The rem the list last laid out at: `list` re-measures blocks only when its width
+    /// changes, so a text zoom must ask for it.
+    rem: Option<Pixels>,
     /// The destination of the link under the pointer, which the context menu acts on.
     hovered: Rc<RefCell<Option<String>>>,
     focus: FocusHandle,
@@ -305,6 +308,7 @@ impl MarkdownPreview {
             links: LinkPolicy::Repository,
             rendered: None,
             list: ListState::new(0, ListAlignment::Top, px(400.)),
+            rem: None,
             hovered: Rc::default(),
             focus: cx.focus_handle(),
             _build: task,
@@ -335,6 +339,12 @@ impl MarkdownPreview {
     #[must_use]
     pub fn rendered(&self) -> Option<&Arc<Rendered>> {
         self.rendered.as_ref()
+    }
+
+    /// How tall the list last measured `block`; `None` before it was measured.
+    #[cfg(test)]
+    pub(crate) fn block_height(&self, block: usize) -> Option<Pixels> {
+        Some(self.list.bounds_for_item(block)?.size.height)
     }
 
     /// The block at the top of the scroll.
@@ -517,7 +527,7 @@ impl MarkdownPreview {
         }];
         runs.extend(block_runs.iter().cloned());
         div()
-            .text_size(style::TEXT_BODY - px(1.))
+            .text_size(style::zoomed(12.))
             .child(self.prose(index, &runs, &look, cx))
             .into_any_element()
     }
@@ -795,7 +805,11 @@ impl Paint {
 }
 
 impl Render for MarkdownPreview {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rem = window.rem_size();
+        if self.rem.replace(rem).is_some_and(|last| last != rem) {
+            self.list.remeasure();
+        }
         let background = cx.theme().background;
         div()
             .id("markdown-preview")

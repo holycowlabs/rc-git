@@ -14,6 +14,7 @@ use crate::layout_policy::{HistoryColumn, SavedHistoryColumns};
 use crate::recent_repositories;
 use crate::ref_tree::RefTreeState;
 use crate::tabs::TabStore;
+use crate::text_zoom::TextZoom;
 
 use super::keys;
 use super::settings::{SettingsError, SettingsStore, Value};
@@ -187,6 +188,43 @@ impl WrapLinesPreference {
         self.settings
             .set_value(keys::WRAP_DIFF_LINES, Some(Value::Bool(flipped)))?;
         Ok(flipped)
+    }
+}
+
+/// The text zoom level, one for the whole app, remembered between launches. Actual Size until
+/// set.
+pub struct TextZoomPreference {
+    settings: SharedSettings,
+}
+
+impl TextZoomPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// The saved level; Actual Size when nothing numeric is saved.
+    #[must_use]
+    pub fn zoom(&self) -> TextZoom {
+        match self.settings.value(keys::TEXT_ZOOM) {
+            Some(Value::Int(percent)) => TextZoom::from_percent(percent),
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a percent far inside i64's range; out-of-range saturates, then clamps"
+            )]
+            Some(Value::Double(percent)) => TextZoom::from_percent(percent.round() as i64),
+            _ => TextZoom::ACTUAL_SIZE,
+        }
+    }
+
+    /// Saves `zoom`.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::TEXT_ZOOM`] when it could not be saved.
+    pub fn set(&self, zoom: TextZoom) -> Result<(), SettingsError> {
+        self.settings
+            .set_value(keys::TEXT_ZOOM, Some(Value::Int(i64::from(zoom.percent()))))
     }
 }
 
@@ -975,6 +1013,45 @@ mod tests {
         settings.fail_writes(true);
         let error = WrapLinesPreference::new(settings).toggle().unwrap_err();
         assert_eq!(error.key, keys::WRAP_DIFF_LINES);
+    }
+
+    #[test]
+    fn text_zoom_starts_at_actual_size_and_remembers_a_set_level() {
+        let settings = scratch();
+        let preference = TextZoomPreference::new(settings.clone());
+        assert_eq!(preference.zoom(), TextZoom::ACTUAL_SIZE);
+        let larger = TextZoom::ACTUAL_SIZE.zoomed_in();
+        preference.set(larger).unwrap();
+        assert_eq!(TextZoomPreference::new(settings).zoom(), larger);
+    }
+
+    #[test]
+    fn a_saved_text_zoom_off_the_steps_opens_at_the_nearest_level() {
+        let settings = scratch();
+        let preference = TextZoomPreference::new(settings.clone());
+        for (saved, percent) in [
+            (Value::Int(500), 200),
+            (Value::Int(0), 50),
+            (Value::Int(134), 130),
+            (Value::Double(125.4), 130),
+        ] {
+            settings.set_value(keys::TEXT_ZOOM, Some(saved)).unwrap();
+            assert_eq!(preference.zoom().percent(), percent);
+        }
+        settings
+            .set_value(keys::TEXT_ZOOM, Some(Value::String("big".into())))
+            .unwrap();
+        assert_eq!(preference.zoom(), TextZoom::ACTUAL_SIZE);
+    }
+
+    #[test]
+    fn a_failed_text_zoom_write_names_the_key() {
+        let settings = scratch();
+        settings.fail_writes(true);
+        let error = TextZoomPreference::new(settings)
+            .set(TextZoom::ACTUAL_SIZE)
+            .unwrap_err();
+        assert_eq!(error.key, keys::TEXT_ZOOM);
     }
 
     #[test]

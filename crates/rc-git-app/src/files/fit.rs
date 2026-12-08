@@ -66,10 +66,11 @@ pub fn row_width(extent: &RowExtent, label: Pixels) -> Pixels {
         + style::MARGIN
 }
 
-/// Label widths shaped so far, by text.
+/// Label widths shaped so far, by text, at one text size; a new size starts over.
 #[derive(Debug, Default)]
 pub struct WidthCache {
     widths: HashMap<String, Pixels>,
+    size: Option<Pixels>,
 }
 
 impl WidthCache {
@@ -79,15 +80,25 @@ impl WidthCache {
         self.widths.len()
     }
 
+    /// Whether the labels were shaped at a text size other than the current one.
+    pub fn resized(&self, cx: &App) -> bool {
+        self.size
+            .is_some_and(|size| size != style::pixels(style::TEXT_BODY, cx))
+    }
+
     /// The widest of `rows`, shaping each label not seen before in the tree's font.
     pub fn widest(&mut self, rows: &[RowExtent], window: &Window, cx: &App) -> f64 {
         let family = cx.theme().font_family.clone();
+        let size = style::pixels(style::TEXT_BODY, cx);
+        if self.size.replace(size) != Some(size) {
+            self.widths.clear();
+        }
         let mut widest = Pixels::ZERO;
         for row in rows {
             let label = if let Some(width) = self.widths.get(&row.label) {
                 *width
             } else {
-                let width = shaped_width(&row.label, &family, style::TEXT_BODY, window, cx);
+                let width = shaped_width(&row.label, &family, size, window, cx);
                 self.widths.insert(row.label.clone(), width);
                 width
             };

@@ -2,7 +2,30 @@
 //! and no view carries a layout number of its own. Colors are not here: every view resolves
 //! them from the active theme at render, so the window follows the system appearance.
 
-use gpui::{Pixels, px};
+use gpui::{App, Pixels, Rems, px, rems};
+use gpui_component::{ActiveTheme as _, Theme};
+use rc_git_kit::text_zoom::TextZoom;
+
+/// The rem at Actual Size, gpui-component's default theme font size. gpui-component's root
+/// sets each window's rem from the theme's font size, so [`apply_text_zoom`] scales it and
+/// every size built with [`zoomed`] follows.
+pub const REM: Pixels = px(16.);
+
+/// `points` at Actual Size, as rems that follow the text zoom. Text, the rows that hold it and
+/// the columns sized to it use this; the window chrome keeps fixed pixels.
+pub const fn zoomed(points: f32) -> Rems {
+    rems(points / 16.)
+}
+
+/// A [`zoomed`] size in pixels at the current text zoom.
+pub fn pixels(size: Rems, cx: &App) -> Pixels {
+    size.to_pixels(cx.theme().font_size)
+}
+
+/// Sets every window's rem to `zoom` of [`REM`] and redraws them.
+pub fn apply_text_zoom(zoom: TextZoom, cx: &mut App) {
+    Theme::update(cx, |theme| theme.font_size = REM * zoom.scale());
+}
 
 /// The horizontal margin inside the sidebar and in the bars across the top of a pane; a
 /// list's selection is inset by the same amount, so a banner above it lines up.
@@ -54,7 +77,7 @@ pub const RADIUS: Pixels = px(6.);
 pub const RADIUS_LG: Pixels = px(10.);
 
 /// The width of the source viewer's line-number gutter.
-pub const GUTTER_WIDTH: Pixels = px(56.);
+pub const GUTTER_WIDTH: Rems = zoomed(56.);
 /// The space between the gutter and the text.
 pub const GUTTER_GAP: Pixels = px(8.);
 /// The source viewer's font.
@@ -69,11 +92,11 @@ pub const PICKER_HEIGHT: Pixels = px(420.);
 pub const PICKER_OFFSET: Pixels = px(4.);
 
 /// Monospaced text: the source viewer and its gutter.
-pub const TEXT_MONOSPACE: Pixels = px(12.);
+pub const TEXT_MONOSPACE: Rems = zoomed(12.);
 /// Captions: a header's detail, a section heading, a banner's second line.
-pub const TEXT_CAPTION: Pixels = px(12.);
+pub const TEXT_CAPTION: Rems = zoomed(12.);
 /// Body text: rows, labels, buttons.
-pub const TEXT_BODY: Pixels = px(13.);
+pub const TEXT_BODY: Rems = zoomed(13.);
 
 /// The opacity of a selection or find-match background drawn over the text.
 pub const SELECTION_OPACITY: f32 = 0.35;
@@ -83,7 +106,7 @@ pub const MATCH_OPACITY: f32 = 0.2;
 pub const MARKER_OPACITY: f32 = 0.25;
 
 /// The width of one line-number column of a diff's gutter (old, then new).
-pub const DIFF_NUMBER_WIDTH: Pixels = px(40.);
+pub const DIFF_NUMBER_WIDTH: Rems = zoomed(40.);
 /// The opacity of an added or removed diff row's background tint.
 pub const DIFF_TINT_OPACITY: f32 = 0.1;
 /// The extra tint on the line-number gutter of an added or removed row, over the row's own,
@@ -100,7 +123,7 @@ pub const GRAPH_DOT: Pixels = px(3.);
 /// See [`GRAPH_DOT`].
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
 /// The History list's short-hash column.
-pub const HASH_COLUMN_WIDTH: Pixels = px(72.);
+pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
 /// The grab band straddling a History column edge.
 pub const COLUMN_HANDLE_WIDTH: Pixels = px(6.);
 /// Added to the widest date's shaped width so rounding never clips it.
@@ -118,15 +141,15 @@ pub const BLAME_WINDOW_WIDTH: Pixels = px(640.);
 /// See [`BLAME_WINDOW_WIDTH`].
 pub const BLAME_WINDOW_HEIGHT: Pixels = px(400.);
 /// The blame window's Lines, Commit, Author and Date columns.
-pub const BLAME_LINES_WIDTH: Pixels = px(80.);
+pub const BLAME_LINES_WIDTH: Rems = zoomed(80.);
 /// See [`BLAME_LINES_WIDTH`].
-pub const BLAME_AUTHOR_WIDTH: Pixels = px(130.);
+pub const BLAME_AUTHOR_WIDTH: Rems = zoomed(130.);
 /// See [`BLAME_LINES_WIDTH`].
-pub const BLAME_DATE_WIDTH: Pixels = px(130.);
+pub const BLAME_DATE_WIDTH: Rems = zoomed(130.);
 /// The height of a row in the sidebar's ref list.
-pub const SIDEBAR_ROW_HEIGHT: Pixels = px(26.);
+pub const SIDEBAR_ROW_HEIGHT: Rems = zoomed(26.);
 /// The height of a History commit row and a changed-file row.
-pub const LIST_ROW_HEIGHT: Pixels = px(28.);
+pub const LIST_ROW_HEIGHT: Rems = zoomed(28.);
 
 /// A kit size in points as GPUI pixels.
 #[expect(
@@ -158,7 +181,7 @@ pub const PULL_REQUESTS_SECTION_MAX_HEIGHT: Pixels =
 pub const PULL_REQUEST_CHECKS_MAX_HEIGHT: Pixels =
     points(rc_git_kit::layout_policy::PULL_REQUEST_CHECKS_MAX_HEIGHT);
 /// The height of a Changes row, which carries a tick box beside its label.
-pub const CHANGE_ROW_HEIGHT: Pixels = px(26.);
+pub const CHANGE_ROW_HEIGHT: Rems = zoomed(26.);
 /// The side of a tick box.
 pub const TICK_SIZE: Pixels = px(14.);
 /// The corner radius of a tick box.
@@ -168,15 +191,21 @@ pub const BADGE_RADIUS: Pixels = px(4.);
 /// How strongly a ref badge's color tints its fill.
 pub const BADGE_TINT: f32 = 0.18;
 /// A Changes row's status letter, smaller than the name beside it.
-pub const TEXT_STATUS_MARK: Pixels = px(10.);
+pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
 /// The width a dialog's fields take.
 pub const SHEET_FIELD_WIDTH: Pixels = px(300.);
 /// Markdown preview: the body and code text sizes (`MarkdownRenderer.Theme`).
-pub const MARKDOWN_BODY: Pixels = px(13.);
+pub const MARKDOWN_BODY: Rems = zoomed(13.);
 /// See [`MARKDOWN_BODY`].
-pub const MARKDOWN_CODE: Pixels = px(12.);
+pub const MARKDOWN_CODE: Rems = zoomed(12.);
 /// The heading sizes, level 1 to 4; levels 5 and 6 take the last.
-pub const MARKDOWN_HEADINGS: [Pixels; 5] = [px(22.), px(18.), px(15.), px(13.), px(12.)];
+pub const MARKDOWN_HEADINGS: [Rems; 5] = [
+    zoomed(22.),
+    zoomed(18.),
+    zoomed(15.),
+    zoomed(13.),
+    zoomed(12.),
+];
 /// How far each list level indents, and the width of the marker column.
 pub const MARKDOWN_LIST_INDENT: Pixels = px(22.);
 /// See [`MARKDOWN_LIST_INDENT`].
@@ -215,17 +244,17 @@ pub const RECENT_PANEL_HEIGHT: Pixels = px(320.);
 /// How far below the toolbar a quick panel hangs.
 pub const PANEL_TOP: Pixels = px(48.);
 /// A quick panel's field text, larger than the rows under it.
-pub const TEXT_PANEL_FIELD: Pixels = px(16.);
+pub const TEXT_PANEL_FIELD: Rems = zoomed(16.);
 /// The height of a floating panel's field row.
-pub const PANEL_FIELD_HEIGHT: Pixels = px(44.);
+pub const PANEL_FIELD_HEIGHT: Rems = zoomed(44.);
 /// The height of a floating panel's result row.
-pub const PANEL_ROW_HEIGHT: Pixels = px(32.);
+pub const PANEL_ROW_HEIGHT: Rems = zoomed(32.);
 /// The Settings window's size when it first opens (`SettingsWindowController`).
 pub const SETTINGS_WIDTH: Pixels = px(560.);
 /// See [`SETTINGS_WIDTH`].
 pub const SETTINGS_HEIGHT: Pixels = px(560.);
 /// The width of a Settings list column (host, account).
-pub const SETTINGS_HOST_WIDTH: Pixels = px(180.);
+pub const SETTINGS_HOST_WIDTH: Rems = zoomed(180.);
 /// The update window's size when it first opens (`UpdateWindowController`).
 pub const UPDATE_WIDTH: Pixels = px(620.);
 /// See [`UPDATE_WIDTH`].

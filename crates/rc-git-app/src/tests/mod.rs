@@ -8,6 +8,7 @@ mod history;
 mod history_ink;
 mod ink;
 mod markdown;
+mod markdown_zoom_ink;
 mod new_build;
 mod panels;
 mod panels_ink;

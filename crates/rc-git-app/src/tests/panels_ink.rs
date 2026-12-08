@@ -274,3 +274,20 @@ fn the_sidebar_fits_the_widest_tree_row_shaped_once() {
         "a repaint shapes no label again"
     );
 }
+
+#[test]
+fn a_text_zoom_measures_the_tree_rows_again_and_fits_the_sidebar_wider() {
+    let (mut cx, shell) = headless(long_named_repo(), Arc::new(MemoryHostKeyStore::new()));
+    let tab = open_window(&mut cx, &shell);
+    let view = tab.view.clone();
+    settle(&mut cx, |cx| {
+        view.read(cx).layout().width() > rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH
+    });
+    let fitted = cx.update(|cx| view.read(cx).layout().width());
+    shell.update(&mut cx, |shell, cx| {
+        shell.zoom_in(cx);
+        shell.zoom_in(cx);
+    });
+    let _ = cx.capture_screenshot(tab.handle.into());
+    settle(&mut cx, |cx| view.read(cx).layout().width() > fitted);
+}

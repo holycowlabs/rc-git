@@ -330,9 +330,9 @@ impl<E: Styled> WhenCursor for E {
 }
 
 impl Render for FileViewer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::current(cx);
-        self.scroll.follow(WrapLines::on(cx));
+        self.scroll.follow(WrapLines::on(cx), window.rem_size());
         self.layouts.borrow_mut().clear();
         let body = if self.scroll.wraps() {
             list(

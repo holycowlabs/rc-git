@@ -118,7 +118,7 @@ impl HistoryPane {
             .items_center()
             .gap(style::ROW_GAP)
             .px(style::BAR_PADDING)
-            .h(style::LIST_ROW_HEIGHT + style::BAR_PADDING * 2.)
+            .h(style::pixels(style::LIST_ROW_HEIGHT, cx) + style::BAR_PADDING * 2.)
             .border_b(style::HAIRLINE)
             .border_color(border)
             .child(self.tab_button("detail-tab-commit", DetailTab::Commit, cx))

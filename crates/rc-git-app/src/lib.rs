@@ -8,6 +8,7 @@ mod changelog;
 mod changes;
 mod diff;
 mod files;
+mod fixed_rem;
 mod github_accounts;
 mod history;
 mod icons;
@@ -135,6 +136,15 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     });
     on_shell(shell, cx, |shell, _: &ToggleWrapLines, cx| {
         shell.toggle_wrap_lines(cx);
+    });
+    on_shell(shell, cx, |shell, _: &menus::ZoomIn, cx| {
+        shell.zoom_in(cx);
+    });
+    on_shell(shell, cx, |shell, _: &menus::ZoomOut, cx| {
+        shell.zoom_out(cx);
+    });
+    on_shell(shell, cx, |shell, _: &menus::ActualSize, cx| {
+        shell.actual_size(cx);
     });
     on_shell(shell, cx, |shell, _: &CloseWindow, cx| {
         shell.close_window_group(cx);

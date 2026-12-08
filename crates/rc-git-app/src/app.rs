@@ -21,8 +21,8 @@ use rc_git_kit::platform::credentials::CredentialStore;
 use rc_git_kit::platform::host_keys::HostKeyStore;
 use rc_git_kit::platform::keys::MAIN_WINDOW_FRAME;
 use rc_git_kit::platform::stores::{
-    HiddenFilesPreference, RecentRepositories, SettingsTabStore, SharedSettings, WindowFrame,
-    WrapLinesPreference,
+    HiddenFilesPreference, RecentRepositories, SettingsTabStore, SharedSettings,
+    TextZoomPreference, WindowFrame, WrapLinesPreference,
 };
 use rc_git_kit::platform::watch::WatcherFactory;
 use rc_git_kit::repository::{LiveRepository, RepositoryReading};
@@ -33,6 +33,7 @@ use rc_git_kit::tab_routing::{Route, TabIdentity, by_path, route};
 use rc_git_kit::tabs::{
     ClosedTabs, OpenTabs, directory_exists, restored_paths, restored_selection,
 };
+use rc_git_kit::text_zoom::TextZoom;
 use rc_git_kit::update::UpdateModel;
 use rc_git_kit::window_geometry::{DEFAULT_HEIGHT, DEFAULT_WIDTH, restorable};
 use rc_git_mac::TabSession;
@@ -186,6 +187,9 @@ pub struct Shell {
     recents: RecentRepositories,
     hidden: HiddenFilesPreference,
     wrap: WrapLinesPreference,
+    zoom: TextZoomPreference,
+    /// The level on screen; a failed save leaves the preference behind it.
+    text_zoom: TextZoom,
     closed: ClosedTabs,
     navigator: Navigator<WindowId>,
     windows: Vec<Tab>,
@@ -223,12 +227,17 @@ impl Shell {
         cx.set_global(SessionGlobal(Rc::clone(&tabs)));
         let wrap = WrapLinesPreference::new(Arc::clone(&settings));
         cx.set_global(WrapLines(wrap.wraps()));
+        let zoom = TextZoomPreference::new(Arc::clone(&settings));
+        let text_zoom = zoom.zoom();
+        style::apply_text_zoom(text_zoom, cx);
         Self {
             tabs,
             updater: None,
             recents: RecentRepositories::new(Arc::clone(&settings)),
             hidden: HiddenFilesPreference::new(settings),
             wrap,
+            zoom,
+            text_zoom,
             closed: ClosedTabs::new(),
             navigator: Navigator::new(),
             windows: Vec::new(),
@@ -632,6 +641,29 @@ impl Shell {
         cx.set_global(WrapLines(wraps));
         cx.refresh_windows();
         self.rebuild_menus(cx);
+    }
+
+    /// Makes the text in every window one step larger, and remembers the level.
+    pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(self.text_zoom.zoomed_in(), cx);
+    }
+
+    /// Makes the text in every window one step smaller, and remembers the level.
+    pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(self.text_zoom.zoomed_out(), cx);
+    }
+
+    /// Puts the text in every window back to its normal size, and remembers that.
+    pub fn actual_size(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(TextZoom::ACTUAL_SIZE, cx);
+    }
+
+    fn set_text_zoom(&mut self, zoom: TextZoom, cx: &mut Context<Self>) {
+        if let Err(error) = self.zoom.set(zoom) {
+            log::error(&error.to_string());
+        }
+        self.text_zoom = zoom;
+        style::apply_text_zoom(zoom, cx);
     }
 
     /// Reopens the repository of the most recently closed tab.

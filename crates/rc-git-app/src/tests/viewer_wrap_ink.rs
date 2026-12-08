@@ -118,3 +118,40 @@ fn switching_wrap_keeps_the_top_row() {
     assert!(!cx.update(|cx| view.read(cx).row_scroll().wraps()));
     assert_eq!(cx.update(|cx| view.read(cx).row_scroll().top_row()), 2_000);
 }
+
+#[test]
+fn a_text_zoom_remeasures_wrapped_rows_that_left_the_screen() {
+    let mut cx = headless_app();
+    cx.update(|cx| cx.set_global(WrapLines(true)));
+    let mut text = String::new();
+    for index in 0..ROWS {
+        writeln!(text, "line {index}").unwrap();
+    }
+    let document = document(&text);
+    let handle = cx
+        .open_window(size(px(WINDOW_WIDTH), px(600.)), |_, cx| {
+            cx.new(|cx| FileViewer::new(document, cx))
+        })
+        .unwrap();
+    let view = cx.update(|cx| handle.entity(cx).unwrap());
+    draw(&mut cx, handle);
+    let row_height = |cx: &mut HeadlessAppContext, row| {
+        cx.update(|cx| view.read(cx).row_scroll().wrapped_row_height(row))
+    };
+    let last_measured = (0..ROWS)
+        .take_while(|&row| row_height(&mut cx, row).is_some())
+        .last()
+        .unwrap();
+    let before = row_height(&mut cx, last_measured).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.set_rem_size(px(32.));
+        cx.refresh_windows();
+    })
+    .unwrap();
+    draw(&mut cx, handle);
+    assert_ne!(
+        row_height(&mut cx, last_measured),
+        Some(before),
+        "row {last_measured} kept its height from before the zoom"
+    );
+}

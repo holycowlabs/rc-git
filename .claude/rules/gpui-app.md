@@ -30,3 +30,7 @@ paths: crates/rc-git-app/**, crates/rc-git-mac/src/window_tabs.rs
 - Bump a split's `SubviewFrame` key in `platform/keys.rs` when its panes change or its default
   share changes: a drag saves the size, and `LayoutPolicy` keeps any saved size whose floors
   fit, so the new default never shows to anyone who has dragged the split before.
+- Text sizes, the rows that hold text and the columns sized to it are `style::zoomed` rems, so
+  View ▸ Zoom In/Out scales them; the toolbar and tab strip draw inside `fixed_rem` and keep
+  their size. Do math on a zoomed size through `style::pixels(size, cx)`, and key any cache of
+  shaped text widths on the text size, or it keeps the old width after a zoom.
