@@ -68,6 +68,8 @@ pub struct FakeState {
     pub search_gate: Option<Arc<CallGate>>,
     /// Pages taken from log cursors.
     pub log_calls: usize,
+    /// Holds the next log page, then clears itself.
+    pub log_gate: Option<Arc<CallGate>>,
     /// Tree diffs per new side.
     pub tree_diffs: HashMap<Oid, Vec<TreeChange>>,
     /// The `(from, to)` of every `diff_trees` call, in call order.
@@ -196,6 +198,7 @@ impl Default for FakeState {
             search_max_scans: Vec::new(),
             search_gate: None,
             log_calls: 0,
+            log_gate: None,
             tree_diffs: HashMap::new(),
             diff_tree_calls: Vec::new(),
             objects: HashSet::new(),
@@ -316,14 +319,16 @@ impl FakeRepository {
 
     /// One page of a log cursor that has handed out `skip` commits; counts in `log_calls`.
     fn log_page(&self, tips: &[Oid], skip: usize, limit: usize) -> ReadResult<Vec<CommitSummary>> {
-        let (list, delay) = {
+        let (list, delay, gate) = {
             let mut state = self.state();
             state.log_calls += 1;
             (
                 merged(tips, |tip| state.commits.get(&tip).cloned()),
                 tips_delay(&state, tips),
+                state.log_gate.take(),
             )
         };
+        pass(gate);
         pause(delay);
         let list = list?;
         Ok(list.into_iter().skip(skip).take(limit).collect())

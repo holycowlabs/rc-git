@@ -1125,7 +1125,19 @@ async fn a_burst_of_refreshes_costs_two_listings(cx: &mut TestAppContext) {
 
 async fn load_all(cx: &mut TestAppContext, model: &Entity<BrowserModel>) {
     while !model.read_with(cx, |m, _| m.history_complete()) {
+        // a page already in flight => `more` is a ready no-op, and spinning on it never lets
+        // that page land
+        if model.read_with(cx, |m, _| m.is_loading_history()) {
+            model.next_event::<BrowserEvent>(cx).await;
+            continue;
+        }
+        let before = history_len(cx, model);
         more(cx, model).await;
+        let complete = model.read_with(cx, |m, _| m.history_complete());
+        assert!(
+            complete || history_len(cx, model) > before,
+            "a history page added nothing and the history is not complete"
+        );
     }
 }
 
@@ -1566,10 +1578,14 @@ async fn a_search_drops_a_running_reveal(cx: &mut TestAppContext) {
     model.update(cx, |m, cx| m.set_all_branches(true, cx));
     let target = oid(FEATURE_COMMIT);
     let seen = events(cx, &model);
+    let held = gate();
+    repo.state().log_gate = Some(Arc::clone(&held));
 
     let running = model.update(cx, |m, cx| m.reveal_in_history(target, "feature", cx));
+    arrived(cx, &held).await;
     search(cx, &model, message("feature")).await;
     running.await;
+    held.open();
     load_all(cx, &model).await;
 
     assert!(revealed(&seen.borrow()).is_empty());
