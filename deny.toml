@@ -21,6 +21,13 @@ ignore = [
     "RUSTSEC-2024-0436", # paste
     "RUSTSEC-2026-0206", # rustybuzz
     "RUSTSEC-2026-0192", # ttf-parser
+    # p521 0.14.0 with ecdsa 0.17.0 (via russh): only deterministic signing of a prehash of 66
+    # bytes or more leaks a P-521 key; plain message signing is not affected. The fix, ecdsa
+    # 0.17.1, cannot be resolved here yet.
+    # TODO: `cargo update -p ecdsa --precise 0.17.1`, then drop this entry and the yanked pair.
+    "RUSTSEC-2026-0662",
+    { crate = "ecdsa@0.17.0", reason = "yanked for RUSTSEC-2026-0662; see the entry above" },
+    { crate = "p521@0.14.0", reason = "yanked for RUSTSEC-2026-0662; see the entry above" },
 ]
 
 [licenses]
