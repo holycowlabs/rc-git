@@ -6,15 +6,16 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
+    AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, relative,
     uniform_list,
 };
+use gpui_base::SelectableText;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{h_resizable, resizable_panel};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
-use rc_git_core::{CommitDetail, CommitSummary, EntryKind, RefEntry, TreeChange};
+use rc_git_core::{CommitDetail, CommitSummary, EntryKind, Oid, RefEntry, TreeChange};
 use rc_git_kit::browser::{BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, last_component};
 use rc_git_kit::diff_text::change_letter;
@@ -251,14 +252,20 @@ impl HistoryPane {
                 div()
                     .flex_none()
                     .text_color(muted)
-                    .child(SharedString::from(summary.author_name.clone())),
+                    .child(SelectableText::new(
+                        selectable_id("summary-author", &summary.oid),
+                        summary.author_name.clone(),
+                    )),
             )
             .child(
                 div()
                     .flex_none()
                     .font_family(style::MONOSPACE_FONT)
                     .text_color(muted)
-                    .child(SharedString::from(short_hash(&summary.oid))),
+                    .child(SelectableText::new(
+                        selectable_id("summary-hash", &summary.oid),
+                        short_hash(&summary.oid),
+                    )),
             )
             .child(
                 div()
@@ -268,7 +275,10 @@ impl HistoryPane {
                     .text_ellipsis()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(foreground)
-                    .child(SharedString::from(summary.title.clone())),
+                    .child(SelectableText::new(
+                        selectable_id("summary-title", &summary.oid),
+                        summary.title.clone(),
+                    )),
             )
     }
 
@@ -368,14 +378,15 @@ impl HistoryPane {
             let names: Vec<&str> = header.refs.iter().map(|r| r.short_name.as_str()).collect();
             names.join(" \u{b7} ")
         });
-        let caption = |text: String, color| {
+        let caption = |id: &'static str, text: String, color| {
+            let id = selectable_id(id, &summary.oid);
             div()
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .text_size(style::TEXT_CAPTION)
                 .text_color(color)
-                .child(SharedString::from(text))
+                .child(SelectableText::new(id, text))
         };
         let parents = self.render_parents(summary, cx);
         div()
@@ -390,19 +401,30 @@ impl HistoryPane {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(foreground)
                     .line_clamp(style::DETAIL_TITLE_LINES)
-                    .child(SharedString::from(summary.title.clone())),
+                    .child(SelectableText::new(
+                        selectable_id("commit-title", &summary.oid),
+                        summary.title.clone(),
+                    )),
             )
-            .children(refs.map(|refs| caption(refs, muted).font_weight(gpui::FontWeight::MEDIUM)))
-            .child(caption(author, muted))
-            .children(committer.map(|line| caption(line, muted)))
-            .child(caption(commit_line(&summary.oid), muted).font_family(style::MONOSPACE_FONT))
+            .children(refs.map(|refs| {
+                caption("commit-refs", refs, muted).font_weight(gpui::FontWeight::MEDIUM)
+            }))
+            .child(caption("commit-author", author, muted))
+            .children(committer.map(|line| caption("commit-committer", line, muted)))
+            .child(
+                caption("commit-hash", commit_line(&summary.oid), muted)
+                    .font_family(style::MONOSPACE_FONT),
+            )
             .children(parents)
             .children(header.body.clone().map(|body| {
                 div()
                     .pt(style::BAR_PADDING)
                     .text_size(style::TEXT_CAPTION)
                     .text_color(foreground)
-                    .child(SharedString::from(body))
+                    .child(SelectableText::new(
+                        selectable_id("commit-body", &summary.oid),
+                        body,
+                    ))
             }))
     }
 
@@ -573,4 +595,10 @@ impl HistoryPane {
             .child(div().flex_1().min_h_0().child(self.diff.clone()))
             .into_any_element()
     }
+}
+
+/// A selectable label's id for `commit`: a new commit gets new ids, so a text selection made in
+/// the last commit's header does not carry over to this one's.
+fn selectable_id(name: &str, commit: &Oid) -> ElementId {
+    ElementId::Name(format!("{name}-{commit}").into())
 }

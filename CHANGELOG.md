@@ -2,6 +2,16 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-12
+
+### Added
+
+- Select text in a diff by dragging across it, from any character to any other, across lines;
+  Shift-click extends the selection. Edit ▸ Copy (⌘C) copies just the code: no line numbers,
+  no `+`/`-` signs and no `@@` lines. Edit ▸ Select All (⌘A) still selects the whole diff.
+- In History, select and copy the commit's author, short hash and subject over the Changes
+  tab, the file path over the diff, and the title, author, hash and message on the Commit tab.
+
 ## 2026-12-08
 
 ### Added

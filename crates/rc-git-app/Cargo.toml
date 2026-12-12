@@ -33,6 +33,7 @@ rc-git-highlight.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true
+gpui-base.workspace = true
 gpui-kit-assets.workspace = true
 anyhow.workspace = true
 gpui_apple = { workspace = true, optional = true }

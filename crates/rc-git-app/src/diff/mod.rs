@@ -30,8 +30,9 @@
 //!   [`rc_git_kit::diff_text::owning_hunk`] names; [`DiffView::owning_hunk`] calls it, so an
 //!   action on any row of a hunk acts on that hunk. A secondary press selects the row and
 //!   emits only `RowClicked`, so an owner's context menu knows the row it opened on.
-//! - **Selection and copy.** Rows select by press, shift-press and drag; ⌘C copies the selected
-//!   rows as unified-diff text (header lines and signed lines) and ⌘A selects every row.
+//! - **Selection and copy.** A drag selects text from one character to another, across rows;
+//!   shift-press extends it. ⌘C copies the selected code without line numbers, signs or `@@`
+//!   header rows ([`rc_git_kit::diff_selection`]) and ⌘A selects every row.
 //!
 //! # Long lines
 //!
@@ -51,22 +52,26 @@
 //!
 //! Syntax colors are not drawn: the Swift diff had none either.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, HighlightStyle,
-    Hsla, InteractiveElement, IntoElement, ListHorizontalSizingBehavior, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Render, SharedString, Styled, StyledText,
-    Window, div, list, prelude::FluentBuilder, uniform_list,
+    AnyElement, App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
+    HighlightStyle, Hsla, InteractiveElement, IntoElement, ListHorizontalSizingBehavior,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render,
+    SharedString, Styled, StyledText, TextLayout, Window, div, list, prelude::FluentBuilder,
+    uniform_list,
 };
+use gpui_base::{SelectableText, TextSelection};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{BlobDiff, DiffHunk, DiffLine, DiffLineKind};
 use rc_git_kit::diff_rows::{DiffRow, header, rows, sign, widest_row};
+use rc_git_kit::diff_selection::{DiffPoint, DiffSelection, selected_code};
 use rc_git_kit::diff_text::{owning_hunk, placeholder};
 use rc_git_kit::models::line_end_marker;
 
@@ -74,6 +79,9 @@ use crate::icons::{Glyph, icon};
 use crate::list_rows::{RowScroll, WrapLines};
 use crate::menus::{EXPAND_DIFF_TITLE, ToggleDiffExpanded, ToggleWrapLines, WRAP_LINES_TITLE};
 use crate::style;
+
+/// Bytes the sign takes before a line's code in its drawn text: one ASCII character.
+const SIGN_WIDTH: usize = 1;
 
 /// The expand toggle's tooltip while the diff fills the window.
 const RESTORE_DIFF_TOOLTIP: &str = "Show the Panes Beside the Diff";
@@ -143,9 +151,10 @@ pub struct DiffView {
     prefix: Option<RowPrefix>,
     focus: FocusHandle,
     scroll: RowScroll,
-    /// The selected rows: where the press began, and where it is now.
-    selection: Option<(usize, usize)>,
+    selection: Option<DiffSelection>,
     dragging: bool,
+    /// The shaped text of each row on screen, keyed by row: what a press hit-tests.
+    layouts: Rc<RefCell<HashMap<usize, TextLayout>>>,
     /// Rows handed to the list since creation: the "build only what is on screen" budget.
     built_rows: Rc<Cell<usize>>,
 }
@@ -170,6 +179,7 @@ impl DiffView {
             scroll: RowScroll::new(0, cx),
             selection: None,
             dragging: false,
+            layouts: Rc::default(),
             built_rows: Rc::default(),
         }
     }
@@ -229,27 +239,12 @@ impl DiffView {
         owning_hunk(row, self.hunks())
     }
 
-    /// The selected rows, first to last.
-    #[must_use]
-    pub fn selected_rows(&self) -> Option<Range<usize>> {
-        let (anchor, head) = self.selection?;
-        Some(anchor.min(head)..anchor.max(head) + 1)
-    }
-
-    /// The selected rows as unified-diff text, one line each.
+    /// The selected code, as ⌘C copies it.
     #[must_use]
     pub fn selected_text(&self) -> String {
-        let Some(range) = self.selected_rows() else {
-            return String::new();
-        };
-        let mut text = String::new();
-        for row in range {
-            if let Some(line) = self.row_text(row) {
-                text.push_str(&line);
-                text.push('\n');
-            }
-        }
-        text
+        self.selection
+            .map(|selection| selected_code(self.hunks(), &self.rows, &selection))
+            .unwrap_or_default()
     }
 
     /// Copies the selected rows; nothing when none are.
@@ -262,11 +257,10 @@ impl DiffView {
 
     /// Selects every row.
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
-        if self.rows.is_empty() {
-            return;
+        if let Some(all) = DiffSelection::all(&self.rows) {
+            self.selection = Some(all);
+            cx.notify();
         }
-        self.selection = Some((0, self.rows.len() - 1));
-        cx.notify();
     }
 
     /// How many rows have been built since the view was created.
@@ -292,25 +286,35 @@ impl DiffView {
         self.hunks().get(hunk)?.lines.get(line)
     }
 
-    /// The text of `row` as a unified diff prints it, without a line-end marker.
-    fn row_text(&self, row: usize) -> Option<String> {
-        match *self.rows.get(row)? {
-            DiffRow::Header { hunk } => Some(header(self.hunks().get(hunk)?)),
-            DiffRow::Line { hunk, line, .. } => {
-                let line = self.line(hunk, line)?;
-                Some(format!("{}{}", sign(line.kind), line.text.to_str_lossy()))
-            }
-        }
+    /// The point under `position` on `row`: a column into the row's code, the sign cell
+    /// counting as column 0. A header row, or a row not laid out yet, gives column 0.
+    fn point_at(&self, row: usize, position: Point<Pixels>) -> DiffPoint {
+        let layouts = self.layouts.borrow();
+        let column =
+            layouts
+                .get(&row)
+                .map_or(0, |layout| match layout.index_for_position(position) {
+                    Ok(index) | Err(index) => index.saturating_sub(SIGN_WIDTH),
+                });
+        DiffPoint { row, column }
     }
 
-    fn press(&mut self, row: usize, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    fn selection_in(&self, row: usize, line: &DiffLine) -> Option<Range<usize>> {
+        self.selection?.within(row, line.text.to_str_lossy().len())
+    }
+
+    pub(crate) fn press(&mut self, row: usize, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let Some(info) = self.rows.get(row).copied() else {
             return;
         };
-        self.selection = match self.selection {
-            Some((anchor, _)) if event.modifiers.shift => Some((anchor, row)),
-            Some(_) | None => Some((row, row)),
-        };
+        let point = self.point_at(row, event.position);
+        self.selection = Some(match self.selection {
+            Some(DiffSelection { anchor, .. }) if event.modifiers.shift => DiffSelection {
+                anchor,
+                head: point,
+            },
+            Some(_) | None => DiffSelection::at(point),
+        });
         self.dragging = true;
         cx.emit(DiffViewEvent::RowClicked {
             row,
@@ -322,17 +326,23 @@ impl DiffView {
         cx.notify();
     }
 
-    /// A secondary press: selects the row unless it is already selected and names it to the
-    /// owner, whose context menu acts on its hunk. It never toggles a hunk.
-    fn context_press(&mut self, row: usize, cx: &mut Context<Self>) {
+    /// A secondary press: selects the whole row unless the selection already covers it, and
+    /// names the row to the owner, whose context menu acts on its hunk. It never toggles a hunk.
+    pub(crate) fn context_press(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(info) = self.rows.get(row).copied() else {
             return;
         };
-        if !self
-            .selected_rows()
-            .is_some_and(|range| range.contains(&row))
-        {
-            self.selection = Some((row, row));
+        let covered = self
+            .selection
+            .is_some_and(|selection| !selection.is_empty() && selection.rows().contains(&row));
+        if !covered {
+            self.selection = Some(DiffSelection {
+                anchor: DiffPoint { row, column: 0 },
+                head: DiffPoint {
+                    row,
+                    column: usize::MAX,
+                },
+            });
         }
         cx.emit(DiffViewEvent::RowClicked {
             row,
@@ -345,10 +355,11 @@ impl DiffView {
         if !self.dragging || event.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        if let Some((anchor, head)) = self.selection
-            && head != row
+        let point = self.point_at(row, event.position);
+        if let Some(selection) = self.selection.as_mut()
+            && selection.head != point
         {
-            self.selection = Some((anchor, row));
+            selection.head = point;
             cx.notify();
         }
     }
@@ -358,9 +369,6 @@ impl DiffView {
             return div().into_any_element();
         };
         let colors = RowColors::current(cx);
-        let selected = self
-            .selected_rows()
-            .is_some_and(|range| range.contains(&row));
         let prefix = self
             .prefix
             .as_ref()
@@ -382,7 +390,9 @@ impl DiffView {
                 };
                 let color = colors.of(line.kind);
                 let tint = (line.kind != DiffLineKind::Context).then_some(color);
-                (old, new, line_body(line, color, colors.muted, wraps), tint)
+                let text = line_text(line, color, &colors, self.selection_in(row, line));
+                self.layouts.borrow_mut().insert(row, text.layout().clone());
+                (old, new, line_body(text, color, wraps), tint)
             }
         };
         div()
@@ -396,8 +406,8 @@ impl DiffView {
             .when_some(tint, |div, tint| {
                 div.bg(tint.opacity(style::DIFF_TINT_OPACITY))
             })
-            .when(selected, |div| {
-                div.bg(colors.selection.opacity(style::SELECTION_OPACITY))
+            .when(matches!(info, DiffRow::Line { .. }), |div| {
+                div.cursor(CursorStyle::IBeam)
             })
             .children(prefix)
             .child(number(old, colors.gutter, tint))
@@ -405,7 +415,10 @@ impl DiffView {
             .child(body)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event, _, cx| this.press(row, event, cx)),
+                cx.listener(move |this, event, window, cx| {
+                    TextSelection::clear(window, cx);
+                    this.press(row, event, cx);
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
@@ -447,7 +460,7 @@ impl DiffView {
                     .text_size(style::TEXT_CAPTION)
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.foreground)
-                    .children(path),
+                    .children(path.map(|path| SelectableText::new("diff-path", path))),
             )
             .child(
                 Button::new("diff-wrap-lines")
@@ -552,31 +565,51 @@ fn header_body(text: String, color: Hsla, wraps: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// The sign and text in the line's color, then its line-end marker in `muted`: one run of
-/// text, so a wrapped line breaks through the marker like any other word.
-fn line_body(line: &DiffLine, color: Hsla, muted: Hsla, wraps: bool) -> AnyElement {
+/// The sign and text, then the line-end marker in muted: one run of text, so a wrapped line
+/// breaks through the marker like any other word. `selected` is a byte range of the code.
+fn line_text(
+    line: &DiffLine,
+    color: Hsla,
+    colors: &RowColors,
+    selected: Option<Range<usize>>,
+) -> StyledText {
     let mut text = format!("{}{}", sign(line.kind), line.text.to_str_lossy());
     let mut highlights = Vec::new();
+    if let Some(range) = selected {
+        highlights.push((
+            range.start + SIGN_WIDTH..range.end + SIGN_WIDTH,
+            HighlightStyle {
+                color: Some(color),
+                background_color: Some(colors.selection.opacity(style::SELECTION_OPACITY)),
+                ..HighlightStyle::default()
+            },
+        ));
+    }
     if let Some(marker) = line_end_marker(line.eol) {
         let start = text.len();
         text.push_str(marker);
         highlights.push((
             start..text.len(),
             HighlightStyle {
-                color: Some(muted),
+                color: Some(colors.muted),
                 ..HighlightStyle::default()
             },
         ));
     }
+    StyledText::new(text).with_highlights(highlights)
+}
+
+fn line_body(text: StyledText, color: Hsla, wraps: bool) -> AnyElement {
     body_cell(wraps)
         .text_color(color)
-        .child(StyledText::new(text).with_highlights(highlights))
+        .child(text)
         .into_any_element()
 }
 
 impl Render for DiffView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.scroll.follow(WrapLines::on(cx), window.rem_size());
+        self.layouts.borrow_mut().clear();
         let body = match &self.content {
             DiffContent::Empty => div().into_any_element(),
             DiffContent::Placeholder(text) => Self::render_placeholder(text.clone(), cx),
@@ -617,7 +650,15 @@ impl Render for DiffView {
             .track_focus(&self.focus)
             .relative()
             .size_full()
-            .on_action(cx.listener(|this, _: &gpui_component::input::Copy, _, cx| this.copy(cx)))
+            .on_action(
+                cx.listener(|this, _: &gpui_component::input::Copy, window, cx| {
+                    if TextSelection::has_selection(window, cx) {
+                        cx.propagate();
+                    } else {
+                        this.copy(cx);
+                    }
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &gpui_component::input::SelectAll, _, cx| {
                     this.select_all(cx);

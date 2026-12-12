@@ -27,7 +27,7 @@ use rc_git_kit::platform::stores::SubviewFrame;
 use rc_git_kit::window_geometry::{SplitAxis, split_frames};
 
 use crate::app::Tab;
-use crate::diff::{DiffContent, RowPrefix};
+use crate::diff::{DiffContent, DiffView, RowPrefix};
 use crate::history::{DetailTab, HistoryPane, TYPING_PAUSE};
 use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory, ToggleAllBranches};
 use crate::tests::support::{
@@ -336,7 +336,72 @@ fn a_row_prefix_is_built_for_each_row_drawn(cx: &mut TestAppContext) {
             view.selected_text()
         })
     });
-    assert!(copied.starts_with("@@ -1,1 +1,1 @@\n line 0\n-line 1\n+line 2\n"));
+    assert!(copied.starts_with("line 0\nline 1\nline 2\n"), "{copied}");
+}
+
+fn diff_view_showing(
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<DiffView>, VisualTestContext) {
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|_, cx| DiffView::new(cx));
+    let view = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    view.update(&mut visual, |view, cx| {
+        view.set_content(DiffContent::Hunks(hunks(lines).into()), cx);
+    });
+    visual.run_until_parked();
+    (view, visual)
+}
+
+fn left_press(shift: bool) -> gpui::MouseDownEvent {
+    gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: gpui::Point::default(),
+        modifiers: gpui::Modifiers {
+            shift,
+            ..gpui::Modifiers::default()
+        },
+        click_count: 1,
+        first_mouse: false,
+    }
+}
+
+#[gpui::test]
+fn a_shift_press_with_nothing_selected_selects_nothing(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.press(5, &left_press(true), cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "");
+}
+
+#[gpui::test]
+fn a_right_click_selects_its_whole_row(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.context_press(3, cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "line 2");
+}
+
+#[gpui::test]
+fn a_right_click_inside_the_selection_keeps_it(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.context_press(3, cx);
+            view.selected_text()
+        })
+    });
+    assert!(copied.starts_with("line 0\nline 1\n"), "{copied}");
 }
 
 #[gpui::test]
