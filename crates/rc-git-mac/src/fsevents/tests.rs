@@ -42,6 +42,23 @@ fn worktree_watcher(repository: &Repository, on_change: OnChange) -> FsEventsWat
     FsEventsWatcher::worktree(&dirs, on_change)
 }
 
+/// Returns once `FSEvents` has numbered every write made in `fixture` so far, so a stream
+/// started afterwards no longer receives them: `SinceNow` alone lets writes made just before
+/// `start` through under load. Event ids rose in write order in every trace, so a bundle watcher on `dir`
+/// seeing a bundle written last proves the earlier writes are numbered. The bundle's later
+/// records may still be unnumbered: `dir` must be a folder the watcher under test ignores.
+fn settle(fixture: &Fixture, dir: &str) {
+    fixture.write(&format!("{dir}/.keep"), b"");
+    let (seen, on_change) = signal();
+    let witness = FsEventsWatcher::bundle(&text(&fixture.path().join(dir)), on_change);
+    witness.start().unwrap();
+    fixture.write(
+        &format!("{dir}/RCGit.app/Contents/Info.plist"),
+        b"<plist/>\n",
+    );
+    assert!(seen.recv_timeout(BOUND).is_ok());
+}
+
 /// Adds a linked worktree on a new branch, outside the fixture; returns its path.
 fn linked_worktree(fixture: &Fixture, outside: &Fixture) -> String {
     let linked = text(&outside.path().join("linked"));
@@ -130,6 +147,7 @@ fn a_stopped_watcher_stays_quiet_and_object_churn_is_filtered() {
     let repository = Repository::open(fixture.path()).unwrap();
     let (fired, on_change) = signal();
     let watcher = ref_watcher(&repository, on_change);
+    settle(&fixture, "settle");
     watcher.start().unwrap();
     let _ = fixture.hash_blob(b"a blob no fixture holds\n");
     assert!(
@@ -149,6 +167,7 @@ fn writes_below_a_pruned_folder_do_not_fire() {
     let (fired, on_change) = signal();
     let watcher = worktree_watcher(&repository, on_change);
     fixture.write("target/keep.txt", b"x\n");
+    settle(&fixture, "target");
     watcher.set_pruned_dirs(&["target".to_owned()], &[]);
     watcher.start().unwrap();
     fixture.write("target/debug.o", b"object\n");
