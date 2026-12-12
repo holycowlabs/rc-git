@@ -42,11 +42,11 @@ fn worktree_watcher(repository: &Repository, on_change: OnChange) -> FsEventsWat
     FsEventsWatcher::worktree(&dirs, on_change)
 }
 
-/// Returns once `FSEvents` has numbered every write made in `fixture` so far, so a stream
-/// started afterwards no longer receives them: `SinceNow` alone lets writes made just before
-/// `start` through under load. Event ids rose in write order in every trace, so a bundle watcher on `dir`
-/// seeing a bundle written last proves the earlier writes are numbered. The bundle's later
-/// records may still be unnumbered: `dir` must be a folder the watcher under test ignores.
+/// Returns once `FSEvents` has numbered every write made in `fixture` so far, so a stream started
+/// afterwards no longer receives them: `SinceNow` alone lets writes made just before `start`
+/// through under load. Event ids rose in write order in every trace, so a bundle watcher on `dir`
+/// seeing a bundle written last proves the earlier writes are numbered. The bundle's later records
+/// may still be unnumbered: `dir` must be a folder the watcher under test ignores.
 fn settle(fixture: &Fixture, dir: &str) {
     fixture.write(&format!("{dir}/.keep"), b"");
     let (seen, on_change) = signal();
