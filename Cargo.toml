@@ -44,7 +44,7 @@ signal-hook = { version = "=0.4.6", default-features = false }
 # NFC folding for search keys (Swift precomposedStringWithCanonicalMapping); already in gix's tree.
 unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
 # tsconfig.json reading: comments and trailing commas (Swift JSONSerialization .json5Allowed).
-jsonc-parser = { version = "=0.34.0", default-features = false }
+jsonc-parser = { version = "=0.34.2", default-features = false }
 # UI (crates/rc-git-kit, rc-git-app). gpui-pre is a weekly crates.io snapshot of Zed's gpui;
 # gpui-component pins it. Bump the four together. font-kit is required for glyphs on macOS;
 # runtime_shaders compiles Metal shaders at launch, so the build needs no Metal Toolchain.
