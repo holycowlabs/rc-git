@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, PromptLevel, Task, Window};
+use rc_git_kit::background_tasks::{TaskKind, TaskOutcome};
 use rc_git_kit::blocking::blocking;
 use rc_git_kit::changes_view::{
     CommitStep, NO_MESSAGE_TEXT, NO_MESSAGE_TITLE, commit_step, stash_step,
@@ -220,6 +221,7 @@ impl RepoWindow {
         let Some(actions) = self.actions.clone() else {
             return;
         };
+        let task = self.start_task(TaskKind::Guarded, &guarded.verb, cx);
         let perform = Arc::clone(&guarded.perform);
         self.writes_in_flight += 1;
         let work = blocking(cx.background_executor(), move || {
@@ -229,6 +231,11 @@ impl RepoWindow {
             let outcome = work.await;
             this.update_in(cx, |this, window, cx| {
                 this.writes_in_flight -= 1;
+                let ended = match &outcome {
+                    Ok(_) => TaskOutcome::Finished,
+                    Err(error) => TaskOutcome::Failed(error.to_string()),
+                };
+                this.end_task(task, ended, cx);
                 this.guarded_landed(guarded, outcome, window, cx);
             })
             .ok();

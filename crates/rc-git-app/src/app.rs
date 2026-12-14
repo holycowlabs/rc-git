@@ -838,6 +838,13 @@ impl Shell {
         Some(self.updater.as_ref()?.model())
     }
 
+    /// Stops the rebuild under way, from its Background Tasks row. A no-op when none runs.
+    pub fn cancel_update(&self, cx: &App) {
+        if let Some(updater) = &self.updater {
+            updater.model().read(cx).cancel();
+        }
+    }
+
     /// Rebuild Now (⌥⌘R): opens the update window and starts without waiting for its button,
     /// as its shortcut does. A failure stops in the window, with the log.
     pub fn rebuild_now(&mut self, cx: &mut Context<Self>) {

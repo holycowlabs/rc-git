@@ -1,6 +1,7 @@
 //! The Changes mode and the sync and guard sheets against the fakes: a commit takes exactly the
 //! ticked selection, a watcher burst costs one rescan, a credential prompt answered,
-//! dismissed or dropped, a typed-phrase challenge that blocks until it matches, and Cancel Sync.
+//! dismissed or dropped, a typed-phrase challenge that blocks until it matches, Cancel Sync, and
+//! the Background Tasks rows a fetch and a commit leave.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use rc_git_core::{
     BlobDiff, DiffHunk, DiffLine, DiffLineKind, EntryKind, LineEnd, StashEntry, StatusEntry,
     StatusReport, WorktreeStatus,
 };
+use rc_git_kit::background_tasks::{BackgroundTask, TaskKind};
 use rc_git_kit::changes::{ChangesModel, ChangesState};
 use rc_git_kit::fake::{ActionCall, ActionKind, CallGate, FakeActions, FakeRepository, oid};
 use rc_git_kit::guard_actions::{
@@ -33,6 +35,7 @@ use crate::menus::{CancelSync, Fetch, ShowChanges};
 use crate::sheets::OpenSheet;
 use crate::sheets::credentials::CredentialSheet;
 use crate::sheets::host_key::HostKeySheet;
+use crate::sidebar::tasks::{TaskSection, TaskSectionEvent};
 use crate::tests::support::{MAIN_COMMIT, repo, wait_until};
 use crate::window::RepoWindow;
 use crate::window::sync::{COPY_COMMAND, OPEN_IN_TERMINAL, OpenRunner, TERMINAL_FAILURE_TITLE};
@@ -186,6 +189,16 @@ impl Opened1 {
     fn sheet(&self, cx: &TestAppContext) -> Option<OpenSheet> {
         cx.read(|cx| self.window.read(cx).sheet().cloned())
     }
+
+    fn task_section(&self, cx: &TestAppContext) -> Entity<TaskSection> {
+        cx.read(|cx| self.window.read(cx).sidebar().read(cx).tasks().clone())
+    }
+
+    /// The running and the ended tasks the window's sidebar shows.
+    fn tasks(&self, cx: &TestAppContext) -> (Vec<BackgroundTask>, Vec<BackgroundTask>) {
+        let section = self.task_section(cx);
+        cx.read(|cx| section.read(cx).shown(cx))
+    }
 }
 
 /// Opens [`changes_repo`] over [`actions`] and shows Changes, waiting for the list.
@@ -322,6 +335,14 @@ fn a_commit_sends_exactly_the_ticked_selections(cx: &mut TestAppContext) {
         ]
     );
     wait_until(cx, |cx| cx.read(|cx| list.read(cx).message(cx).is_empty()));
+    let (active, ended) = opened.tasks(cx);
+    assert!(active.is_empty(), "the commit landed: {active:?}");
+    let [commit] = ended.as_slice() else {
+        panic!("one ended task: {ended:?}");
+    };
+    assert_eq!(commit.kind, TaskKind::Guarded);
+    assert_eq!(commit.failure(), None);
+    assert!(!commit.was_stopped());
 }
 
 #[gpui::test]
@@ -912,6 +933,55 @@ fn copy_command_opens_nothing(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some(reconcile_command(PATH).as_str()));
     assert!(runner.commands().is_empty());
+}
+
+#[gpui::test]
+fn a_running_fetch_is_a_task_that_its_stop_control_stops(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let sync = opened.sync(cx);
+    wait_until(cx, |cx| {
+        let sync = sync.clone();
+        cx.read(|cx| sync.read(cx).remote_status().is_some())
+    });
+    let gate = Arc::new(CallGate::new());
+    opened
+        .actions
+        .state()
+        .gates
+        .insert(ActionKind::Fetch, gate.clone());
+    opened.visual(cx).dispatch_action(Fetch);
+    wait_until(cx, |_| opened.calls(ActionKind::Fetch).len() == 1);
+    assert!(gate.wait_until_arrived(), "the fetch is running");
+    let (active, ended) = opened.tasks(cx);
+    let [fetch] = active.as_slice() else {
+        panic!("one running task: {active:?}");
+    };
+    assert!(ended.is_empty());
+    assert_eq!(fetch.title, "Fetch");
+    assert_eq!(fetch.detail.as_deref(), Some("Fetching…"));
+    assert!(fetch.can_stop());
+
+    let section = opened.task_section(cx);
+    let id = fetch.id;
+    cx.update(|cx| section.update(cx, |_, cx| cx.emit(TaskSectionEvent::Stop(id))));
+    cx.run_until_parked();
+    assert!(matches!(
+        cx.read(|cx| sync.read(cx).state().clone()),
+        SyncState::Cancelling(_)
+    ));
+    let (active, _) = opened.tasks(cx);
+    assert!(
+        !active[0].can_stop(),
+        "a stopping task offers no second stop"
+    );
+
+    gate.open();
+    wait_until(cx, |cx| opened.tasks(cx).0.is_empty());
+    let (_, ended) = opened.tasks(cx);
+    let [fetch] = ended.as_slice() else {
+        panic!("one ended task: {ended:?}");
+    };
+    assert!(fetch.was_stopped());
 }
 
 #[gpui::test]

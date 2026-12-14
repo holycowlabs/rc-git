@@ -580,7 +580,7 @@ fn line_text(
             range.start + SIGN_WIDTH..range.end + SIGN_WIDTH,
             HighlightStyle {
                 color: Some(color),
-                background_color: Some(colors.selection.opacity(style::SELECTION_OPACITY)),
+                background_color: Some(colors.selection),
                 ..HighlightStyle::default()
             },
         ));

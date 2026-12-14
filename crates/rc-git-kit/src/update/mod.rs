@@ -18,7 +18,7 @@ use rc_git_core::{StatusReport, WorktreeStatus};
 
 use crate::guard_bridge::CancelToken;
 
-pub use crate::update_copy::{UpdateState, UpdateStep, can_proceed, is_cancellable};
+pub use crate::update_copy::{CANCELLED, UpdateState, UpdateStep, can_proceed, is_cancellable};
 pub use model::{
     DiagnosticLevel, FAILURE_TAIL_LINES, MAX_LOG_LINES, UpdateDiagnostic, UpdateEvent, UpdateModel,
 };

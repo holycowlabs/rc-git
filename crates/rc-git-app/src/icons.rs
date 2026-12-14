@@ -251,6 +251,10 @@ pub enum Glyph {
     CheckNeutral,
     /// A pull request page's link to the host.
     OpenInBrowser,
+    /// A background task's row.
+    Task,
+    /// A background task's stop control.
+    StopTask,
     /// A ref list node that shows; pressing it hides the node.
     Shown,
     /// A ref list node that is hidden; pressing it shows the node again.
@@ -340,6 +344,8 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::CheckPassing => IconName::CircleCheck,
         Glyph::CheckFailing => IconName::CircleX,
         Glyph::OpenInBrowser => IconName::ExternalLink,
+        Glyph::Task => IconName::SquareTerminal,
+        Glyph::StopTask => IconName::Square,
         Glyph::Shown => IconName::Eye,
         Glyph::Hidden => IconName::EyeOff,
     }
@@ -453,6 +459,8 @@ pub fn is_accented(glyph: Glyph) -> bool {
         | Glyph::CheckPending
         | Glyph::CheckNeutral
         | Glyph::OpenInBrowser
+        | Glyph::Task
+        | Glyph::StopTask
         | Glyph::Shown
         | Glyph::Hidden => false,
     }

@@ -2,6 +2,13 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-14
+
+### Fixed
+
+- Selected text in a file's Source view and in a diff is easy to see again. The highlight was
+  drawn at a third of the theme's selection color and was hard to make out.
+
 ## 2026-12-12
 
 ### Added
@@ -123,6 +130,16 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   your home folder never opens a repository at the home folder itself.
 
 ## 2026-12-03
+
+### Added
+
+- The sidebar has a Background tasks section under Pull Requests. It lists what is running in
+  the window: Fetch, Pull, Push, Sync and Back to Default, each commit, stash, discard and branch
+  change, and Rebuild and Relaunch, which shows in every window. Each row says what the task is
+  doing now and how long it has run. A fetch, a push or a rebuild has a stop button on its row.
+  Ended tasks fold into "N finished", "N stopped" and "N failed"; click that line to see each
+  one, how long it took, and why a failed one failed. The section hides while there is nothing
+  to show.
 
 ### Changed
 

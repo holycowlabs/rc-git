@@ -11,6 +11,7 @@ use std::sync::Arc;
 use gpui::{AsyncApp, Context, WeakEntity};
 
 use crate::guard_bridge::CancelToken;
+use crate::update_copy::CANCELLED;
 
 use super::model::unstamped_message;
 use super::{
@@ -196,6 +197,6 @@ fn unless_cancelled(
     if !cancel.is_signalled() {
         return Some(());
     }
-    with(this, cx, |model, cx| model.fail(step, "cancelled", cx));
+    with(this, cx, |model, cx| model.fail(step, CANCELLED, cx));
     None
 }

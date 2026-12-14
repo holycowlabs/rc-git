@@ -2,9 +2,11 @@
 //! showing. History shows the ref list alone; Files and Changes show the banner over the
 //! mode's section. What the banner says comes from [`BranchBanner`] and nowhere else. Under
 //! every mode sits the Pull Requests section, which draws nothing for a repository whose
-//! remote names no GitHub repository.
+//! remote names no GitHub repository. Under that sits Background Tasks, which draws nothing
+//! while the window has no task to show.
 
 pub mod refs;
+pub mod tasks;
 
 use gpui::{
     Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -20,6 +22,7 @@ use crate::files::tree::FileTreeView;
 use crate::icons::{Glyph, banner_glyph, icon, ref_tint};
 use crate::pull_requests::section::PullRequestSection;
 use crate::sidebar::refs::RefListView;
+use crate::sidebar::tasks::TaskSection;
 use crate::style;
 
 /// What the Changes section says while the window shows no repository.
@@ -40,6 +43,15 @@ pub struct Sidebar {
     refs: Entity<RefListView>,
     changes: Option<Entity<ChangeListView>>,
     pull_requests: Entity<PullRequestSection>,
+    tasks: Entity<TaskSection>,
+}
+
+/// The sections under every mode's navigation, top to bottom.
+pub struct FooterSections {
+    /// Pull Requests.
+    pub pull_requests: Entity<PullRequestSection>,
+    /// Background Tasks.
+    pub tasks: Entity<TaskSection>,
 }
 
 impl EventEmitter<SidebarEvent> for Sidebar {}
@@ -50,7 +62,7 @@ impl Sidebar {
         model: Entity<BrowserModel>,
         tree: Entity<FileTreeView>,
         refs: Entity<RefListView>,
-        pull_requests: Entity<PullRequestSection>,
+        footer: FooterSections,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
@@ -60,7 +72,8 @@ impl Sidebar {
             tree,
             refs,
             changes: None,
-            pull_requests,
+            pull_requests: footer.pull_requests,
+            tasks: footer.tasks,
         }
     }
 
@@ -68,6 +81,12 @@ impl Sidebar {
     #[cfg(test)]
     pub(crate) fn pull_requests(&self) -> &Entity<PullRequestSection> {
         &self.pull_requests
+    }
+
+    /// The Background Tasks section.
+    #[cfg(test)]
+    pub(crate) fn tasks(&self) -> &Entity<TaskSection> {
+        &self.tasks
     }
 
     /// The Files tree.
@@ -196,5 +215,6 @@ impl Render for Sidebar {
         column
             .child(part)
             .child(div().flex_none().child(self.pull_requests.clone()))
+            .child(div().flex_none().child(self.tasks.clone()))
     }
 }

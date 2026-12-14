@@ -130,11 +130,18 @@ fn status(state: &UpdateState) -> String {
     }
 }
 
+/// The failure message of an update that was cancelled, so a reader can tell a cancel from a
+/// failure.
+pub const CANCELLED: &str = "cancelled";
+
+/// What the update is called: the window's button and its Background Tasks row.
+pub const REBUILD_AND_RELAUNCH: &str = "Rebuild and Relaunch";
+
 fn action_title(state: &UpdateState) -> &'static str {
     match state {
         UpdateState::Failed { .. } => "Try Again",
         UpdateState::Idle | UpdateState::Running(_) | UpdateState::Installed => {
-            "Rebuild and Relaunch"
+            REBUILD_AND_RELAUNCH
         }
     }
 }
