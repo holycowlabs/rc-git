@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use gix::bstr::{BString, ByteSlice};
 use gix::objs::tree::EntryKind as GixEntryKind;
 
-use crate::error::{Result, object, typed_object};
+use crate::error::{Result, find_tree, object};
 use crate::oid::Oid;
 use crate::repo::Repository;
 
@@ -104,9 +104,7 @@ pub(crate) fn lookup_path<'a>(
     root: Oid,
     segments: impl IntoIterator<Item = &'a [u8]>,
 ) -> Result<Option<gix::objs::tree::Entry>> {
-    let mut tree = repo
-        .find_tree(*root.as_gix())
-        .map_err(typed_object("read tree", root))?;
+    let mut tree = find_tree(repo, "read tree", root)?;
     let mut segments = segments.into_iter().peekable();
     while let Some(segment) = segments.next() {
         let Some(entry) = tree.find_entry(segment) else {
@@ -124,9 +122,7 @@ pub(crate) fn lookup_path<'a>(
         if !mode.is_tree() {
             return Ok(None);
         }
-        tree = repo
-            .find_tree(oid)
-            .map_err(typed_object("read tree", Oid::from_gix(oid)))?;
+        tree = find_tree(repo, "read tree", Oid::from_gix(oid))?;
     }
     Ok(None)
 }
@@ -134,9 +130,7 @@ pub(crate) fn lookup_path<'a>(
 /// The direct children of `tree` in git's own order, read on an already-borrowed handle so
 /// callers holding one for a longer walk do not re-enter the pool.
 pub(crate) fn tree_children(repo: &gix::Repository, tree: Oid) -> Result<Vec<TreeEntry>> {
-    let tree_obj = repo
-        .find_tree(*tree.as_gix())
-        .map_err(typed_object("read tree", tree))?;
+    let tree_obj = find_tree(repo, "read tree", tree)?;
     let mut entries = Vec::new();
     for entry in tree_obj.iter() {
         let entry = entry.map_err(object("decode tree", tree))?;

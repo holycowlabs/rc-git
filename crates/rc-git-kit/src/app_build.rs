@@ -101,6 +101,62 @@ pub struct AppBuild {
     pub dirty: bool,
     /// When the bundle was built, when the stamp parses.
     pub build_date: Option<BuildDate>,
+    /// What the titlebar shows beside the version to tell bundles apart, when one was stamped.
+    pub label: Option<BuildLabel>,
+}
+
+/// A name stamped as `RCGitBuildLabel` (the branch the bundle was built from, or an
+/// override) and the color it is drawn in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BuildLabel {
+    /// The label, trimmed; never empty.
+    pub text: String,
+    /// `0xRRGGBB`: the stamped `RCGitBuildTint`, else [`Self::PALETTE`] picked by the text.
+    pub color: u32,
+}
+
+impl BuildLabel {
+    /// Text colors for a label: each reads at 4.1:1 contrast on both the light (`#f7f7f8`)
+    /// and the dark (`#141518`) titlebar.
+    pub const PALETTE: [u32; 8] = [
+        0xD3_48_39, 0xBC_5E_1E, 0x98_72_00, 0x2F_89_42, 0x14_86_85, 0x39_77_D1, 0x81_67_CE,
+        0xC2_4B_97,
+    ];
+
+    /// The label for `text` in `tint` (`#rrggbb`), or in the palette color `text` hashes to
+    /// when `tint` is missing or malformed. `None` for a blank `text`.
+    #[must_use]
+    pub fn new(text: &str, tint: Option<&str>) -> Option<Self> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let color = tint.and_then(parse_tint).unwrap_or_else(|| {
+            let len = Self::PALETTE.len() as u64;
+            let index = usize::try_from(fnv1a(text.as_bytes()) % len).unwrap_or(0);
+            Self::PALETTE[index]
+        });
+        Some(Self {
+            text: text.to_owned(),
+            color,
+        })
+    }
+}
+
+fn parse_tint(text: &str) -> Option<u32> {
+    let hex = text.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// 64-bit FNV-1a: stable across Rust releases, unlike `DefaultHasher`, so a label keeps its
+/// color from one build to the next.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 impl AppBuild {
@@ -123,6 +179,8 @@ impl AppBuild {
             commit: string("RCGitSourceCommit").filter(|commit| commit != "unknown"),
             dirty: string("RCGitSourceDirty").as_deref() == Some("true"),
             build_date: string("RCGitBuildDate").and_then(|text| BuildDate::parse(&text)),
+            label: string("RCGitBuildLabel")
+                .and_then(|text| BuildLabel::new(&text, string("RCGitBuildTint").as_deref())),
         }
     }
 

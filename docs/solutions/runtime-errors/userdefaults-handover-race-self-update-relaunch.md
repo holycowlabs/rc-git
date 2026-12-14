@@ -131,4 +131,4 @@ already recorded.
   old process stops writing after the handover. Check the `restore tabs:` log line's counts
   before blaming the write side.
 - Related: the bundle identifier is what scopes this state, which is why it must never depend
-  on a version or build number (`CLAUDE.md`).
+  on a version or build number (`AGENTS.md`).

@@ -1,8 +1,8 @@
 //! The ref list's sections, filter and Return pick. Port of `RefFilterTests.swift`.
 #![expect(clippy::unwrap_used, reason = "the fixed target id is valid hex")]
 
-use rc_git_core::{BrokenRef, Oid, RefEntry, RefKind, RefListing};
-use rc_git_kit::ref_filter::{RefList, RefSection, query, working_tree_matches};
+use rc_git_core::{BrokenRef, Head, Oid, RefEntry, RefKind, RefListing};
+use rc_git_kit::ref_filter::{RefList, RefRow, RefSection, query, working_tree_matches};
 
 fn entry(short_name: &str, kind: RefKind) -> RefEntry {
     let namespace = match kind {
@@ -281,4 +281,43 @@ fn the_working_tree_row_follows_the_filter() {
     assert!(!working_tree_matches("zzzz"));
     assert!(!working_tree_matches("mian"));
     assert!(!working_tree_matches("working trees"));
+}
+
+fn head_on(ref_name: Option<&str>) -> Head {
+    Head {
+        ref_name: ref_name.map(str::to_owned),
+        target: Some(Oid::from_hex("1a2b3c4d5e6f708192a3b4c5d6e7f80910a1b2c3").unwrap()),
+        exact_ref_name: true,
+    }
+}
+
+#[test]
+fn the_branch_head_is_on_is_the_head_row() {
+    let head = head_on(Some("refs/heads/main"));
+    assert!(RefRow::Ref(branch("main")).is_head(Some(&head)));
+    assert!(!RefRow::Ref(branch("dev")).is_head(Some(&head)));
+    assert!(!RefRow::WorkingTree.is_head(Some(&head)));
+    assert!(!RefRow::Ref(branch("main")).is_head(None));
+}
+
+#[test]
+fn a_remote_branch_or_tag_with_the_same_short_name_is_not_the_head_row() {
+    let head = head_on(Some("refs/heads/main"));
+    assert!(!RefRow::Ref(entry("main", RefKind::RemoteBranch)).is_head(Some(&head)));
+    assert!(!RefRow::Ref(entry("main", RefKind::Tag)).is_head(Some(&head)));
+}
+
+#[test]
+fn a_detached_head_marks_no_row() {
+    let head = head_on(None);
+    assert!(!RefRow::Ref(branch("main")).is_head(Some(&head)));
+}
+
+#[test]
+fn a_head_name_that_is_not_exact_marks_no_row() {
+    let mut head = head_on(Some("refs/heads/caf\u{fffd}"));
+    head.exact_ref_name = false;
+    let mut lossy = branch("caf\u{fffd}");
+    lossy.exact_name = false;
+    assert!(!RefRow::Ref(lossy).is_head(Some(&head)));
 }

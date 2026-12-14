@@ -1,21 +1,26 @@
-//! The history pane: pages of the anchor's log, the lane graph beside them, and the scope to
-//! one path's commits. Pages are cached per tip, and per tip and path, so switching away and
-//! back does not re-walk.
+//! The history pane: pages of the anchor's log, or of every branch the ref tree shows while
+//! all-branches is on, the lane graph beside them, and the scope to one path's commits. Pages
+//! are cached per tip set, and per tip set and path, so switching away and back does not
+//! re-walk.
 
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid};
+use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid, SkippedTip};
 
 use super::{
     BrowserEvent, BrowserModel, HISTORY_PAGE_SIZE, HistoryPages, PATH_HISTORY_SCAN_CHUNK,
-    PathHistoryKey, PathPages, with,
+    PathHistoryKey, PathPages, REVEAL_PAGE_LIMIT, Tips, with,
 };
 use crate::back_forward::HistoryScope;
 use crate::blocking::blocking;
 use crate::commit_graph::{GraphBuilder, GraphRow};
 use crate::history_paging::{HistoryPager, LogPager, PageRequest};
+use crate::history_refs::{RefBadge, SkippedBranch, history_tips, ref_badges, skipped_branches};
+use crate::history_text::{reveal_loading_label, reveal_missing_label, reveal_too_far_label};
 use crate::models::path_refusal;
+use crate::oneshot;
+use crate::ref_tree::RefTreeState;
 use crate::repository::ReadResult;
 
 /// What one round of a path walk does next.
@@ -28,7 +33,97 @@ enum PathStep {
     Read(Task<ReadResult<(Arc<HistoryPager>, CommitPage)>>),
 }
 
+pub(super) struct Reveal {
+    oid: Oid,
+    name: String,
+    pages_left: usize,
+    done: oneshot::Sender<()>,
+}
+
 impl BrowserModel {
+    /// Pages the plain history until the row of `oid`, the tip of the ref `name`, is loaded,
+    /// then sends [`BrowserEvent::HistoryRevealed`]. Reads at most [`REVEAL_PAGE_LIMIT`] pages
+    /// per call; when it stops short, [`Self::history_reveal_notice`] says why. Anything that
+    /// starts the history over drops it. The task ends when the reveal does.
+    pub fn reveal_in_history(&mut self, oid: Oid, name: &str, cx: &mut Context<Self>) -> Task<()> {
+        self.end_reveal(None, cx);
+        if self.history_scope != HistoryScope::All || self.search_filter.is_some() {
+            return Task::ready(());
+        }
+        let (done, receiver) = oneshot::channel();
+        self.history_reveal = Some(Reveal {
+            oid,
+            name: name.to_owned(),
+            pages_left: REVEAL_PAGE_LIMIT,
+            done,
+        });
+        self.advance_reveal(cx);
+        cx.spawn(async move |_, _| {
+            receiver.await;
+        })
+    }
+
+    /// What the history list says about the running reveal, or why the last one stopped
+    /// short of its commit.
+    #[must_use]
+    pub fn history_reveal_notice(&self) -> Option<String> {
+        match &self.history_reveal {
+            Some(reveal) => Some(reveal_loading_label(&reveal.name)),
+            None => self.reveal_notice.clone(),
+        }
+    }
+
+    fn advance_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(reveal) = self.history_reveal.as_mut() else {
+            return;
+        };
+        let oid = reveal.oid;
+        if self.history.iter().any(|commit| commit.oid == oid) {
+            self.end_reveal(None, cx);
+            Self::changed(BrowserEvent::HistoryRevealed(oid), cx);
+            return;
+        }
+        if self.is_loading_history {
+            return;
+        }
+        if self.history_error.is_some() {
+            self.end_reveal(None, cx);
+        } else if self.history_complete {
+            let notice = reveal_missing_label(&reveal.name);
+            self.end_reveal(Some(notice), cx);
+        } else if reveal.pages_left == 0 {
+            let notice = reveal_too_far_label(&reveal.name, self.history.len());
+            self.end_reveal(Some(notice), cx);
+        } else {
+            reveal.pages_left -= 1;
+            self.load_more_log(cx).detach();
+            if self.is_loading_history {
+                Self::changed(BrowserEvent::HistoryChanged, cx);
+            } else {
+                self.end_reveal(None, cx);
+            }
+        }
+    }
+
+    pub(super) fn drop_reveal(&mut self) {
+        if let Some(reveal) = self.history_reveal.take() {
+            reveal.done.send(());
+        }
+        self.reveal_notice = None;
+    }
+
+    fn end_reveal(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        let ended = self.history_reveal.take();
+        let changed = ended.is_some() || notice.is_some() || self.reveal_notice.is_some();
+        if let Some(reveal) = ended {
+            reveal.done.send(());
+        }
+        self.reveal_notice = notice;
+        if changed {
+            Self::changed(BrowserEvent::HistoryChanged, cx);
+        }
+    }
+
     /// Fetches the next page of commits for the history pane. Does nothing while a page is
     /// loading, after the last page, after a failed page until [`Self::retry_history`], or
     /// when nothing is selected.
@@ -54,7 +149,8 @@ impl BrowserModel {
     }
 
     fn load_more_log(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        let (Some(repository), Some(tip)) = (self.repository.clone(), self.history_anchor) else {
+        let (Some(repository), Some(tips)) = (self.repository.clone(), self.history_tips.clone())
+        else {
             return Task::ready(());
         };
         if !self.can_page() {
@@ -65,15 +161,16 @@ impl BrowserModel {
         let start = self.history.len();
         let pager = self
             .history_cache
-            .value(&tip)
+            .value(&tips)
             .and_then(|pages| pages.pager.clone());
+        let walked = Arc::clone(&tips);
         let work = blocking(cx.background_executor(), move || {
-            LogPager::page(pager, &*repository, tip, start, HISTORY_PAGE_SIZE)
+            LogPager::page(pager, &*repository, &walked, start, HISTORY_PAGE_SIZE)
         });
         Self::run(cx, (), async move |this, cx| {
             let result = work.await;
             with(&this, cx, |model, cx| {
-                model.apply_log_page(generation, tip, result, cx);
+                model.apply_log_page(generation, tips, result, cx);
             });
         })
     }
@@ -81,7 +178,7 @@ impl BrowserModel {
     fn apply_log_page(
         &mut self,
         generation: u64,
-        tip: Oid,
+        tips: Tips,
         result: ReadResult<(Arc<LogPager>, Vec<CommitSummary>)>,
         cx: &mut Context<Self>,
     ) {
@@ -91,9 +188,11 @@ impl BrowserModel {
         self.is_loading_history = false;
         match result {
             Ok((pager, page)) => {
+                self.reveal_notice = None;
+                self.history_skipped = Some((Arc::clone(&tips), pager.skipped().to_vec()));
                 // Released first, so the appends extend the loaded pages in place rather
                 // than copying everything the cache shares with them.
-                self.history_cache.remove(&tip);
+                self.history_cache.remove(&tips);
                 self.history_complete = page.len() < HISTORY_PAGE_SIZE;
                 Arc::make_mut(&mut self.graph).append(&page);
                 Arc::make_mut(&mut self.history).extend(page);
@@ -103,7 +202,7 @@ impl BrowserModel {
                     graph: Arc::clone(&self.graph),
                     pager: Some(pager),
                 };
-                self.history_cache.insert(tip, pages);
+                self.history_cache.insert(tips, pages);
                 Self::changed(BrowserEvent::HistoryChanged, cx);
             }
             Err(error) => {
@@ -112,6 +211,7 @@ impl BrowserModel {
                 Self::fail(error.message(), cx);
             }
         }
+        self.advance_reveal(cx);
     }
 
     /// The lane graph rows aligned with the history. Empty while a path scope or search shows
@@ -133,7 +233,7 @@ impl BrowserModel {
     /// One page of path-scoped history, walked in scan chunks so a long stretch without a
     /// match never blocks a thread for long and a scope change between chunks drops the rest.
     fn load_more_path_history(&mut self, path: String, cx: &mut Context<Self>) -> Task<()> {
-        let (Some(_), Some(tip)) = (self.repository.as_ref(), self.history_anchor) else {
+        let (Some(_), Some(tips)) = (self.repository.as_ref(), self.history_tips.clone()) else {
             return Task::ready(());
         };
         if !self.can_page() {
@@ -141,7 +241,7 @@ impl BrowserModel {
         }
         self.is_loading_history = true;
         let generation = self.generations.history;
-        let key = PathHistoryKey { tip, path };
+        let key = PathHistoryKey { tips, path };
         let target = self.history.len() + HISTORY_PAGE_SIZE;
         Self::run(cx, (), async move |this, cx| {
             loop {
@@ -191,7 +291,7 @@ impl BrowserModel {
             .as_ref()
             .filter(|(open, open_generation, _)| open == key && *open_generation == generation)
             .map(|(_, _, pager)| Arc::clone(pager));
-        let tip = key.tip;
+        let tips = Arc::clone(&key.tips);
         let filter = CommitFilter {
             path: Some(key.path.clone()),
             ..CommitFilter::default()
@@ -202,7 +302,7 @@ impl BrowserModel {
             max_scan: PATH_HISTORY_SCAN_CHUNK,
         };
         PathStep::Read(blocking(cx.background_executor(), move || {
-            HistoryPager::page(pager, &*repository, tip, filter, request)
+            HistoryPager::page(pager, &*repository, &tips, filter, request)
         }))
     }
 
@@ -223,6 +323,7 @@ impl BrowserModel {
                     .path_history_cache
                     .remove(key)
                     .map_or(0, |pages| pages.scanned);
+                self.history_skipped = Some((Arc::clone(&key.tips), pager.skipped().to_vec()));
                 self.path_pager = Some((key.clone(), generation, pager));
                 Arc::make_mut(&mut self.history).extend(page.commits);
                 self.history_complete = page.complete;
@@ -270,10 +371,19 @@ impl BrowserModel {
     /// The half of [`Self::show_path_history`] that reads nothing: the scope changes and the
     /// cached pages show. `false` when there is no history to scope.
     pub(super) fn scope_history(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
-        let (Some(_), Some(tip)) = (self.repository.as_ref(), self.history_anchor) else {
+        if !self.set_path_scope(path, cx) {
+            return false;
+        }
+        self.note_location(cx);
+        true
+    }
+
+    fn set_path_scope(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
+        let (Some(_), Some(tips)) = (self.repository.as_ref(), self.history_tips.clone()) else {
             return false;
         };
         self.generations.history += 1;
+        self.drop_reveal();
         self.path_pager = None;
         self.is_loading_history = false;
         self.history_error = None;
@@ -281,7 +391,7 @@ impl BrowserModel {
         self.clear_search(cx);
         self.clear_commit_detail(cx);
         let key = PathHistoryKey {
-            tip,
+            tips,
             path: path.to_owned(),
         };
         if let Some(cached) = self.path_history_cache.value(&key) {
@@ -292,7 +402,6 @@ impl BrowserModel {
             self.history_complete = false;
         }
         Self::changed(BrowserEvent::HistoryChanged, cx);
-        self.note_location(cx);
         true
     }
 
@@ -320,21 +429,30 @@ impl BrowserModel {
         self.note_location(cx);
     }
 
-    /// Starts the history over at `anchor`: the plain list, from the cache when the tip was
-    /// walked before. A search waiting for an anchor keeps waiting.
+    /// Starts the history over at `anchor`, or at every shown branch while all-branches is
+    /// on: the plain list, from the cache when the tip set was walked before. A search waiting
+    /// for an anchor keeps waiting.
     pub(super) fn reset_history(&mut self, anchor: Option<Oid>, cx: &mut Context<Self>) {
         self.generations.history += 1;
+        self.drop_reveal();
         self.path_pager = None;
         self.is_loading_history = false;
         self.history_error = None;
         self.history_anchor = anchor;
+        self.history_tips = self.walk_tips(anchor);
         self.history_scope = HistoryScope::All;
         let waiting = self.pending_search.take();
         self.clear_search(cx);
         self.pending_search = waiting;
         self.clear_commit_detail(cx);
-        let cached = anchor.and_then(|anchor| self.history_cache.value(&anchor).cloned());
+        let cached = self
+            .history_tips
+            .as_ref()
+            .and_then(|tips| self.history_cache.value(tips).cloned());
         if let Some(cached) = cached {
+            if let (Some(tips), Some(pager)) = (&self.history_tips, &cached.pager) {
+                self.history_skipped = Some((Arc::clone(tips), pager.skipped().to_vec()));
+            }
             self.history = cached.commits;
             self.history_complete = cached.complete;
             self.graph = cached.graph;
@@ -344,5 +462,119 @@ impl BrowserModel {
             self.graph = Arc::new(GraphBuilder::new());
         }
         Self::changed(BrowserEvent::HistoryChanged, cx);
+    }
+
+    /// Whether History lists every branch the ref tree shows instead of the anchor's log.
+    #[must_use]
+    pub fn shows_all_branches(&self) -> bool {
+        self.all_branches
+    }
+
+    /// Turns the all-branches History on or off. The list starts over when that changes what
+    /// it walks; a tip set walked before comes back from the cache.
+    pub fn set_all_branches(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.all_branches == on {
+            return;
+        }
+        self.all_branches = on;
+        self.refs_shown_changed(cx);
+    }
+
+    /// [`Self::set_all_branches`] for a switch made in another tab of this repository: the
+    /// list starts over as after a ref reload, so the path scope, the search and the open
+    /// commit stay.
+    pub fn follow_all_branches(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.all_branches == on {
+            return;
+        }
+        self.all_branches = on;
+        self.refs_reloaded(cx);
+    }
+
+    /// Takes the sidebar ref tree's hide and show-only choices, which decide the branches the
+    /// all-branches History walks and the badges it shows.
+    pub fn set_ref_tree_state(&mut self, state: RefTreeState, cx: &mut Context<Self>) {
+        let same_refs =
+            self.ref_tree.hidden == state.hidden && self.ref_tree.shown_only == state.shown_only;
+        self.ref_tree = state;
+        if !same_refs {
+            self.refs_shown_changed(cx);
+        }
+    }
+
+    /// The branches the all-branches History leaves out because they are not readable
+    /// commits, with why. Empty while all-branches is off.
+    #[must_use]
+    pub fn skipped_branches(&self) -> Vec<SkippedBranch> {
+        let (true, Some(head)) = (self.all_branches, &self.head) else {
+            return Vec::new();
+        };
+        let skipped: &[SkippedTip] = match (&self.history_skipped, &self.history_tips) {
+            (Some((walked, skipped)), Some(tips)) if walked == tips => skipped,
+            _ => &[],
+        };
+        skipped_branches(&self.refs, head, &self.ref_tree, skipped)
+    }
+
+    /// The badges before the subject of the History row for `oid`: `HEAD` and the refs that
+    /// point at it, without the ones the ref tree hides while all-branches is on.
+    #[must_use]
+    pub fn row_badges(&self, oid: Oid) -> &[RefBadge] {
+        self.badges.get(&oid).map_or(&[], Vec::as_slice)
+    }
+
+    /// Rebuilds the badges and, when the walked tips changed, starts the list over; call after
+    /// the refs, the ref tree state or the all-branches switch changed.
+    pub(super) fn refs_shown_changed(&mut self, cx: &mut Context<Self>) {
+        let head = self.head.clone().unwrap_or(rc_git_core::Head {
+            ref_name: None,
+            target: None,
+            exact_ref_name: true,
+        });
+        let hiding = self.all_branches.then_some(&self.ref_tree);
+        self.badges = ref_badges(&self.refs, &head, hiding);
+        if self.walk_tips(self.history_anchor) == self.history_tips {
+            Self::changed(BrowserEvent::HistoryChanged, cx);
+        } else {
+            self.reset_history(self.history_anchor, cx);
+        }
+    }
+
+    /// [`Self::refs_shown_changed`] after the refs were read again: when a moved branch
+    /// restarts the list, the path scope, the search and the open commit stay.
+    pub(super) fn refs_reloaded(&mut self, cx: &mut Context<Self>) {
+        let tips = self.history_tips.clone();
+        let scope = self.history_scope.clone();
+        let search = self.search_filter.clone();
+        let detail = self.diff_commit.clone();
+        self.refs_shown_changed(cx);
+        if self.history_tips == tips {
+            return;
+        }
+        if let HistoryScope::Path(path) = scope
+            && self.set_path_scope(&path, cx)
+            && !self.history_complete
+        {
+            self.load_more_history(cx).detach();
+        }
+        if let Some(filter) = search {
+            self.search(filter, cx).detach();
+        }
+        if let Some(commit) = detail {
+            self.load_commit_changes(commit, cx).detach();
+        }
+    }
+
+    fn walk_tips(&self, anchor: Option<Oid>) -> Option<Tips> {
+        let anchor = anchor?;
+        if self.all_branches
+            && let Some(head) = &self.head
+        {
+            let tips = history_tips(&self.refs, head, &self.ref_tree);
+            if !tips.is_empty() {
+                return Some(tips.into());
+            }
+        }
+        Some(Arc::from([anchor]))
     }
 }

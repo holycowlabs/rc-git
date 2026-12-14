@@ -35,6 +35,7 @@ pub fn build(source_root: Option<&str>, commit: Option<&str>) -> AppBuild {
         commit: commit.map(str::to_owned),
         dirty: false,
         build_date: None,
+        label: None,
     }
 }
 

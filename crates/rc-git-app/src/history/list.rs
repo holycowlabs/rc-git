@@ -14,12 +14,14 @@ use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Selectable, Sizable};
-use rc_git_core::CommitSummary;
+use rc_git_core::{CommitSummary, Oid};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::dates::format_list_date_time;
+use rc_git_kit::history_refs::{BadgeKind, RefBadge};
 use rc_git_kit::history_text::{
     ListSource, history_error_label, list_placeholder, scope_label, search_progress, short_hash,
+    skipped_branches_label,
 };
 use rc_git_kit::layout_policy::HistoryColumns;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
@@ -33,6 +35,8 @@ impl HistoryPane {
     pub(super) fn render_commits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let search = self.render_search(cx);
         let scope = self.render_scope_bar(cx);
+        let skipped = self.render_skipped_bar(cx);
+        let reveal = self.render_reveal_bar(cx);
         let error = self.render_error_bar(cx);
         let body = self.render_list_body(cx);
         div()
@@ -41,6 +45,8 @@ impl HistoryPane {
             .flex_col()
             .child(search)
             .children(scope)
+            .children(skipped)
+            .children(reveal)
             .children(error)
             .child(div().flex_1().min_h_0().child(body))
     }
@@ -216,6 +222,42 @@ impl HistoryPane {
         )
     }
 
+    fn render_skipped_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let label = skipped_branches_label(&self.model.read(cx).skipped_branches())?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .px(style::MARGIN)
+                .py(style::ROW_GAP)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(style::TEXT_CAPTION)
+                .text_color(theme.warning)
+                .child(SharedString::from(label)),
+        )
+    }
+
+    fn render_reveal_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let notice = self.model.read(cx).history_reveal_notice()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .px(style::MARGIN)
+                .py(style::ROW_GAP)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(style::TEXT_CAPTION)
+                .text_color(theme.muted_foreground)
+                .child(SharedString::from(notice)),
+        )
+    }
+
     /// The failed history page in place of the list's end. Hidden while a search shows its
     /// own results.
     fn render_error_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -359,6 +401,18 @@ impl HistoryPane {
         self.select_commit(commit, cx);
     }
 
+    /// Opens and scrolls to the loaded row of `oid`; nothing when it is not loaded yet.
+    pub fn reveal_commit(&mut self, oid: Oid, cx: &mut Context<Self>) {
+        let displayed = self.displayed(cx);
+        let Some(index) = displayed.iter().position(|commit| commit.oid == oid) else {
+            return;
+        };
+        let commit = displayed[index].clone();
+        self.list_scroll
+            .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        self.select_commit(commit, cx);
+    }
+
     fn row_click(&mut self, commit: &CommitSummary, event: &ClickEvent, cx: &mut Context<Self>) {
         if event.click_count() >= 2 {
             cx.emit(HistoryEvent::BrowseCommit(commit.clone()));
@@ -384,6 +438,7 @@ impl HistoryPane {
         let time = listed_time(&commit, model.search_filter());
         let date = format_list_date_time(time, (self.offset_at)(time));
         let theme = cx.theme();
+        let badges = model.row_badges(commit.oid);
         let width = graph::width(lanes);
         let weak = cx.entity().downgrade();
         let menu_commit = commit.clone();
@@ -416,16 +471,7 @@ impl HistoryPane {
                     .font_family(style::MONOSPACE_FONT)
                     .child(SharedString::from(short_hash(&commit.oid))),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .text_size(style::TEXT_BODY)
-                    .text_color(theme.foreground)
-                    .child(SharedString::from(commit.title.clone())),
-            )
+            .child(subject_cell(badges, &commit.title, theme))
             .child(
                 div()
                     .w(style::points(columns.author))
@@ -472,4 +518,44 @@ pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+}
+
+fn ref_badge(badge: &RefBadge, theme: &gpui_component::Theme) -> impl IntoElement + use<> {
+    let color = match badge.kind {
+        BadgeKind::Head => theme.blue,
+        BadgeKind::Local => theme.green,
+        BadgeKind::Remote => theme.magenta,
+        BadgeKind::Tag => theme.yellow,
+    };
+    div()
+        .flex_none()
+        .px(style::SEGMENT_INSET * 2.)
+        .rounded(style::BADGE_RADIUS)
+        .bg(color.opacity(style::BADGE_TINT))
+        .text_color(color)
+        .child(SharedString::from(badge.label.clone()))
+}
+
+fn subject_cell(
+    badges: &[RefBadge],
+    title: &str,
+    theme: &gpui_component::Theme,
+) -> impl IntoElement + use<> {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(style::SEGMENT_INSET * 2.)
+        .children(badges.iter().map(|badge| ref_badge(badge, theme)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_size(style::TEXT_BODY)
+                .text_color(theme.foreground)
+                .child(SharedString::from(title.to_owned())),
+        )
 }

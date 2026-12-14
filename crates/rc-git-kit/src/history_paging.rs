@@ -1,11 +1,11 @@
 //! Port of `HistoryPaging.swift`: a history walk plus how far it has gone, so a model can tell
-//! whether it still stands where a tip's cached pages end. A page whose result the model
+//! whether it still stands where a tip set's cached pages end. A page whose result the model
 //! dropped as stale moves the walk past the cache; the next page then sees the mismatch and
 //! opens a new walk. One page at a time: nothing here reads past the page asked for.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid};
+use rc_git_core::{CommitFilter, CommitPage, CommitSummary, Oid, SkippedTip};
 
 use crate::repository::{HistoryWalkReading, LogCursorReading, ReadResult, RepositoryReading};
 
@@ -23,7 +23,13 @@ impl std::fmt::Debug for LogPager {
 }
 
 impl LogPager {
-    /// The `limit` commits after the first `start` reachable from `tip`, and the pager that
+    /// The tips the cursor left out because they are not readable commits.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        self.cursor.skipped()
+    }
+
+    /// The `limit` commits after the first `start` reachable from `tips`, and the pager that
     /// now stands after them. Resumes `pager` when it stands at `start`; otherwise opens a new
     /// cursor and passes over the first `start` commits again.
     ///
@@ -32,7 +38,7 @@ impl LogPager {
     pub fn page(
         pager: Option<Arc<Self>>,
         repository: &dyn RepositoryReading,
-        tip: Oid,
+        tips: &[Oid],
         start: usize,
         limit: usize,
     ) -> ReadResult<(Arc<Self>, Vec<CommitSummary>)> {
@@ -42,7 +48,7 @@ impl LogPager {
             return Ok((pager, page));
         }
         let fresh = Arc::new(Self {
-            cursor: repository.log_cursor(tip)?,
+            cursor: repository.log_cursor(tips)?,
             position: Mutex::new(Some(0)),
         });
         if start > 0 {
@@ -92,7 +98,13 @@ pub struct PageRequest {
 }
 
 impl HistoryPager {
-    /// The next page of the walk over `tip` and `filter` after its first `request.start`
+    /// The tips the walk left out because they are not readable commits.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedTip] {
+        self.walk.skipped()
+    }
+
+    /// The next page of the walk over `tips` and `filter` after its first `request.start`
     /// examined commits, and the pager that now stands after it. Resumes `pager` when it
     /// stands at the start; otherwise opens a new walk and examines the first `start` commits
     /// again.
@@ -102,7 +114,7 @@ impl HistoryPager {
     pub fn page(
         pager: Option<Arc<Self>>,
         repository: &dyn RepositoryReading,
-        tip: Oid,
+        tips: &[Oid],
         filter: CommitFilter,
         request: PageRequest,
     ) -> ReadResult<(Arc<Self>, CommitPage)> {
@@ -117,7 +129,7 @@ impl HistoryPager {
             return Ok((pager, page));
         }
         let fresh = Arc::new(Self {
-            walk: repository.history_walk(tip, filter)?,
+            walk: repository.history_walk(tips, filter)?,
             position: Mutex::new(Some(0)),
         });
         if start > 0 {

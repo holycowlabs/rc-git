@@ -21,8 +21,8 @@ use rc_git_kit::platform::credentials::CredentialStore;
 use rc_git_kit::platform::host_keys::HostKeyStore;
 use rc_git_kit::platform::keys::MAIN_WINDOW_FRAME;
 use rc_git_kit::platform::stores::{
-    HiddenFilesPreference, RecentRepositories, SettingsTabStore, SharedSettings, WindowFrame,
-    WrapLinesPreference,
+    HiddenFilesPreference, RecentRepositories, SettingsTabStore, SharedSettings,
+    TextZoomPreference, WindowFrame, WrapLinesPreference,
 };
 use rc_git_kit::platform::watch::WatcherFactory;
 use rc_git_kit::repository::{LiveRepository, RepositoryReading};
@@ -33,6 +33,7 @@ use rc_git_kit::tab_routing::{Route, TabIdentity, by_path, route};
 use rc_git_kit::tabs::{
     ClosedTabs, OpenTabs, directory_exists, restored_paths, restored_selection,
 };
+use rc_git_kit::text_zoom::TextZoom;
 use rc_git_kit::update::UpdateModel;
 use rc_git_kit::window_geometry::{DEFAULT_HEIGHT, DEFAULT_WIDTH, restorable};
 use rc_git_mac::TabSession;
@@ -101,6 +102,9 @@ pub struct Services {
     pub pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
     /// The home directory Open Recent abbreviates.
     pub home: String,
+    /// Checked before the Open panel shows: macOS refuses the panel to a process it no longer
+    /// matches to signed code.
+    pub code_identity: Arc<dyn rc_git_kit::platform::code_identity::CodeIdentity>,
     /// The app's name in the menus.
     pub app_name: String,
 }
@@ -109,11 +113,12 @@ pub struct Services {
 #[must_use]
 pub fn live_opener() -> Opener {
     Rc::new(|path: &str| {
-        let repository = LiveRepository::open(path).map_err(|error| error.message().to_owned())?;
+        let repository =
+            LiveRepository::discover(path).map_err(|error| error.message().to_owned())?;
         let key = canonical_path::resolve(repository.git_dir());
         let tab_path = match repository.work_dir() {
             Some(work_dir) => canonical_path::resolve(&work_dir),
-            None => canonical_path::resolve(Path::new(path)),
+            None => canonical_path::resolve(repository.git_dir()),
         };
         let tab_path = tab_path.to_string_lossy().into_owned();
         let dirs = Some((
@@ -182,6 +187,9 @@ pub struct Shell {
     recents: RecentRepositories,
     hidden: HiddenFilesPreference,
     wrap: WrapLinesPreference,
+    zoom: TextZoomPreference,
+    /// The level on screen; a failed save leaves the preference behind it.
+    text_zoom: TextZoom,
     closed: ClosedTabs,
     navigator: Navigator<WindowId>,
     windows: Vec<Tab>,
@@ -198,6 +206,7 @@ pub struct Shell {
     subscriptions: Vec<Subscription>,
     /// The Settings window and its view, once opened.
     settings_window: Option<(WindowHandle<Root>, Entity<crate::settings::SettingsView>)>,
+    pub(crate) new_build: Option<crate::new_build::NewBuildWatch>,
 }
 
 impl Shell {
@@ -218,12 +227,17 @@ impl Shell {
         cx.set_global(SessionGlobal(Rc::clone(&tabs)));
         let wrap = WrapLinesPreference::new(Arc::clone(&settings));
         cx.set_global(WrapLines(wrap.wraps()));
+        let zoom = TextZoomPreference::new(Arc::clone(&settings));
+        let text_zoom = zoom.zoom();
+        style::apply_text_zoom(text_zoom, cx);
         Self {
             tabs,
             updater: None,
             recents: RecentRepositories::new(Arc::clone(&settings)),
             hidden: HiddenFilesPreference::new(settings),
             wrap,
+            zoom,
+            text_zoom,
             closed: ClosedTabs::new(),
             navigator: Navigator::new(),
             windows: Vec::new(),
@@ -234,7 +248,13 @@ impl Shell {
             services,
             subscriptions: vec![quit, closed],
             settings_window: None,
+            new_build: None,
         }
+    }
+
+    /// What the shell stands on.
+    pub(crate) fn services(&self) -> &Services {
+        &self.services
     }
 
     /// The open windows, in the order they were created.
@@ -260,6 +280,7 @@ impl Shell {
             shows_hidden_files: self.hidden.shows(),
             wraps_lines: WrapLines::on(cx),
             diff_expanded: front.is_some_and(|tab| tab.view.read(cx).diff_expanded(cx)),
+            all_branches: front.is_some_and(|tab| tab.view.read(cx).shows_all_branches(cx)),
             mode: front.map_or(ContentMode::Files, |tab| tab.view.read(cx).mode()),
             default_branch: front.and_then(|tab| tab.view.read(cx).default_branch(cx)),
             sync_titles: front.map(|tab| tab.view.read(cx).sync_titles(cx)),
@@ -505,6 +526,11 @@ impl Shell {
                     }
                 }
                 WindowEvent::MenusStale => this.rebuild_menus(cx),
+                WindowEvent::AllBranchesChanged => {
+                    for tab in this.windows.iter().filter(|tab| tab.view != view) {
+                        tab.view.update(cx, RepoWindow::reload_all_branches);
+                    }
+                }
                 WindowEvent::BecameFront => {
                     this.last_front = Some(id);
                     let stop = view.read(cx).current_stop(cx);
@@ -617,6 +643,29 @@ impl Shell {
         self.rebuild_menus(cx);
     }
 
+    /// Makes the text in every window one step larger, and remembers the level.
+    pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(self.text_zoom.zoomed_in(), cx);
+    }
+
+    /// Makes the text in every window one step smaller, and remembers the level.
+    pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(self.text_zoom.zoomed_out(), cx);
+    }
+
+    /// Puts the text in every window back to its normal size, and remembers that.
+    pub fn actual_size(&mut self, cx: &mut Context<Self>) {
+        self.set_text_zoom(TextZoom::ACTUAL_SIZE, cx);
+    }
+
+    fn set_text_zoom(&mut self, zoom: TextZoom, cx: &mut Context<Self>) {
+        if let Err(error) = self.zoom.set(zoom) {
+            log::error(&error.to_string());
+        }
+        self.text_zoom = zoom;
+        style::apply_text_zoom(zoom, cx);
+    }
+
     /// Reopens the repository of the most recently closed tab.
     pub fn reopen_closed_tab(&mut self, cx: &mut Context<Self>) {
         let open = self.open_paths(cx);
@@ -648,8 +697,12 @@ impl Shell {
         .detach();
     }
 
-    /// Asks for a repository with the Open panel.
-    pub fn choose_repository(cx: &mut Context<Self>) {
+    /// Asks for a repository with the Open panel, or says why the panel cannot show.
+    pub fn choose_repository(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = self.services.code_identity.check() {
+            self.open_panel_failed(&error, cx);
+            return;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -657,17 +710,39 @@ impl Shell {
             prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            this.update(cx, |this, cx| {
-                for path in paths {
-                    this.open(&path.to_string_lossy(), cx);
+            let error = match picked.await {
+                Ok(Ok(Some(paths))) => {
+                    this.update(cx, |this, cx| {
+                        for path in paths {
+                            this.open(&path.to_string_lossy(), cx);
+                        }
+                    })
+                    .ok();
+                    return;
                 }
-            })
-            .ok();
+                Ok(Ok(None)) => return,
+                Ok(Err(error)) => format!("{error:#}"),
+                Err(_) => "the Open panel closed without an answer".to_owned(),
+            };
+            this.update(cx, |this, cx| this.open_panel_failed(&error, cx))
+                .ok();
         })
         .detach();
+    }
+
+    fn open_panel_failed(&mut self, error: &str, cx: &mut Context<Self>) {
+        log::error(&format!("open panel: {error}"));
+        if self.front(cx).is_none() {
+            self.new_window(cx);
+        }
+        self.alert(
+            "The Open panel could not be shown",
+            &format!(
+                "{error}. This happens when rc-git is rebuilt or replaced while it runs. \
+                 Quit rc-git and open it again."
+            ),
+            cx,
+        );
     }
 
     /// Open Recent Repository (⌃R): the picker over the front window, or over a new empty one
@@ -689,8 +764,7 @@ impl Shell {
             .ok();
     }
 
-    /// The Settings window and its view, while it is open.
-    #[cfg(test)]
+    /// The Settings window and its view, once opened.
     pub(crate) fn settings_window(
         &self,
     ) -> Option<&(WindowHandle<Root>, Entity<crate::settings::SettingsView>)> {
@@ -713,6 +787,7 @@ impl Shell {
         let accounts =
             rc_git_kit::github::accounts::GitHubAccounts::new(Arc::clone(&self.services.settings));
         let tokens = Arc::clone(&self.services.api_tokens);
+        let settings = Arc::clone(&self.services.settings);
         let made: Rc<Cell<Option<Entity<crate::settings::SettingsView>>>> = Rc::default();
         let slot = Rc::clone(&made);
         let options = WindowOptions {
@@ -729,7 +804,9 @@ impl Shell {
             ..WindowOptions::default()
         };
         let opened = cx.open_window(options, move |window, cx| {
-            let view = cx.new(|cx| crate::settings::SettingsView::new(store, accounts, tokens, cx));
+            let view = cx.new(|cx| {
+                crate::settings::SettingsView::new(settings, store, accounts, tokens, cx)
+            });
             slot.set(Some(view.clone()));
             cx.new(|cx| Root::new(view, window, cx))
         });
@@ -744,15 +821,21 @@ impl Shell {
     /// (and the update model, on first use) when needed. Answers the model, or `None` for a
     /// build that cannot update itself, which has no handler to reach this.
     pub fn show_update(&mut self, cx: &mut Context<Self>) -> Option<Entity<UpdateModel>> {
+        let model = self.update_model(cx)?;
+        self.updater.as_ref()?.show(cx);
+        Some(model)
+    }
+
+    /// The update model, made on first use without opening its window; `None` for a build
+    /// that cannot update itself.
+    pub(crate) fn update_model(&mut self, cx: &mut Context<Self>) -> Option<Entity<UpdateModel>> {
         let build = crate::update::BuildInfo::updatable(cx)?;
         if self.updater.is_none() {
             let window = crate::update::WindowSlot::default();
             let hooks = self.update_hooks(cx);
             self.updater = crate::update::Updater::new(build, hooks, window, cx);
         }
-        let updater = self.updater.as_ref()?;
-        updater.show(cx);
-        Some(updater.model())
+        Some(self.updater.as_ref()?.model())
     }
 
     /// Stops the rebuild under way, from its Background Tasks row. A no-op when none runs.
@@ -770,8 +853,7 @@ impl Shell {
         }
     }
 
-    /// The self-update, once its window was first asked for.
-    #[cfg(test)]
+    /// The self-update, once first asked for.
     pub(crate) fn updater(&self) -> Option<&crate::update::Updater> {
         self.updater.as_ref()
     }

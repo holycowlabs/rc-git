@@ -1,0 +1,4 @@
+$ rc-git stash <repo>
+exit: 0
+0	<stash>	On main: second
+1	<stash@{1}>	On main: first

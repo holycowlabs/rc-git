@@ -3,8 +3,10 @@
 //! for `open`. The login shell is replaced by `/bin/sh` with a `PATH` the test controls, so a
 //! probe sees only the tools the test put there.
 //!
-//! Limits a child must outrun sit at seconds, far from the few seconds a spawn can take on a
-//! loaded machine, as in the runner's own tests.
+//! A spawn took over 20 s once on a loaded machine, and both clocks start around the
+//! spawn. So a live child the test needs output from gets limits of minutes, which only a hang
+//! reaches; the short-limit messages run against the scripted runner, and the runner's own
+//! tests cover the kills.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -60,6 +62,8 @@ impl Checkout {
         Steps {
             source_root: self.root.clone(),
             relaunch_path: format!("{}/RCGit.app", self.root),
+            relaunch_args: Vec::new(),
+            debug_log: None,
             runner: Arc::new(ShellRunner),
             shell: self.shell(prefix),
             limits,
@@ -69,9 +73,9 @@ impl Checkout {
 
 fn limits() -> Limits {
     Limits {
-        toolchain: Duration::from_secs(20),
-        build_idle: Duration::from_secs(20),
-        build: Duration::from_secs(60),
+        toolchain: Duration::from_mins(10),
+        build_idle: Duration::from_mins(10),
+        build: Duration::from_mins(10),
         relaunch: Duration::from_secs(5),
     }
 }
@@ -196,44 +200,6 @@ fn a_failed_build_names_the_script_and_its_last_line() {
     );
 }
 
-#[test]
-fn a_build_that_goes_quiet_is_stopped_by_the_idle_clock() {
-    let checkout = Checkout::new();
-    checkout.write_executable(
-        "scripts/build-app.sh",
-        "echo 'waiting for the build lock'; exec sleep 60",
-    );
-    let quiet = Limits {
-        build_idle: Duration::from_secs(3),
-        ..limits()
-    };
-    let steps = checkout.steps("", quiet);
-    let (result, _) = install(&steps, &CancelToken::new());
-    assert_eq!(
-        result.as_deref(),
-        Some("stopped after 3s without output; last line: waiting for the build lock")
-    );
-}
-
-#[test]
-fn a_build_that_keeps_printing_is_stopped_by_the_wall_clock() {
-    let checkout = Checkout::new();
-    checkout.write_executable(
-        "scripts/build-app.sh",
-        "exec perl -e '$| = 1; while (1) { print \"tick\\n\"; select(undef, undef, undef, 0.2) }'",
-    );
-    let busy = Limits {
-        build: Duration::from_secs(4),
-        ..limits()
-    };
-    let steps = checkout.steps("", busy);
-    let (result, _) = install(&steps, &CancelToken::new());
-    assert_eq!(
-        result.as_deref(),
-        Some("stopped after 4s, the build's limit; last line: tick")
-    );
-}
-
 /// The cancel lands from inside the running build, as the window's button does.
 #[test]
 fn a_cancelled_build_is_killed_and_says_cancelled() {
@@ -242,10 +208,17 @@ fn a_cancelled_build_is_killed_and_says_cancelled() {
     let steps = checkout.steps("", limits());
     let cancel = Arc::new(CancelToken::new());
     let from_output = Arc::clone(&cancel);
-    let sink: OutputSink = Arc::new(move |_| from_output.signal());
-    let started = std::time::Instant::now();
+    let first_line = Arc::new(Mutex::new(None::<std::time::Instant>));
+    let seen = Arc::clone(&first_line);
+    let sink: OutputSink = Arc::new(move |_| {
+        seen.lock()
+            .unwrap()
+            .get_or_insert_with(std::time::Instant::now);
+        from_output.signal();
+    });
     assert_eq!(steps.install(&cancel, &sink).as_deref(), Some("cancelled"));
-    assert!(started.elapsed() < Duration::from_secs(30));
+    let first_line = first_line.lock().unwrap().unwrap();
+    assert!(first_line.elapsed() < Duration::from_secs(30));
 }
 
 fn scripted(outcome: Outcome) -> (Steps, Arc<ScriptedRunner>) {
@@ -254,6 +227,8 @@ fn scripted(outcome: Outcome) -> (Steps, Arc<ScriptedRunner>) {
     let steps = Steps {
         source_root: "/checkout".to_owned(),
         relaunch_path: "/checkout/RCGit.app".to_owned(),
+        relaunch_args: Vec::new(),
+        debug_log: None,
         runner: Arc::clone(&runner) as Arc<dyn ProcessRunner>,
         shell: LOGIN_SHELL.iter().map(|word| (*word).to_owned()).collect(),
         limits: limits(),
@@ -270,6 +245,40 @@ fn exited(status: i32, lines: &[&str]) -> Outcome {
     }
 }
 
+fn stopped(reason: Stop, lines: &[&str]) -> Outcome {
+    let mut outcome = exited(15, lines);
+    outcome.termination = Termination::Signal;
+    outcome.stopped = Some(reason);
+    outcome
+}
+
+#[test]
+fn a_build_that_goes_quiet_is_stopped_by_the_idle_clock() {
+    let (mut steps, runner) = scripted(stopped(Stop::Idle, &["waiting for the build lock"]));
+    steps.limits.build_idle = Duration::from_secs(3);
+    let (result, _) = install(&steps, &CancelToken::new());
+    assert_eq!(
+        result.as_deref(),
+        Some("stopped after 3s without output; last line: waiting for the build lock")
+    );
+    assert_eq!(
+        runner.commands()[0].idle_timeout,
+        Some(Duration::from_secs(3))
+    );
+}
+
+#[test]
+fn a_build_that_keeps_printing_is_stopped_by_the_wall_clock() {
+    let (mut steps, runner) = scripted(stopped(Stop::TimedOut, &["tick", "tick"]));
+    steps.limits.build = Duration::from_secs(4);
+    let (result, _) = install(&steps, &CancelToken::new());
+    assert_eq!(
+        result.as_deref(),
+        Some("stopped after 4s, the build's limit; last line: tick")
+    );
+    assert_eq!(runner.commands()[0].timeout, Some(Duration::from_secs(4)));
+}
+
 #[test]
 fn relaunch_opens_a_new_instance_of_the_bundle() {
     let (steps, runner) = scripted(exited(0, &[]));
@@ -279,6 +288,43 @@ fn relaunch_opens_a_new_instance_of_the_bundle() {
     assert_eq!(commands[0].executable, "/usr/bin/open");
     assert_eq!(commands[0].arguments, ["-n", "/checkout/RCGit.app"]);
     assert_eq!(commands[0].timeout, Some(limits().relaunch));
+}
+
+#[test]
+fn relaunch_hands_the_debug_log_setting_to_the_new_instance() {
+    let (mut steps, runner) = scripted(exited(0, &[]));
+    steps.debug_log = Some("/scratch/logs".to_owned());
+    steps.relaunch_args = vec!["--config-path".to_owned(), "/scratch/one".to_owned()];
+    assert_eq!(steps.relaunch(), None);
+    assert_eq!(
+        runner.commands()[0].arguments,
+        [
+            "-n",
+            "/checkout/RCGit.app",
+            "--env",
+            "RCGIT_DEBUG_LOG=/scratch/logs",
+            "--args",
+            "--config-path",
+            "/scratch/one"
+        ]
+    );
+}
+
+#[test]
+fn relaunch_hands_the_config_path_to_the_new_instance() {
+    let (mut steps, runner) = scripted(exited(0, &[]));
+    steps.relaunch_args = vec!["--config-path".to_owned(), "/scratch/one".to_owned()];
+    assert_eq!(steps.relaunch(), None);
+    assert_eq!(
+        runner.commands()[0].arguments,
+        [
+            "-n",
+            "/checkout/RCGit.app",
+            "--args",
+            "--config-path",
+            "/scratch/one"
+        ]
+    );
 }
 
 #[test]
@@ -298,10 +344,7 @@ fn a_launch_that_fails_says_the_bundle_is_built_but_not_running() {
 
 #[test]
 fn a_launch_that_hangs_is_a_failure() {
-    let mut hung = exited(15, &[]);
-    hung.termination = Termination::Signal;
-    hung.stopped = Some(Stop::TimedOut);
-    let (steps, _) = scripted(hung);
+    let (steps, _) = scripted(stopped(Stop::TimedOut, &[]));
     assert_eq!(
         steps.relaunch().as_deref(),
         Some(

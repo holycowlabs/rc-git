@@ -1,0 +1,5 @@
+$ rc-git grep <repo> println
+exit: 0
+src/main.rs	2	println!("hello");
+src/main.rs	3	println!("bye");
+stderr: warning: skipped 1 binary, 0 over 1 MiB, 0 unreadable

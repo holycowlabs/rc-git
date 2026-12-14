@@ -1,10 +1,11 @@
 //! The runner against real `/bin/sh` (and perl where one process must sleep between lines).
 //!
-//! A spawn takes seconds on a loaded machine with endpoint agents, so every limit a child
-//! must outrun before it prints leaves seconds for its start, elapsed times run from the
-//! child's first line rather than from the spawn, and scripts sleep in one process instead of
-//! spawning `sleep` per step. Bounds sit halfway to the long sleeps, far from the kill's few
-//! seconds, so a loaded machine cannot flip them.
+//! A spawn took over 20 s once on a loaded machine with endpoint agents, and both clocks start
+//! around the spawn. So a test that needs a child's line kills it by a cancel on that line, not
+//! by a limit, and a limit test asserts no lines; only the idle re-arm test still needs its
+//! first line inside its limit. Elapsed times run from the child's first line when it prints
+//! one, and scripts sleep in one process instead of spawning `sleep` per step. Bounds sit
+//! halfway to the long sleeps, far from the kill's few seconds.
 
 use std::sync::Mutex;
 use std::thread;
@@ -35,6 +36,19 @@ fn launch(command: &CommandSpec) -> (Outcome, Duration) {
     let finished = Instant::now();
     let start = first.lock().unwrap().unwrap_or(spawned);
     (outcome, finished - start)
+}
+
+/// Runs `command` and cancels it on its first line, timed from that line.
+fn cancel_on_first_line(command: &CommandSpec) -> (Outcome, Duration) {
+    let cancel = CancelToken::new();
+    let first = Mutex::new(None::<Instant>);
+    let on_output = |_: &[String]| {
+        first.lock().unwrap().get_or_insert_with(Instant::now);
+        cancel.signal();
+    };
+    let outcome = ShellRunner.run(command, &cancel, Some(&on_output));
+    let start = first.lock().unwrap().expect("the command printed nothing");
+    (outcome, start.elapsed())
 }
 
 /// Whether `pid` is gone, polled for up to ten seconds: an orphan killed by a signal is
@@ -73,7 +87,6 @@ fn a_silent_command_is_stopped_by_the_idle_clock() {
     command.idle_timeout = Some(Duration::from_secs(5));
     let (outcome, elapsed) = launch(&command);
     assert_eq!(outcome.stopped, Some(Stop::Idle));
-    assert_eq!(outcome.lines, ["waiting"]);
     assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
 }
 
@@ -89,6 +102,17 @@ fn steady_output_keeps_the_idle_clock_armed() {
 }
 
 #[test]
+fn steady_output_does_not_hold_off_the_wall_clock() {
+    let script = "$| = 1; for (1..300) { print qq($_\\n); select(undef, undef, undef, 0.2) }";
+    let mut command = spec("/usr/bin/perl", &["-e", script]);
+    command.timeout = Some(Duration::from_secs(5));
+    command.idle_timeout = Some(Duration::from_secs(60));
+    let (outcome, elapsed) = launch(&command);
+    assert_eq!(outcome.stopped, Some(Stop::TimedOut));
+    assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
+}
+
+#[test]
 fn cancelling_kills_the_process_group() {
     let cancel = Arc::new(CancelToken::new());
     let canceller = Arc::clone(&cancel);
@@ -99,23 +123,22 @@ fn cancelling_kills_the_process_group() {
 }
 
 #[test]
-fn a_timeout_kills_a_grandchild_that_ignores_sigterm() {
-    let mut command = sh("(trap '' TERM; exec sleep 60) & echo $!; wait");
-    command.timeout = Some(Duration::from_secs(5));
-    let (outcome, elapsed) = launch(&command);
-    assert_eq!(outcome.stopped, Some(Stop::TimedOut));
+fn a_kill_reaches_a_grandchild_that_ignores_sigterm() {
+    let (outcome, elapsed) =
+        cancel_on_first_line(&sh("sh -c 'trap \"\" TERM; echo $$; exec sleep 60' & wait"));
+    assert_eq!(outcome.stopped, Some(Stop::Cancelled));
     assert!(is_gone(first_pid(&outcome)));
+    assert!(elapsed >= KILL_GRACE, "{elapsed:?}");
     assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
 }
 
 #[test]
 fn a_leader_that_left_its_group_is_still_killed() {
     let script = "$| = 1; setpgid(0, getpgrp(getppid())) or die $!; print qq(moved\\n); sleep 60";
-    let mut command = spec("/usr/bin/perl", &["-MPOSIX", "-e", script]);
-    command.timeout = Some(Duration::from_secs(5));
-    let (outcome, elapsed) = launch(&command);
+    let (outcome, elapsed) =
+        cancel_on_first_line(&spec("/usr/bin/perl", &["-MPOSIX", "-e", script]));
     assert_eq!(outcome.lines, ["moved"]);
-    assert_eq!(outcome.stopped, Some(Stop::TimedOut));
+    assert_eq!(outcome.stopped, Some(Stop::Cancelled));
     assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
 }
 

@@ -19,6 +19,7 @@ use gpui::{
     SharedString, Styled, StyledText, TextLayout, UnderlineStyle, Window, div, list,
     prelude::FluentBuilder, uniform_list,
 };
+use gpui_base::TextSelection;
 use rc_git_highlight::Span;
 use rc_git_kit::import_links::ImportLinkMap;
 use rc_git_kit::text_document::TextDocument;
@@ -304,7 +305,10 @@ impl FileViewer {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event, _, cx| this.press(index, event, cx)),
+                cx.listener(move |this, event, window, cx| {
+                    TextSelection::clear(window, cx);
+                    this.press(index, event, cx);
+                }),
             )
             .on_mouse_move(cx.listener(move |this, event, _, cx| this.moved(index, event, cx)))
             .into_any_element()
@@ -327,9 +331,9 @@ impl<E: Styled> WhenCursor for E {
 }
 
 impl Render for FileViewer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::current(cx);
-        self.scroll.follow(WrapLines::on(cx));
+        self.scroll.follow(WrapLines::on(cx), window.rem_size());
         self.layouts.borrow_mut().clear();
         let body = if self.scroll.wraps() {
             list(
@@ -366,7 +370,15 @@ impl Render for FileViewer {
             .track_focus(&self.focus)
             .relative()
             .size_full()
-            .on_action(cx.listener(|this, _: &gpui_component::input::Copy, _, cx| this.copy(cx)))
+            .on_action(
+                cx.listener(|this, _: &gpui_component::input::Copy, window, cx| {
+                    if TextSelection::has_selection(window, cx) {
+                        cx.propagate();
+                    } else {
+                        this.copy(cx);
+                    }
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &gpui_component::input::SelectAll, _, cx| {
                     this.select_all(cx);

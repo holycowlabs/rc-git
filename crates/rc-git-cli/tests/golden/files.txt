@@ -1,0 +1,10 @@
+$ rc-git files <repo>
+exit: 0
+README.md
+alpha.txt
+bin.dat
+docs/guide.md
+docs/new.md
+link
+src/lib.rs
+src/main.rs

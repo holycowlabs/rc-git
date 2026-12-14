@@ -132,7 +132,7 @@ fn reads_refs_trees_blobs_and_history() {
     );
 
     let tip = repo.resolve("main").unwrap();
-    let cursor = repo.log_cursor(tip).unwrap();
+    let cursor = repo.log_cursor(&[tip]).unwrap();
     let first = cursor.next(1).unwrap();
     assert_eq!(first[0].title, "Add docs and library");
     let rest = cursor.next(5).unwrap();
@@ -154,7 +154,7 @@ fn walks_path_history_and_searches_with_a_scan_cursor() {
         ..CommitFilter::default()
     };
     let page = repo
-        .history_walk(tip, library)
+        .history_walk(&[tip], library)
         .unwrap()
         .next(10, 100)
         .unwrap();
@@ -166,7 +166,7 @@ fn walks_path_history_and_searches_with_a_scan_cursor() {
         message: Some("Initial".to_owned()),
         ..CommitFilter::default()
     };
-    let walk = repo.history_walk(tip, initial).unwrap();
+    let walk = repo.history_walk(&[tip], initial).unwrap();
     let first = walk.next(10, 1).unwrap();
     assert!(first.commits.is_empty());
     assert!(!first.complete);
@@ -367,4 +367,23 @@ fn the_repository_is_usable_from_many_threads_at_once() {
     for worker in workers {
         assert_eq!(worker.join().unwrap(), expected);
     }
+}
+
+#[test]
+fn discover_opens_the_repository_from_a_folder_inside_it() {
+    let fixture = Fixture::standard();
+    let found = LiveRepository::discover(fixture.path().join("src")).unwrap();
+    assert_eq!(
+        canonical_path::resolve(found.git_dir()),
+        canonical_path::resolve(&fixture.git_dir())
+    );
+
+    let empty = Fixture::empty_dir();
+    let error = LiveRepository::discover(empty.path()).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains(&empty.path().display().to_string()),
+        "{error}"
+    );
 }

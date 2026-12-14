@@ -25,23 +25,24 @@ rc-git-highlight = { path = "crates/rc-git-highlight" }
 rc-git-testkit = { path = "crates/rc-git-testkit" }
 rc-git-kit = { path = "crates/rc-git-kit" }
 rc-git-mac = { path = "crates/rc-git-mac" }
-gix = { version = "=0.87.1", default-features = false, features = ["max-performance", "revision", "sha1", "auto-chain-error", "blob-diff", "blame", "excludes", "index"] }
+rc-git-app = { path = "crates/rc-git-app" }
+gix = { version = "=0.91.0", default-features = false, features = ["max-performance", "revision", "sha1", "auto-chain-error", "blob-diff", "blame", "excludes", "index"] }
 # Must equal the gix-transport that gix resolves to; used only as a dev-dependency.
-gix-transport = { version = "=0.59.2", default-features = false }
-gix-pack = { version = "=0.74.2", default-features = false, features = ["generate"] }
+gix-transport = { version = "=0.63.0", default-features = false }
+gix-pack = { version = "=0.78.0", default-features = false, features = ["generate"] }
 memchr = "=2.8.3"
-thiserror = "=2.0.20"
-anyhow = "=1.0.104"
+thiserror = "=2.0.21"
+anyhow = "=1.0.105"
 tempfile = "=3.27.0"
-russh = { version = "=0.65.1", default-features = false, features = ["ring", "flate2", "rsa"] }
+russh = { version = "=0.65.4", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-config = "=0.58.0"
 # HMAC-SHA1 for hashed `|1|` known_hosts entries: the versions russh already pulls in.
 hmac = { version = "=0.13.0", default-features = false }
 sha1 = { version = "=0.11.0", default-features = false }
 # Safe SIGINT/SIGTERM registration for the CLI's remote verbs; the CLI forbids `unsafe`.
-signal-hook = { version = "=0.4.5", default-features = false }
+signal-hook = { version = "=0.4.6", default-features = false }
 # NFC folding for search keys (Swift precomposedStringWithCanonicalMapping); already in gix's tree.
-unicode-normalization = { version = "=0.1.25", default-features = false, features = ["std"] }
+unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
 # tsconfig.json reading: comments and trailing commas (Swift JSONSerialization .json5Allowed).
 jsonc-parser = { version = "=0.34.0", default-features = false }
 # UI (crates/rc-git-kit, rc-git-app). gpui-pre is a weekly crates.io snapshot of Zed's gpui;
@@ -53,12 +54,14 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.11", features = ["fon
 gpui-component = "=0.9.0"
 # Lucide icons; gpui-component already depends on it at this version, so it adds no crate.
 gpui-kit-assets = "=0.9.0"
+# Plain selectable labels (SelectableText); gpui-component already depends on it at this version.
+gpui-base = "=0.9.0"
 # GitHub API client (rc-git-guard actions/remote/github): the libcurl binding gix-transport
 # already links, with the same features (none: the system libcurl and its TLS), and JSON for
 # request and response bodies. Both are the versions Cargo.lock already holds.
-curl = { version = "=0.4.50", default-features = false }
-serde_json = { version = "=1.0.151", default-features = false, features = ["std"] }
-tokio = { version = "=1.53.3", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time"] }
+curl = { version = "=0.4.51", default-features = false }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -87,6 +90,12 @@ mem_forget = "deny"
 # Pedantic relaxations (too noisy)
 module_name_repetitions = "allow"
 similar_names = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "fat"

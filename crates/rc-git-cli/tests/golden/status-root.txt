@@ -1,0 +1,9 @@
+$ rc-git status <repo>
+exit: 0
+ 	tree	docs
+ 	tree	src
+M	blob	alpha.txt
+ 	blob	bin.dat
+ 	link	link
+ 	blob	README.md
+D	blob	Zeta.txt

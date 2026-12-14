@@ -9,7 +9,7 @@ use std::time::Duration;
 use rc_git_core::{
     Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage, CommitSummary,
     ContentQuery, DefaultBranch, FileSearch, Head, MergeBase, Oid, RefListing, SearchBatch,
-    SearchLimits, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
+    SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
     WorktreeListing,
 };
 
@@ -45,6 +45,9 @@ pub struct FakeState {
     pub path_histories: HashMap<(Oid, String), Vec<CommitSummary>>,
     /// Pages taken from path walks, across every walk.
     pub path_history_calls: usize,
+    /// Per tip, the error a walk over it gives: the walk skips the tip, or fails when every
+    /// tip is in here, as the core does.
+    pub unreadable_tips: HashMap<Oid, String>,
     /// When set, a path walk page fails once its walk stands at or past this index.
     pub path_history_fail_from: Option<usize>,
     /// When set, a path walk page returns at most this many matches.
@@ -65,6 +68,8 @@ pub struct FakeState {
     pub search_gate: Option<Arc<CallGate>>,
     /// Pages taken from log cursors.
     pub log_calls: usize,
+    /// Holds the next log page, then clears itself.
+    pub log_gate: Option<Arc<CallGate>>,
     /// Tree diffs per new side.
     pub tree_diffs: HashMap<Oid, Vec<TreeChange>>,
     /// The `(from, to)` of every `diff_trees` call, in call order.
@@ -185,6 +190,7 @@ impl Default for FakeState {
             path_history_fail_from: None,
             path_matches_per_call: None,
             path_history_delay: Duration::ZERO,
+            unreadable_tips: HashMap::new(),
             resolves: HashMap::new(),
             resolve_gates: HashMap::new(),
             commit_gates: HashMap::new(),
@@ -192,6 +198,7 @@ impl Default for FakeState {
             search_max_scans: Vec::new(),
             search_gate: None,
             log_calls: 0,
+            log_gate: None,
             tree_diffs: HashMap::new(),
             diff_tree_calls: Vec::new(),
             objects: HashSet::new(),
@@ -288,27 +295,49 @@ impl FakeRepository {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn split_tips(&self, tips: &[Oid]) -> ReadResult<(Vec<Oid>, Vec<SkippedTip>)> {
+        let state = self.state();
+        let (skipped, readable): (Vec<Oid>, Vec<Oid>) = tips
+            .iter()
+            .partition(|tip| state.unreadable_tips.contains_key(tip));
+        let mut skipped = skipped;
+        skipped.dedup();
+        let skipped: Vec<SkippedTip> = skipped
+            .into_iter()
+            .map(|oid| SkippedTip {
+                oid,
+                error: state.unreadable_tips[&oid].clone(),
+            })
+            .collect();
+        if readable.is_empty()
+            && let Some(first) = skipped.first()
+        {
+            return fail(first.error.clone());
+        }
+        Ok((readable, skipped))
+    }
+
     /// One page of a log cursor that has handed out `skip` commits; counts in `log_calls`.
-    fn log_page(&self, tip: Oid, skip: usize, limit: usize) -> ReadResult<Vec<CommitSummary>> {
-        let (list, delay) = {
+    fn log_page(&self, tips: &[Oid], skip: usize, limit: usize) -> ReadResult<Vec<CommitSummary>> {
+        let (list, delay, gate) = {
             let mut state = self.state();
             state.log_calls += 1;
             (
-                state.commits.get(&tip).cloned(),
-                state.delays.get(&tip).copied().unwrap_or_default(),
+                merged(tips, |tip| state.commits.get(&tip).cloned()),
+                tips_delay(&state, tips),
+                state.log_gate.take(),
             )
         };
+        pass(gate);
         pause(delay);
-        let Some(list) = list else {
-            return fail(format!("read object header: object {tip}: missing"));
-        };
+        let list = list?;
         Ok(list.into_iter().skip(skip).take(limit).collect())
     }
 
     /// One page of a path walk standing at `scan_skip`; counts in `path_history_calls`.
     fn path_page(
         &self,
-        tip: Oid,
+        tips: &[Oid],
         path: &str,
         scan_skip: usize,
         take: Take,
@@ -317,7 +346,9 @@ impl FakeRepository {
             let mut state = self.state();
             state.path_history_calls += 1;
             (
-                state.path_histories.get(&(tip, path.to_owned())).cloned(),
+                merged(tips, |tip| {
+                    state.path_histories.get(&(tip, path.to_owned())).cloned()
+                }),
                 state.path_history_fail_from,
                 state.path_matches_per_call,
                 state.path_history_delay,
@@ -325,11 +356,9 @@ impl FakeRepository {
         };
         pause(delay);
         if fail_from.is_some_and(|from| scan_skip >= from) {
-            return fail(format!("read commit: object {tip}: missing"));
+            return fail(format!("read commit: object {}: missing", tips[0]));
         }
-        let Some(found) = found else {
-            return fail(format!("read object header: object {tip}: missing"));
-        };
+        let found = found?;
         let count = take.limit.min(take.max_scan).min(cap.unwrap_or(usize::MAX));
         let slice: Vec<CommitSummary> = found.iter().skip(scan_skip).take(count).cloned().collect();
         let scanned = slice.len();
@@ -345,7 +374,7 @@ impl FakeRepository {
     /// list.
     fn search_page(
         &self,
-        tip: Oid,
+        tips: &[Oid],
         filter: &CommitFilter,
         scan_skip: usize,
         take: Take,
@@ -355,24 +384,30 @@ impl FakeRepository {
             state.search_calls += 1;
             state.search_max_scans.push(take.max_scan);
             let touching = filter.path.as_ref().map(|path| {
-                let key = (tip, path.clone());
-                let list = state.path_histories.get(&key).cloned().unwrap_or_default();
-                list.into_iter()
+                let list = merged(tips, |tip| {
+                    Some(
+                        state
+                            .path_histories
+                            .get(&(tip, path.clone()))
+                            .cloned()
+                            .unwrap_or_default(),
+                    )
+                });
+                list.unwrap_or_default()
+                    .into_iter()
                     .map(|commit| commit.oid)
                     .collect::<Vec<_>>()
             });
             (
-                state.commits.get(&tip).cloned(),
-                state.delays.get(&tip).copied().unwrap_or_default(),
+                merged(tips, |tip| state.commits.get(&tip).cloned()),
+                tips_delay(&state, tips),
                 touching,
                 state.search_gate.take(),
             )
         };
         pass(gate);
         pause(delay);
-        let Some(found) = found else {
-            return fail(format!("read object header: object {tip}: missing"));
-        };
+        let found = found?;
         let mut matched = Vec::new();
         let mut scanned = 0;
         for commit in found.iter().skip(scan_skip).take(take.max_scan) {
@@ -554,10 +589,12 @@ impl RepositoryReading for FakeRepository {
         Ok(over_limit(content, limit))
     }
 
-    fn log_cursor(&self, tip: Oid) -> ReadResult<Box<dyn LogCursorReading>> {
+    fn log_cursor(&self, tips: &[Oid]) -> ReadResult<Box<dyn LogCursorReading>> {
+        let (tips, skipped) = self.split_tips(tips)?;
         Ok(Box::new(FakeLogCursor {
             repository: self.clone(),
-            tip,
+            tips,
+            skipped,
             position: Mutex::new(0),
         }))
     }
@@ -599,12 +636,14 @@ impl RepositoryReading for FakeRepository {
 
     fn history_walk(
         &self,
-        tip: Oid,
+        tips: &[Oid],
         filter: CommitFilter,
     ) -> ReadResult<Box<dyn HistoryWalkReading>> {
+        let (tips, skipped) = self.split_tips(tips)?;
         Ok(Box::new(FakeHistoryWalk {
             repository: self.clone(),
-            tip,
+            tips,
+            skipped,
             filter,
             position: Mutex::new(0),
         }))
@@ -819,19 +858,52 @@ fn over_limit(content: BlobContent, limit: u64) -> BlobContent {
     }
 }
 
+/// The stored lists of `tips` one after another, dropping a commit an earlier tip listed: a
+/// multi-tip walk without commit-time order. Fails on the first tip with no stored list.
+fn merged(
+    tips: &[Oid],
+    mut list: impl FnMut(Oid) -> Option<Vec<CommitSummary>>,
+) -> ReadResult<Vec<CommitSummary>> {
+    let mut commits: Vec<CommitSummary> = Vec::new();
+    for &tip in tips {
+        let Some(found) = list(tip) else {
+            return fail(format!("read object header: object {tip}: missing"));
+        };
+        let earlier: HashSet<Oid> = commits.iter().map(|commit| commit.oid).collect();
+        commits.extend(
+            found
+                .into_iter()
+                .filter(|commit| !earlier.contains(&commit.oid)),
+        );
+    }
+    Ok(commits)
+}
+
+fn tips_delay(state: &FakeState, tips: &[Oid]) -> Duration {
+    tips.iter()
+        .filter_map(|tip| state.delays.get(tip).copied())
+        .max()
+        .unwrap_or_default()
+}
+
 /// A log cursor over [`FakeState::commits`]: it remembers how many commits it handed out.
 struct FakeLogCursor {
     repository: FakeRepository,
-    tip: Oid,
+    tips: Vec<Oid>,
+    skipped: Vec<SkippedTip>,
     position: Mutex<usize>,
 }
 
 impl LogCursorReading for FakeLogCursor {
     fn next(&self, limit: usize) -> ReadResult<Vec<CommitSummary>> {
         let mut position = self.position.lock().unwrap_or_else(PoisonError::into_inner);
-        let page = self.repository.log_page(self.tip, *position, limit)?;
+        let page = self.repository.log_page(&self.tips, *position, limit)?;
         *position += page.len();
         Ok(page)
+    }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
     }
 }
 
@@ -840,7 +912,8 @@ impl LogCursorReading for FakeLogCursor {
 /// [`FakeState::commits`].
 struct FakeHistoryWalk {
     repository: FakeRepository,
-    tip: Oid,
+    tips: Vec<Oid>,
+    skipped: Vec<SkippedTip>,
     filter: CommitFilter,
     position: Mutex<usize>,
 }
@@ -854,16 +927,20 @@ impl HistoryWalkReading for FakeHistoryWalk {
             ..CommitFilter::default()
         };
         let page = match &self.filter.path {
-            Some(path) if self.filter == path_only => {
-                self.repository.path_page(self.tip, path, *position, take)?
-            }
+            Some(path) if self.filter == path_only => self
+                .repository
+                .path_page(&self.tips, path, *position, take)?,
             Some(_) | None => {
                 self.repository
-                    .search_page(self.tip, &self.filter, *position, take)?
+                    .search_page(&self.tips, &self.filter, *position, take)?
             }
         };
         *position += page.scanned;
         Ok(page)
+    }
+
+    fn skipped(&self) -> &[SkippedTip] {
+        &self.skipped
     }
 }
 

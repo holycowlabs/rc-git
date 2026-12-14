@@ -239,7 +239,15 @@ fn settings_lists_approved_hosts_and_removes_the_selection(cx: &mut TestAppConte
     let shared: Arc<dyn HostKeyStore> = store.clone();
     let accounts = GitHubAccounts::new(Arc::new(MemorySettings::new()));
     let tokens = Arc::new(MemoryApiTokenStore::new());
-    let view = cx.new(|cx| SettingsView::new(shared, accounts, tokens, cx));
+    let view = cx.new(|cx| {
+        SettingsView::new(
+            Arc::new(MemorySettings::new()),
+            shared,
+            accounts,
+            tokens,
+            cx,
+        )
+    });
     assert_eq!(
         cx.read(|cx| view.read(cx).hosts()),
         ["a.example", "github.com", "gitlab.com"]
@@ -284,7 +292,15 @@ fn settings_lists_github_accounts_and_signs_the_selected_one_out(cx: &mut TestAp
     }
     let host_keys: Arc<dyn HostKeyStore> = Arc::new(MemoryHostKeyStore::new());
     let store = Arc::clone(&tokens);
-    let view = cx.new(|cx| SettingsView::new(host_keys, accounts, store, cx));
+    let view = cx.new(|cx| {
+        SettingsView::new(
+            Arc::new(MemorySettings::new()),
+            host_keys,
+            accounts,
+            store,
+            cx,
+        )
+    });
     let pane = cx.read(|cx| view.read(cx).github().clone());
     assert_eq!(
         cx.read(|cx| pane.read(cx).rows()),
@@ -444,7 +460,7 @@ fn the_tree_selection_follows_a_file_opened_elsewhere(cx: &mut TestAppContext) {
         .update(cx, |model, cx| model.open_path("README.md", None, cx))
         .detach();
     wait_until(cx, |cx| tree_selection(&window, cx).as_deref() == Some("2"));
-    cx.run_until_parked();
+    wait_until(cx, |cx| opened(&window, cx).as_deref() == Some("README.md"));
     assert_eq!(
         fake.state().read_blob_calls,
         reads + 1,

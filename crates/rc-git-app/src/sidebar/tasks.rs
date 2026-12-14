@@ -291,7 +291,7 @@ impl Render for TaskSection {
 }
 
 /// One line of text that ends in an ellipsis when the row is too narrow.
-fn line(text: String, size: gpui::Pixels, color: Hsla) -> Div {
+fn line(text: String, size: gpui::Rems, color: Hsla) -> Div {
     div()
         .text_size(size)
         .text_color(color)

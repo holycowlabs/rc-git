@@ -14,7 +14,9 @@ rc-git-mac        Live macOS implementations of those traits. The only `unsafe`.
   rc-git-core       gix wrapper. Repository pool, refs, trees, blobs, log, revision parsing,
                     diff, blame, worktree status, stash listing.
 rc-git-cli        Beside the app crates, on core, guard and highlight; on kit and mac for
-                  `auth` and `pr`, which share the app's GitHub accounts and keychain items.
+                  `auth` and `pr`, which share the app's GitHub accounts and keychain items,
+                  and for `dump`, which runs the app's browser model without a window; on
+                  app for `render`, which draws the app's window off screen.
 ```
 
 `rc-git-cli` sits beside the app crates on top of the core, the guard and the highlighter, and gives
@@ -95,6 +97,35 @@ fast-forward pull, push — through `RepositoryActions` (`repository_actions`), 
 `Cancel`, the only way to stop a thread blocked inside a transfer. The window runs the other
 guarded actions the same way and refreshes the change list afterwards.
 
+## Dumping a tab
+
+`rc-git dump` prints what a new tab on a repository shows, for agents that check a change to
+the app as text. It does not repeat the app's decisions: `rc_git_kit::dump` creates a
+`BrowserModel` in a windowless GPUI app (`gpui_platform::headless`), attaches the repository the
+way a window does, and reads the result through the same kit functions the views call: the
+banner (`BranchBanner::browsing`) and the tree's top level (`BrowserModel::dir_rows`, `FileTree`,
+the hidden-files filter) in Files; the ref list (`ref_filter::ref_rows` with the folder tree
+state the sidebar saved for the repository, `RefTreeStore`, so collapsed folders and hidden refs
+show as they do in the window) and the first history page in History. Each list is cut to `--rows` (default 40), as a window that tall would show, and
+nothing past the first history page is read. The CLI only formats the values as text or JSON.
+Every ref list row prints the same six tab-separated columns: the row (`section`, `folder` or
+`ref`), its depth, `shown` or `hidden`, `open` or `closed` for a section or folder and the ref
+kind for a ref, `*` on the current row, and the name. A ref prints its full short name
+(`origin/main`), not the last part the sidebar draws, so a script can pick it by name.
+
+## Rendering a tab
+
+`rc-git render` saves the app's own window for a new tab as a PNG. `rc-git-app` is a library plus
+the `RCGit` binary (`main.rs` only calls `rc_git_app::run`), and its `render` feature adds
+`rc_git_app::render`: a `HeadlessAppContext` with CoreText and the Metal headless renderer opens
+the repository through `Shell::open`, as a launch does, then captures the window until the
+picture is the same five times in a row (fifty when the model never reports the view ready, such
+as an unborn HEAD), within 20 s. GPUI has the headless window and the screenshot only under its
+`test-support` feature, so `render` turns that on; the CLI enables `render`, and
+`scripts/build-app.sh` builds `-p rc-git-app` alone, so the RCGit bundle never carries it.
+Settings are read from the app's store (or `--config-path`) through a layer that keeps every
+write in memory: the window saves recents, tabs and its frame, and none of that reaches disk.
+
 ## Opening a repository
 
 `Repository::open` calls `gix::ThreadSafeRepository::open_opts` with
@@ -109,6 +140,15 @@ makes `Repository` `Send + Sync`.
 
 Opening costs a few reads: `HEAD`, `config`, the pack index headers. Packs are memory-mapped
 on demand.
+
+The app and the CLI open through `Repository::discover`, so a folder anywhere inside a
+repository opens that repository, as `git` finds it from a subfolder. It walks up from the folder
+with `gix::discover::upwards_opts`, which only checks each parent for a `.git` entry or a bare
+repository layout: no git config, and no environment but `$HOME`. It stops at the first repository (a submodule
+folder gives the submodule), at the edge of the folder's filesystem, and below `$HOME`: a
+repository at the home folder itself opens only when home is the folder given. The root it finds
+then goes through `Repository::open` with every check above. Tabs, recents and saved tabs record
+that root, so two folders of one repository share one tab. Guarded actions open the root alone.
 
 ## Selecting a ref
 
@@ -187,8 +227,8 @@ next step and goes on to it. What a tab reports during a restore is not recorded
 | decoded objects | object id | gix, per pooled handle | never; LRU past 32 MiB per handle, whatever the repository's config says |
 | pack delta bases | object id | gix, per pooled handle | never; LRU past 32 MiB per handle, whatever the repository's config says |
 | directory listings | tree id | `TreeStore` in rc-git-kit | on `attach`; least recently used evicted past 100,000 children |
-| history pages | tip id | `BrowserModel` | on `attach`; 4 most recent tips kept |
-| path-scoped history pages | tip id and path | `BrowserModel` | on `attach`; 4 most recent kept |
+| history pages | tip set | `BrowserModel` | on `attach`; 4 most recent tips kept |
+| path-scoped history pages | tip set and path | `BrowserModel` | on `attach`; 4 most recent kept |
 | flattened file lists (path search) | root tree id | `BrowserModel` | on `attach`; 2 most recent roots kept |
 | syntax spans | blob id | `HighlightStore`, owned by `BrowserModel` | on `attach`; least recently used evicted past 16 files or 1,500,000 spans |
 | import links | blob id | `HighlightStore` | on `attach`, and with the blob's spans |

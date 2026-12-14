@@ -49,6 +49,8 @@ fn track_rebuild(board: &Entity<BackgroundTasks>, state: &UpdateState, cx: &mut 
 pub struct BuildInfo {
     /// What `scripts/build-app.sh` stamped.
     pub build: AppBuild,
+    /// What a relaunched build is started with: this one's `--config-path`.
+    pub relaunch_args: Vec<String>,
 }
 
 impl Global for BuildInfo {}
@@ -91,7 +93,12 @@ impl Updater {
         window: WindowSlot,
         cx: &mut Context<Shell>,
     ) -> Option<Self> {
-        let environment = LiveUpdateEnvironment::new(&build, hooks)?;
+        let relaunch_args = cx
+            .try_global::<BuildInfo>()
+            .map(|info| info.relaunch_args.clone())
+            .unwrap_or_default();
+        let environment =
+            LiveUpdateEnvironment::new(&build, hooks)?.with_relaunch_args(relaunch_args);
         let stamp = build.clone();
         let model = cx.new(|cx| UpdateModel::new(stamp, Rc::new(environment), cx));
         let diagnostics = cx.subscribe(&model, |_, _, event: &UpdateEvent, _| {

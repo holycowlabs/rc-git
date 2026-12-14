@@ -34,7 +34,7 @@ pub const FIND_IN_REPOSITORY_TITLE: &str = "Find in Repository\u{2026}";
 pub const SEARCH_COMMITS_TITLE: &str = "Search Commits";
 
 /// Every key binding in the main menu, in menu order.
-pub const SHORTCUTS: [MenuShortcut; 44] = [
+pub const SHORTCUTS: [MenuShortcut; 45] = [
     shortcut("settings", "Settings\u{2026}", "cmd-,"),
     shortcut("hide_app", "Hide", "cmd-h"),
     shortcut("hide_others", "Hide Others", "cmd-alt-h"),
@@ -73,6 +73,7 @@ pub const SHORTCUTS: [MenuShortcut; 44] = [
     shortcut("back", "Back", "cmd-["),
     shortcut("forward", "Forward", "cmd-]"),
     shortcut("show_hidden_files", "Show Hidden Files", "cmd-shift-."),
+    shortcut("show_all_branches", "Show All Branches", "cmd-alt-a"),
     shortcut("show_blame", "Show Blame", "cmd-alt-b"),
     shortcut("file_history", "History of This File", "cmd-alt-y"),
     shortcut("search_commits", SEARCH_COMMITS_TITLE, "cmd-shift-f"),
@@ -87,6 +88,22 @@ pub const SHORTCUTS: [MenuShortcut; 44] = [
     shortcut("minimize", "Minimize", "cmd-m"),
     shortcut("previous_tab", "Show Previous Tab", "cmd-shift-["),
     shortcut("next_tab", "Show Next Tab", "cmd-shift-]"),
+];
+
+/// View > Zoom In, Zoom Out and Actual Size, which the Swift app never had, so they stay out
+/// of [`SHORTCUTS`], the table that matches it entry for entry. The menu shows these chords.
+pub const ZOOM_SHORTCUTS: [MenuShortcut; 3] = [
+    shortcut("zoom_in", "Zoom In", "cmd-="),
+    shortcut("zoom_out", "Zoom Out", "cmd--"),
+    shortcut("actual_size", "Actual Size", "cmd-0"),
+];
+
+/// Second chords for the zoom commands, bound after [`ZOOM_SHORTCUTS`] so the menu keeps
+/// showing the Command ones: the menu shows a command's first binding.
+pub const ZOOM_ALIASES: [MenuShortcut; 3] = [
+    shortcut("zoom_in", "Zoom In", "ctrl-="),
+    shortcut("zoom_out", "Zoom Out", "ctrl--"),
+    shortcut("actual_size", "Actual Size", "ctrl-0"),
 ];
 
 /// The binding for command `id`, `None` for an id the table lacks.

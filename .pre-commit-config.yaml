@@ -45,3 +45,10 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+      - id: commit-subject
+        name: commit subjects are conventional commits
+        entry: scripts/commit-subject-check.sh
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true

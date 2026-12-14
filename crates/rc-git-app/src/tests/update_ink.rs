@@ -21,6 +21,7 @@ fn build() -> AppBuild {
         commit: Some("a3f91c2d4e5f".to_owned()),
         dirty: true,
         build_date: rc_git_kit::app_build::BuildDate::parse("2026-09-19T11:02:03Z"),
+        label: None,
     }
 }
 
@@ -28,7 +29,10 @@ fn build() -> AppBuild {
 fn the_update_window_puts_ink_on_the_page() {
     let (mut cx, shell) = headless(markdown_repo(), Arc::new(MemoryHostKeyStore::new()));
     cx.update(|cx| {
-        cx.set_global(BuildInfo { build: build() });
+        cx.set_global(BuildInfo {
+            build: build(),
+            relaunch_args: Vec::new(),
+        });
     });
     cx.update(|cx| shell.update(cx, Shell::rebuild_now));
     let model = cx.update(|cx| shell.read(cx).updater().map(crate::update::Updater::model));

@@ -29,11 +29,17 @@ fn stamped_build(source_root: Option<&str>) -> AppBuild {
         commit: Some("a3f91c2d4e5f".to_owned()),
         dirty: false,
         build_date: None,
+        label: None,
     }
 }
 
 fn stamp(cx: &mut TestAppContext, build: AppBuild) {
-    cx.update(|cx| cx.set_global(BuildInfo { build }));
+    cx.update(|cx| {
+        cx.set_global(BuildInfo {
+            build,
+            relaunch_args: Vec::new(),
+        });
+    });
 }
 
 #[gpui::test]

@@ -27,11 +27,12 @@ use rc_git_kit::platform::stores::SubviewFrame;
 use rc_git_kit::window_geometry::{SplitAxis, split_frames};
 
 use crate::app::Tab;
-use crate::diff::{DiffContent, RowPrefix};
+use crate::diff::{DiffContent, DiffView, RowPrefix};
 use crate::history::{DetailTab, HistoryPane, TYPING_PAUSE};
-use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory};
+use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory, ShowHistory, ToggleAllBranches};
 use crate::tests::support::{
-    Harness, MAIN_COMMIT, harness, harness_with, open_settled, repo, wait_until,
+    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness, harness_with, harness_with_worktrees,
+    open_settled, repo, wait_until,
 };
 use crate::window::RepoWindow;
 
@@ -335,7 +336,72 @@ fn a_row_prefix_is_built_for_each_row_drawn(cx: &mut TestAppContext) {
             view.selected_text()
         })
     });
-    assert!(copied.starts_with("@@ -1,1 +1,1 @@\n line 0\n-line 1\n+line 2\n"));
+    assert!(copied.starts_with("line 0\nline 1\nline 2\n"), "{copied}");
+}
+
+fn diff_view_showing(
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<DiffView>, VisualTestContext) {
+    cx.update(gpui_component::init);
+    let window = cx.add_window(|_, cx| DiffView::new(cx));
+    let view = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    view.update(&mut visual, |view, cx| {
+        view.set_content(DiffContent::Hunks(hunks(lines).into()), cx);
+    });
+    visual.run_until_parked();
+    (view, visual)
+}
+
+fn left_press(shift: bool) -> gpui::MouseDownEvent {
+    gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: gpui::Point::default(),
+        modifiers: gpui::Modifiers {
+            shift,
+            ..gpui::Modifiers::default()
+        },
+        click_count: 1,
+        first_mouse: false,
+    }
+}
+
+#[gpui::test]
+fn a_shift_press_with_nothing_selected_selects_nothing(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.press(5, &left_press(true), cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "");
+}
+
+#[gpui::test]
+fn a_right_click_selects_its_whole_row(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.context_press(3, cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "line 2");
+}
+
+#[gpui::test]
+fn a_right_click_inside_the_selection_keeps_it(cx: &mut TestAppContext) {
+    let (view, mut visual) = diff_view_showing(10, cx);
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.select_all(cx);
+            view.context_press(3, cx);
+            view.selected_text()
+        })
+    });
+    assert!(copied.starts_with("line 0\nline 1\n"), "{copied}");
 }
 
 #[gpui::test]
@@ -580,6 +646,28 @@ fn the_date_column_opens_fitted_and_a_drag_widens_and_saves_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn zooming_in_widens_the_author_column_and_refits_the_date(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let date = width_of(&mut visual, "date-column");
+    harness.shell.update(&mut visual, |shell, cx| {
+        for _ in 0..10 {
+            shell.zoom_in(cx);
+        }
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        width_of(&mut visual, "author-column").to_bits(),
+        (HISTORY_AUTHOR_WIDTH * 2.0).to_bits()
+    );
+    assert!(width_of(&mut visual, "date-column") > date * 1.5);
+}
+
+#[gpui::test]
 fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[("/repo/a", history_repo(3))], &settings);
@@ -603,4 +691,100 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
         None,
         "a click is not a drag, so the column keeps following its fitted width"
     );
+}
+
+fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
+    cx.read(|cx| {
+        model
+            .read(cx)
+            .history()
+            .iter()
+            .map(|commit| commit.title.clone())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn all_branches_lists_a_second_branch_until_the_sidebar_hides_it(cx: &mut TestAppContext) {
+    let fake = history_repo(3);
+    fake.state().commits.insert(
+        oid(FEATURE_COMMIT),
+        vec![commit_summary(oid(FEATURE_COMMIT), &[], "feature 0")],
+    );
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[("/repo/a", fake.clone())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let model = model(&window, cx);
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| window.read(cx).mode()),
+        ContentMode::History,
+        "turning it on from Files opens History"
+    );
+    assert!(cx.read(|cx| harness.shell.read(cx).menu_state(cx).all_branches));
+    wait_until(cx, |cx| {
+        history_titles(&model, cx).contains(&"feature 0".to_owned())
+    });
+    assert_eq!(history_titles(&model, cx).len(), 4);
+
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| refs.toggle_hidden(1, cx));
+    wait_until(cx, |cx| {
+        cx.read(|cx| model.read(cx).history_complete()) && history_titles(&model, cx).len() == 3
+    });
+    assert!(!history_titles(&model, cx).contains(&"feature 0".to_owned()));
+
+    let harness = harness_with(cx, &[("/repo/a", fake)], &settings);
+    let reopened = open_settled(&harness, cx, "/repo/a");
+    assert!(
+        cx.read(|cx| reopened.read(cx).shows_all_branches(cx)),
+        "the switch survives a relaunch"
+    );
+}
+
+#[gpui::test]
+fn all_branches_follows_a_switch_in_another_tab_of_the_same_repository(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/a", repo()), ("/repo/b", repo())],
+        &[("/repo/a-wt", "/repo/a")],
+        &settings,
+    );
+    let main = open_settled(&harness, cx, "/repo/a");
+    let linked = open_settled(&harness, cx, "/repo/a-wt");
+    let other = open_settled(&harness, cx, "/repo/b");
+    let shows = |window: &Entity<RepoWindow>, cx: &TestAppContext| {
+        cx.read(|cx| window.read(cx).shows_all_branches(cx))
+    };
+    let main_tab = harness.shell.read_with(cx, |shell, _| {
+        shell
+            .windows()
+            .iter()
+            .find(|tab| tab.view == main)
+            .cloned()
+            .unwrap_or_else(|| panic!("{} tabs", shell.windows().len()))
+    });
+    let mut visual = VisualTestContext::from_window(main_tab.handle.into(), cx);
+
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert!(shows(&main, cx));
+    assert!(shows(&linked, cx), "the other worktree's tab follows");
+    assert!(
+        !shows(&other, cx),
+        "another repository keeps its own switch"
+    );
+    assert_eq!(
+        cx.read(|cx| linked.read(cx).mode()),
+        ContentMode::Files,
+        "only the tab that switched opens History"
+    );
+
+    visual.dispatch_action(ToggleAllBranches);
+    visual.run_until_parked();
+    assert!(!shows(&linked, cx), "turning it off follows too");
 }

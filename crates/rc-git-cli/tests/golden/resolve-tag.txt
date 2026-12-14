@@ -1,0 +1,3 @@
+$ rc-git resolve <repo> v1.0
+exit: 0
+<v1.0>

@@ -55,6 +55,65 @@ fn head_prints_ref_and_commit() {
 }
 
 #[test]
+fn a_folder_inside_the_repository_names_it_absolute_or_relative() {
+    let fx = Fixture::standard();
+    let expected = format!("refs/heads/main\t{}\n", fx.rev_parse("HEAD"));
+    let inside = fx.path().join("src");
+    let absolute = rc_git(&["head", inside.to_str().unwrap()]);
+    assert!(absolute.status.success(), "{absolute:?}");
+    assert_eq!(stdout(&absolute), expected);
+    for (cwd, repo) in [
+        (fx.path(), "src"),
+        (inside.as_path(), "."),
+        (inside.as_path(), ".."),
+    ] {
+        let out = rc_git_command()
+            .current_dir(cwd)
+            .args(["head", repo])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{repo} from {}: {out:?}",
+            cwd.display()
+        );
+        assert_eq!(stdout(&out), expected);
+    }
+
+    let outside = Fixture::empty_dir();
+    let linked = outside.path().join("linked");
+    fx.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt",
+        linked.to_str().unwrap(),
+    ]);
+    let out = rc_git_command()
+        .current_dir(&linked)
+        .args(["head", "src"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "src from a linked worktree: {out:?}");
+    assert_eq!(
+        stdout(&out),
+        format!("refs/heads/wt\t{}\n", fx.rev_parse("HEAD"))
+    );
+}
+
+#[test]
+fn a_remote_verb_runs_from_a_folder_inside_the_repository() {
+    let fx = Fixture::standard();
+    fx.git(&["config", "branch.main.remote", "."]);
+    fx.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    let inside = fx.path().join("src");
+    let out = rc_git(&["fetch", inside.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("fetch\t.\tup to date"), "{out:?}");
+}
+
+#[test]
 fn refs_lists_kind_short_name_oid_full_name() {
     let fx = Fixture::standard();
     let path = fx.path().to_str().unwrap();
@@ -2095,9 +2154,14 @@ fn interrupting_a_stalled_fetch_exits_130() {
     assert_eq!(out.status.code(), Some(130), "{}", stderr(&out));
 }
 
-/// Opens the FIFO at `path` for writing on a helper thread and waits up to `limit` for a
-/// reader: the open returns only once another process has opened it to read.
-fn await_fifo_reader(path: &std::path::Path, limit: std::time::Duration) -> std::fs::File {
+/// Opens the FIFO at `path` for writing on a helper thread and waits for `child` to open it to
+/// read: the open returns only once another process has. Fails at once, with the child's
+/// stderr, if the child exits first; `hang_limit` only bounds a child that never gets there.
+fn await_fifo_reader(
+    path: &std::path::Path,
+    child: &mut std::process::Child,
+    hang_limit: std::time::Duration,
+) -> std::fs::File {
     let (opened, writer) = std::sync::mpsc::channel();
     let path = path.to_owned();
     std::thread::spawn(move || {
@@ -2105,7 +2169,28 @@ fn await_fifo_reader(path: &std::path::Path, limit: std::time::Duration) -> std:
         let file = std::fs::OpenOptions::new().write(true).open(&path);
         drop(opened.send(file));
     });
-    writer.recv_timeout(limit).unwrap().unwrap()
+    let deadline = std::time::Instant::now() + hang_limit;
+    loop {
+        match writer.recv_timeout(std::time::Duration::from_millis(50)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            opened => return opened.unwrap().unwrap(),
+        }
+        let exited = child.try_wait().unwrap();
+        let mut err = String::new();
+        if exited.is_some()
+            && let Some(mut stderr) = child.stderr.take()
+        {
+            std::io::Read::read_to_string(&mut stderr, &mut err).unwrap();
+        }
+        assert!(
+            exited.is_none(),
+            "the child exited ({exited:?}) before opening the FIFO: {err}"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the child never opened the FIFO within {hang_limit:?}"
+        );
+    }
 }
 
 #[test]
@@ -2134,7 +2219,7 @@ fn second_signal_ends_a_step_that_ignores_the_first() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let _held_open = await_fifo_reader(&config, std::time::Duration::from_secs(10));
+    let _held_open = await_fifo_reader(&config, &mut child, std::time::Duration::from_secs(120));
 
     send_signal(child.id(), "INT");
     std::thread::sleep(std::time::Duration::from_secs(1));
@@ -2556,4 +2641,375 @@ fn highlight_and_links_print_spans_and_honor_the_app_limit() {
     assert!(stderr(&out).contains("no language"), "{}", stderr(&out));
     let out = rc_git(&["highlight", path, "HEAD", "src/missing.rs"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+}
+
+#[test]
+fn a_config_path_on_a_repository_command_is_a_usage_error() {
+    let fx = Fixture::standard();
+    let path = fx.path().to_str().unwrap();
+    let out = rc_git(&["--config-path", path, "head", path]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("--config-path applies only to auth, pr, dump and render")
+    );
+}
+
+/// `dump` on the standard fixture with a scratch `--config-path`, so the app's own settings
+/// never decide what it shows.
+fn dump(fx: &Fixture, args: &[&str]) -> Output {
+    let config = Fixture::empty_dir();
+    let mut all = vec![
+        "--config-path",
+        config.path().to_str().unwrap(),
+        "dump",
+        fx.path().to_str().unwrap(),
+    ];
+    all.extend_from_slice(args);
+    rc_git(&all)
+}
+
+#[test]
+fn dump_prints_what_a_new_tab_shows_in_files() {
+    let fx = Fixture::standard();
+    fx.write("alpha.txt", b"changed\n");
+    let out = dump(&fx, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "view\tfiles\n\
+         banner\tWorking Tree\ton main\n\
+         tree\ttree\t-\tdocs\n\
+         tree\ttree\t-\tsrc\n\
+         tree\tblob\tM\talpha.txt\n\
+         tree\tblob\t-\tbin.dat\n\
+         tree\tlink\t-\tlink\n\
+         tree\tblob\t-\tREADME.md\n\
+         tree\tblob\t-\tZeta.txt\n"
+    );
+}
+
+#[test]
+fn dump_prints_the_ref_list_and_history_and_what_the_row_limit_left_out() {
+    let fx = Fixture::standard();
+    let out = dump(&fx, &["--view", "history", "--rows", "7"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let main = fx.rev_parse("main");
+    let first = fx.rev_parse("main~1");
+    assert_eq!(
+        stdout(&out),
+        format!(
+            "view\thistory\n\
+             ref\t0\tshown\tworktree\t*\tWorking Tree\n\
+             section\t0\tshown\topen\t-\tBranches\n\
+             ref\t1\tshown\tbranch\t-\tfeature\n\
+             ref\t1\tshown\tbranch\t-\tmain\n\
+             section\t0\tshown\topen\t-\tRemotes\n\
+             folder\t1\tshown\topen\t-\torigin\n\
+             ref\t2\tshown\tremote\t-\torigin/main\n\
+             more\trefs\t3\tcomplete\n\
+             commit\t{}\t2024-01-03 00:00\tTest Author\t{COMMIT_2_TITLE}\n\
+             commit\t{}\t2024-01-01 00:00\tTest Author\t{COMMIT_1_TITLE}\n",
+            &main[..7],
+            &first[..7]
+        )
+    );
+}
+
+#[test]
+fn dump_draws_the_ref_list_with_the_tree_state_the_app_saved() {
+    use rc_git_kit::platform::settings::SettingsStore as _;
+    use rc_git_kit::platform::stores::RefTreeStore;
+    use rc_git_kit::ref_tree::RefTreeState;
+
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let config_path = config.path().to_str().unwrap();
+    let settings = std::sync::Arc::new(
+        rc_git_mac::config_dir::ConfigDir::open(config_path)
+            .unwrap()
+            .settings()
+            .unwrap(),
+    );
+    let common_dir = rc_git_kit::canonical_path::resolve(&fx.path().join(".git"));
+    let mut state = RefTreeState::default();
+    state.toggle_collapsed("Branches/");
+    state.toggle_hidden("Tags/v0.9");
+    RefTreeStore::new(settings.clone(), &common_dir.to_string_lossy())
+        .save(&state)
+        .unwrap();
+    settings.synchronize().unwrap();
+
+    let repo = fx.path().to_str().unwrap();
+    let out = rc_git(&[
+        "--config-path",
+        config_path,
+        "dump",
+        repo,
+        "--view",
+        "history",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let refs: Vec<&str> = std::str::from_utf8(&out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("commit\t") && !line.starts_with("view\t"))
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            "ref\t0\tshown\tworktree\t*\tWorking Tree",
+            "section\t0\tshown\tclosed\t-\tBranches",
+            "section\t0\tshown\topen\t-\tRemotes",
+            "folder\t1\tshown\topen\t-\torigin",
+            "ref\t2\tshown\tremote\t-\torigin/main",
+            "section\t0\tshown\topen\t-\tTags",
+            "ref\t1\thidden\ttag\t-\tv0.9",
+            "ref\t1\tshown\ttag\t-\tv1.0",
+        ]
+    );
+}
+
+#[test]
+fn dump_json_carries_the_same_rows_with_full_ids() {
+    let fx = Fixture::standard();
+    let out = dump(&fx, &["--view", "history", "--rows", "1", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "view": "history",
+            "banner": null,
+            "tree": null,
+            "refs": {
+                "rows": [{
+                    "row": "ref",
+                    "kind": "worktree",
+                    "name": "Working Tree",
+                    "full_name": null,
+                    "depth": 0,
+                    "hidden": false,
+                    "current": true,
+                }],
+                "more": 9,
+                "complete": true,
+            },
+            "history": {
+                "rows": [{
+                    "oid": fx.rev_parse("main"),
+                    "time": 1_704_240_000,
+                    "author": "Test Author",
+                    "title": COMMIT_2_TITLE,
+                }],
+                "more": 1,
+                "complete": true,
+            },
+            "errors": [],
+        })
+    );
+
+    let tree = dump(&fx, &["--view", "history", "--rows", "7", "--json"]);
+    let value: serde_json::Value = serde_json::from_slice(&tree.stdout).unwrap();
+    assert_eq!(
+        value["refs"]["rows"].as_array().unwrap()[4..],
+        [
+            serde_json::json!({
+                "row": "section",
+                "name": "Remotes",
+                "depth": 0,
+                "expanded": true,
+                "hidden": false,
+            }),
+            serde_json::json!({
+                "row": "folder",
+                "name": "origin",
+                "depth": 1,
+                "expanded": true,
+                "hidden": false,
+            }),
+            serde_json::json!({
+                "row": "ref",
+                "kind": "remote",
+                "name": "origin/main",
+                "full_name": "refs/remotes/origin/main",
+                "depth": 2,
+                "hidden": false,
+                "current": false,
+            }),
+        ]
+    );
+
+    let files = dump(&fx, &["--rows", "1", "--json"]);
+    let value: serde_json::Value = serde_json::from_slice(&files.stdout).unwrap();
+    assert_eq!(
+        value["tree"],
+        serde_json::json!({
+            "rows": [{ "name": "docs", "kind": "tree", "status": null }],
+            "more": 6,
+            "complete": true,
+        })
+    );
+    assert_eq!(
+        value["banner"],
+        serde_json::json!({ "title": "Working Tree", "detail": "on main" })
+    );
+}
+
+#[test]
+fn dump_rejects_a_bad_view_and_a_missing_repository() {
+    let fx = Fixture::standard();
+    let bad = dump(&fx, &["--view", "blame"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(stderr(&bad).contains("--view takes files or history, not 'blame'"));
+
+    let rows = dump(&fx, &["--rows", "many"]);
+    assert_eq!(rows.status.code(), Some(2));
+
+    let flag_first = rc_git(&["dump", "--json"]);
+    assert_eq!(flag_first.status.code(), Some(2));
+
+    let empty = Fixture::empty_dir();
+    let missing = rc_git(&["dump", empty.path().to_str().unwrap()]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("cannot open git repository at"));
+}
+
+#[test]
+fn dump_prints_an_error_the_tab_shows_and_exits_1() {
+    let fx = Fixture::standard();
+    let tree = fx.rev_parse("main^{tree}");
+    fx.remove(&format!(".git/objects/{}/{}", &tree[..2], &tree[2..]));
+    let out = dump(&fx, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("view\tfiles\nbanner\tWorking Tree\ton main\n"),
+        "{text}"
+    );
+    let error = text
+        .lines()
+        .find(|line| line.starts_with("error\t"))
+        .unwrap();
+    assert!(error.contains(&tree[..7]), "{text}");
+}
+
+/// `render` on the standard fixture with a scratch `--config-path`, writing into `out`.
+fn render(fx: &Fixture, config: &Fixture, out: &std::path::Path, args: &[&str]) -> Output {
+    let mut all = vec![
+        "--config-path",
+        config.path().to_str().unwrap(),
+        "render",
+        fx.path().to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    all.extend_from_slice(args);
+    rc_git(&all)
+}
+
+#[test]
+fn render_draws_the_same_png_twice_and_each_view_differently() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let first = shots.path().join("first.png");
+    let second = shots.path().join("second.png");
+    let history = shots.path().join("history.png");
+    for (out, args) in [
+        (&first, &[][..]),
+        (&second, &[][..]),
+        (&history, &["--view", "history"][..]),
+    ] {
+        let run = render(&fx, &config, out, args);
+        assert!(run.status.success(), "{}", stderr(&run));
+    }
+    let first = std::fs::read(first).unwrap();
+    assert!(first.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(first, std::fs::read(second).unwrap());
+    assert_ne!(first, std::fs::read(history).unwrap());
+}
+
+fn folder_bytes(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn render_saves_nothing_the_window_would() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let before = folder_bytes(config.path());
+    let run = render(&fx, &config, &shots.path().join("shot.png"), &[]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert_eq!(folder_bytes(config.path()), before);
+}
+
+#[test]
+fn render_rejects_a_missing_out_a_bad_view_and_a_missing_repository() {
+    let fx = Fixture::standard();
+    let repo = fx.path().to_str().unwrap();
+    let no_out = rc_git(&["render", repo]);
+    assert_eq!(no_out.status.code(), Some(2));
+    assert!(stderr(&no_out).contains("render needs --out <file.png>"));
+
+    let bad = rc_git(&["render", repo, "--out", "x.png", "--view", "blame"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(stderr(&bad).contains("--view takes files or history, not 'blame'"));
+
+    let flag_first = rc_git(&["render", "--out", "x.png"]);
+    assert_eq!(flag_first.status.code(), Some(2));
+
+    let empty = Fixture::empty_dir();
+    let missing = rc_git(&["render", empty.path().to_str().unwrap(), "--out", "x.png"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("cannot open git repository at"));
+}
+
+#[test]
+fn log_all_walks_every_branch_and_head_once() {
+    let fx = Fixture::standard();
+    let path = fx.path().to_str().unwrap();
+    fx.git(&["checkout", "-q", "-b", "side"]);
+    fx.write("side.txt", b"s\n");
+    fx.commit("side only", "2024-01-03T00:00:00Z");
+    fx.git(&["checkout", "-q", "--detach", "main"]);
+    fx.write("tagged.txt", b"t\n");
+    fx.commit("tag only", "2024-01-02T00:00:00Z");
+    fx.git(&["tag", "tagged-only"]);
+    fx.git(&["checkout", "-q", "--detach", "main"]);
+    fx.write("detached.txt", b"d\n");
+    fx.commit("detached only", "2024-01-04T00:00:00Z");
+
+    let one = stdout(&rc_git(&["log", path, "main"]));
+    assert!(!one.contains("side only"));
+    let all = stdout(&rc_git(&["log", path, "--all"]));
+    let titles: Vec<&str> = all
+        .lines()
+        .map(|l| l.rsplit('\t').next().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "detached only",
+            COMMIT_2_TITLE,
+            "side only",
+            "Feature work",
+            COMMIT_1_TITLE
+        ]
+    );
+
+    let paged = stdout(&rc_git(&["log", path, "--all", "-n", "1", "--skip", "1"]));
+    assert!(paged.ends_with(&format!("{COMMIT_2_TITLE}\n")));
+    let extra = rc_git(&["log", path, "--all", "main"]);
+    assert_eq!(extra.status.code(), Some(2));
 }

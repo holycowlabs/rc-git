@@ -365,7 +365,7 @@ fn the_fit_remembers_whether_it_applied() {
 
 #[test]
 fn history_columns_open_with_a_narrow_author_and_a_date_fitted_to_its_text() {
-    let columns = history_columns(SavedHistoryColumns::default(), 131.5);
+    let columns = history_columns(SavedHistoryColumns::default(), 131.5, 1.0);
     assert_eq!(
         columns,
         HistoryColumns {
@@ -377,13 +377,24 @@ fn history_columns_open_with_a_narrow_author_and_a_date_fitted_to_its_text() {
 }
 
 #[test]
+fn the_author_column_default_grows_with_the_text_zoom_but_a_dragged_width_does_not() {
+    let zoomed = history_columns(SavedHistoryColumns::default(), 131.5, 2.0);
+    assert_eq!(zoomed.author, HISTORY_AUTHOR_WIDTH * 2.0);
+    let saved = SavedHistoryColumns {
+        author: Some(160.0),
+        date: None,
+    };
+    assert_eq!(history_columns(saved, 131.5, 2.0).author, 160.0);
+}
+
+#[test]
 fn history_columns_keep_each_dragged_width_and_default_the_rest() {
     let saved = SavedHistoryColumns {
         author: Some(160.0),
         date: None,
     };
     assert_eq!(
-        history_columns(saved, 131.5),
+        history_columns(saved, 131.5, 1.0),
         HistoryColumns {
             author: 160.0,
             date: 131.5
@@ -393,7 +404,7 @@ fn history_columns_keep_each_dragged_width_and_default_the_rest() {
         author: None,
         date: Some(200.0),
     };
-    assert_eq!(history_columns(saved, 131.5).date, 200.0);
+    assert_eq!(history_columns(saved, 131.5, 1.0).date, 200.0);
 }
 
 #[test]
@@ -403,7 +414,7 @@ fn history_columns_never_open_under_their_floors() {
         date: None,
     };
     assert_eq!(
-        history_columns(saved, 0.0),
+        history_columns(saved, 0.0, 1.0),
         HistoryColumns {
             author: HISTORY_AUTHOR_MIN_WIDTH,
             date: HISTORY_DATE_MIN_WIDTH

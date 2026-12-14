@@ -67,6 +67,10 @@ step "bounded runner"
 scripts/tests/bounded.test.sh
 step "changelog check"
 scripts/tests/changelog-check.test.sh
+step "commit subject check"
+scripts/tests/commit-subject-check.test.sh
+step "dev loop"
+scripts/tests/dev.test.sh
 step "github actions"
 actionlint
 zizmor --offline .github
@@ -76,6 +80,15 @@ if grep -rln 'clippy::disallowed_methods' crates/rc-git-guard/src |
   grep -vE '^crates/rc-git-guard/src/actions/(write\.rs|remote\.rs|remote/)'; then
   echo 'error: a disallowed-methods opt-out sits outside actions/write.rs and actions/remote;' \
     'make the write a Writer method (see .claude/rules/guard.md)' >&2
+  exit 1
+fi
+step "debug log write funnel"
+# The app's one file write outside the guard is the debug log; process.rs holds the bounded
+# runner's spawn. Test files may plant fixtures.
+if grep -rln 'clippy::disallowed_methods' crates/rc-git-mac/src crates/rc-git-kit/src crates/rc-git-app/src |
+  grep -vE '^crates/rc-git-mac/src/(debug_log\.rs|process\.rs)$|(^|/)tests(\.rs|/)'; then
+  echo 'error: a disallowed-methods opt-out sits outside rc-git-mac/src/debug_log.rs;' \
+    'route the write through DebugLog or the guard (see docs/safety.md)' >&2
   exit 1
 fi
 step "curl confined to the GitHub client"

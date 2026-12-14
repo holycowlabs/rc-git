@@ -185,7 +185,7 @@ impl Repository {
                     if let Some(mapped) = map_change(&change) {
                         changes.push(mapped);
                     }
-                    Ok::<_, std::convert::Infallible>(Action::Continue(()))
+                    Ok(Action::Continue(()))
                 })
                 .map_err(object("diff trees", to))?;
             changes.sort_by(|a, b| a.path.cmp(&b.path));

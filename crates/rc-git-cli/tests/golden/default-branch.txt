@@ -1,0 +1,3 @@
+$ rc-git default-branch <repo>
+exit: 0
+main

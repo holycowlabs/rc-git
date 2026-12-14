@@ -50,7 +50,7 @@ impl BlameView {
         let theme = cx.theme();
         let range = &span.range;
         let date = blame_date(span.older_than, span.commit.author_time, self.offset_at);
-        let cell = |width: Option<gpui::Pixels>, text: String| {
+        let cell = |width: Option<gpui::Rems>, text: String| {
             let cell = div()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -89,7 +89,7 @@ impl BlameView {
 
     fn render_header(cx: &App) -> impl IntoElement {
         let theme = cx.theme();
-        let cell = |width: Option<gpui::Pixels>, text: &'static str| {
+        let cell = |width: Option<gpui::Rems>, text: &'static str| {
             let cell = div().child(text);
             match width {
                 Some(width) => cell.w(width).flex_none(),

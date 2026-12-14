@@ -255,6 +255,10 @@ pub enum Glyph {
     Task,
     /// A background task's stop control.
     StopTask,
+    /// A ref list node that shows; pressing it hides the node.
+    Shown,
+    /// A ref list node that is hidden; pressing it shows the node again.
+    Hidden,
 }
 
 /// The symbol an icon draws: a Lucide icon or a bundled Seti one, by asset path.
@@ -342,6 +346,8 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::OpenInBrowser => IconName::ExternalLink,
         Glyph::Task => IconName::SquareTerminal,
         Glyph::StopTask => IconName::Square,
+        Glyph::Shown => IconName::Eye,
+        Glyph::Hidden => IconName::EyeOff,
     }
 }
 
@@ -454,7 +460,9 @@ pub fn is_accented(glyph: Glyph) -> bool {
         | Glyph::CheckNeutral
         | Glyph::OpenInBrowser
         | Glyph::Task
-        | Glyph::StopTask => false,
+        | Glyph::StopTask
+        | Glyph::Shown
+        | Glyph::Hidden => false,
     }
 }
 
@@ -493,7 +501,7 @@ impl AssetSource for Assets {
 mod tests {
     use super::*;
 
-    const EVERY: [Glyph; 29] = [
+    const EVERY: [Glyph; 31] = [
         Glyph::File(FileIcon {
             name: "rust",
             tint: FileTint::Muted,
@@ -526,6 +534,8 @@ mod tests {
         Glyph::WrapLines,
         Glyph::ExpandDiff,
         Glyph::RestoreDiff,
+        Glyph::Shown,
+        Glyph::Hidden,
     ];
 
     /// An icon the asset source cannot load draws nothing, so a missing one would ship as a

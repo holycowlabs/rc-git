@@ -219,7 +219,9 @@ impl Fixture {
 
     /// A `git` command in the fixture with only the variables listed here: no global or system
     /// config, `HOME` inside the fixture, a fixed identity, signing off, and no credential or
-    /// host-key prompt, so a test fails instead of waiting on the terminal.
+    /// host-key prompt, so a test fails instead of waiting on the terminal. Automatic
+    /// maintenance is off: a detached `git maintenance` would otherwise keep writing to
+    /// `.git/objects` (its `maintenance.lock` comes and goes) while a template is copied.
     #[expect(
         clippy::disallowed_methods,
         reason = "test fixtures are built with the git CLI"
@@ -228,6 +230,7 @@ impl Fixture {
         let mut command = Command::new("git");
         command
             .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .args(args)
             .current_dir(self.dir.path())
             .env_clear()

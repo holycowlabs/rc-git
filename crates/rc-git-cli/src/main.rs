@@ -6,7 +6,9 @@
 //! `docs/performance.md` are checked without the GUI; the rows that run in Swift are not.
 
 mod auth;
+mod dump;
 mod pr;
+mod render;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -23,17 +25,41 @@ use rc_git_core::{
 };
 use rc_git_guard::actions::github::{GitHubError, is_escaped_on_one_line};
 use rc_git_guard::actions::{ActionError, Cancel};
+use rc_git_kit::launch_args::CONFIG_PATH;
+use rc_git_mac::ConfigDir;
 
 const USAGE: &str = "\
 usage: rc-git [--time] <command> <repo> [args]
-       rc-git auth login|status|logout [args]
-       rc-git [--time] pr list|view|checks|logs|diff|merge|auto-merge|rerun|delete-branch [args]
+       rc-git [--config-path <dir>] auth login|status|logout [args]
+       rc-git [--time] [--config-path <dir>] pr list|view|checks|logs|diff|merge|auto-merge|rerun|delete-branch [args]
+       rc-git [--time] [--config-path <dir>] dump <repo> [--view files|history] [--rows N] [--json]
+       rc-git [--time] [--config-path <dir>] render <repo> --out <file.png> [--view files|history]
+
+  --config-path <dir>  keep GitHub accounts and tokens apart from the app's own:
+                       settings in <dir>/settings.plist, tokens under a keychain service
+                       named after <dir>. <dir> must exist, be yours and be writable only by you;
+                       dump and render read the app settings they show from there too
+
+  dump    <repo> [--view files|history] [--rows N] [--json]
+                                          what a new tab on <repo> shows, from the app's own
+                                          model: files (default) is the banner and the tree's
+                                          top level, history the ref list and the first commits.
+                                          Each list stops at N rows (default 40), then prints
+                                          more<TAB>list<TAB>left out<TAB>complete|partial.
+                                          Dates are UTC. An error the tab shows prints
+                                          error<TAB>message and exits 1
+
+  render  <repo> --out <file.png> [--view files|history]
+                                          the app's own window for a new tab on <repo>, drawn
+                                          off screen once it stops changing and saved as a PNG.
+                                          Nothing the window would save is written
 
   head    <repo>                          branch and commit HEAD points to
   refs    <repo>                          every branch, remote branch, and tag
   ls      <repo> [rev] [path]             entries of a directory at a revision (default HEAD)
   cat     <repo> <rev> <path> [limit]     file contents; limit in bytes, default 8 MiB
   log     <repo> [rev] [-n N] [--skip N]  commits, newest first (default 20)
+  log     <repo> --all [-n N] [--skip N]  the same from every branch, remote branch and HEAD
   filelog <repo> <path> [rev] [-n N] [--max-scan N]  commits that changed a path
   search  <repo> [rev] [--message S] [--author S] [--since EPOCH] [--until EPOCH]
           [--path P] [-n N] [--max-scan N]  commits matching every given filter;
@@ -615,6 +641,10 @@ enum Command {
     Auth(Vec<String>),
     /// `rc-git pr …`, which names its repository after the verb, and whether to time it.
     Pr(Vec<String>, bool),
+    /// `rc-git dump <repo> …`, which reads through rc-git-kit's model, and whether to time it.
+    Dump(String, Vec<String>, bool),
+    /// `rc-git render <repo> …`, which draws the app's window, and whether to time it.
+    Render(String, Vec<String>, bool),
 }
 
 /// Runs `auth` and writes what it printed, then reports a failure the way every verb does.
@@ -646,10 +676,18 @@ fn run_pr(args: &[String], time: bool) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let invocation = match parse(std::env::args_os().skip(1).collect()) {
+    let parsed = parse(std::env::args_os().skip(1).collect()).and_then(|(command, config)| {
+        if let Some(path) = config {
+            auth::use_config_dir(ConfigDir::open(&path).map_err(|error| error.to_string())?);
+        }
+        Ok(command)
+    });
+    let invocation = match parsed {
         Ok(Command::Run(invocation)) => invocation,
         Ok(Command::Auth(args)) => return run_auth(&args),
         Ok(Command::Pr(args, time)) => return run_pr(&args, time),
+        Ok(Command::Dump(repo, args, time)) => return dump::run(&repo, &args, time),
+        Ok(Command::Render(repo, args, time)) => return render::run(&repo, &args, time),
         Ok(Command::Help) => {
             if let Err(err) = io::stdout().lock().write_all(USAGE.as_bytes()) {
                 let _ = writeln!(io::stderr().lock(), "error: write usage to stdout: {err}");
@@ -840,18 +878,55 @@ fn error_line(err: &anyhow::Error) -> String {
 /// Splits argv into the verb, the repository path and the verb's arguments. The repository path
 /// is kept as raw bytes; every other word must be UTF-8, since revisions, flag values and tree
 /// paths are text to the core, so a word that is not is a usage error rather than a panic.
-fn parse(mut args: Vec<OsString>) -> std::result::Result<Command, String> {
+fn parse(mut args: Vec<OsString>) -> std::result::Result<(Command, Option<String>), String> {
     let wants_help = args
         .iter()
         .take_while(|arg| *arg != "--")
         .any(|arg| arg == "--help" || arg == "-h");
     if wants_help {
-        return Ok(Command::Help);
+        return Ok((Command::Help, None));
     }
-    let time = args.first().is_some_and(|a| a == "--time");
-    if time {
-        args.remove(0);
+    let (time, config) = take_globals(&mut args)?;
+    let command = parse_command(args, time)?;
+    if config.is_some() && matches!(command, Command::Run(_)) {
+        return Err(format!(
+            "{CONFIG_PATH} applies only to auth, pr, dump and render"
+        ));
     }
+    Ok((command, config))
+}
+
+fn take_globals(args: &mut Vec<OsString>) -> std::result::Result<(bool, Option<String>), String> {
+    let (mut time, mut config) = (false, None);
+    while let Some(first) = args.first().and_then(|arg| arg.to_str()) {
+        let value = if first == "--time" {
+            args.remove(0);
+            time = true;
+            continue;
+        } else if first == CONFIG_PATH {
+            args.remove(0);
+            if args.is_empty() {
+                return Err(format!("{CONFIG_PATH} needs a folder"));
+            }
+            utf8_arg(args.remove(0))?
+        } else if let Some(value) = first.strip_prefix(&format!("{CONFIG_PATH}=")) {
+            let value = value.to_owned();
+            args.remove(0);
+            value
+        } else {
+            break;
+        };
+        if value.is_empty() || value.starts_with('-') {
+            return Err(format!("{CONFIG_PATH} needs a folder"));
+        }
+        if config.replace(value).is_some() {
+            return Err(format!("{CONFIG_PATH} given more than once"));
+        }
+    }
+    Ok((time, config))
+}
+
+fn parse_command(mut args: Vec<OsString>, time: bool) -> std::result::Result<Command, String> {
     if args.first().is_some_and(|a| a == "auth") {
         let words = args
             .into_iter()
@@ -870,6 +945,29 @@ fn parse(mut args: Vec<OsString>) -> std::result::Result<Command, String> {
     }
     if args.len() < 2 {
         return Err("expected <command> <repo>".to_owned());
+    }
+    if let Some(verb) = args
+        .first()
+        .and_then(|a| a.to_str())
+        .filter(|a| matches!(*a, "dump" | "render"))
+        .map(str::to_owned)
+    {
+        let mut words = args
+            .into_iter()
+            .skip(1)
+            .map(utf8_arg)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let repo = words.remove(0);
+        if repo.starts_with('-') {
+            return Err(format!(
+                "{verb} needs <repo> before its flags, not '{repo}'"
+            ));
+        }
+        return Ok(if verb == "dump" {
+            Command::Dump(repo, words, time)
+        } else {
+            Command::Render(repo, words, time)
+        });
     }
     let command = utf8_arg(args.remove(0))?;
     let verb = Verb::parse(&command).ok_or_else(|| format!("unknown command '{command}'"))?;
@@ -909,12 +1007,16 @@ fn write_stdout(out: &[u8]) -> Result<()> {
 /// fails at a later step still reports the steps that already ran, as git does.
 fn run(invocation: &Invocation) -> Result<ExitCode> {
     let opened_at = Instant::now();
-    let repo = Repository::open(&invocation.repo)?;
+    let repo = Repository::discover(&invocation.repo)?;
+    let root = repo
+        .work_dir()
+        .unwrap_or_else(|| repo.git_dir())
+        .to_path_buf();
     let open_elapsed = opened_at.elapsed();
 
     let started_at = Instant::now();
     let mut out = Vec::new();
-    let result = dispatch(&repo, invocation, &mut out);
+    let result = dispatch(&repo, &root, invocation, &mut out);
     let command_elapsed = started_at.elapsed();
 
     let written = write_stdout(&out);
@@ -936,7 +1038,12 @@ fn run(invocation: &Invocation) -> Result<ExitCode> {
     Ok(code)
 }
 
-fn dispatch(repo: &Repository, invocation: &Invocation, out: &mut Vec<u8>) -> Result<ExitCode> {
+fn dispatch(
+    repo: &Repository,
+    root: &std::path::Path,
+    invocation: &Invocation,
+    out: &mut Vec<u8>,
+) -> Result<ExitCode> {
     match invocation.verb {
         Verb::Head => head(repo, &invocation.args, out),
         Verb::Refs => refs(repo, &invocation.args, out),
@@ -956,30 +1063,22 @@ fn dispatch(repo: &Repository, invocation: &Invocation, out: &mut Vec<u8>) -> Re
         Verb::Resolve => resolve(repo, &invocation.args, out),
         Verb::MergeBase => merge_base(repo, &invocation.args, out),
         Verb::DefaultBranch => default_branch(repo, &invocation.args, out),
-        Verb::Commit => commit_verb(repo, &invocation.repo, &invocation.args, out),
-        Verb::StashPush => stash_push_verb(&invocation.repo, &invocation.args, out),
-        Verb::StashApply => {
-            stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Apply, out)
-        }
-        Verb::StashPop => stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Pop, out),
-        Verb::StashDrop => {
-            stash_index_verb(&invocation.repo, &invocation.args, StashVerb::Drop, out)
-        }
-        Verb::Discard => discard_verb(&invocation.repo, &invocation.args, out),
-        Verb::Checkout => checkout_verb(&invocation.repo, &invocation.args, out),
-        Verb::BranchCreate => {
-            ref_create_verb(&invocation.repo, &invocation.args, RefSort::Branch, out)
-        }
-        Verb::TagCreate => ref_create_verb(&invocation.repo, &invocation.args, RefSort::Tag, out),
-        Verb::BranchDelete => {
-            ref_delete_verb(&invocation.repo, &invocation.args, RefSort::Branch, out)
-        }
-        Verb::TagDelete => ref_delete_verb(&invocation.repo, &invocation.args, RefSort::Tag, out),
-        Verb::PlanDelete => plan_delete_verb(&invocation.repo, &invocation.args, out),
-        Verb::Upstream => upstream_verb(&invocation.repo, &invocation.args, out),
+        Verb::Commit => commit_verb(repo, root, &invocation.args, out),
+        Verb::StashPush => stash_push_verb(root, &invocation.args, out),
+        Verb::StashApply => stash_index_verb(root, &invocation.args, StashVerb::Apply, out),
+        Verb::StashPop => stash_index_verb(root, &invocation.args, StashVerb::Pop, out),
+        Verb::StashDrop => stash_index_verb(root, &invocation.args, StashVerb::Drop, out),
+        Verb::Discard => discard_verb(root, &invocation.args, out),
+        Verb::Checkout => checkout_verb(root, &invocation.args, out),
+        Verb::BranchCreate => ref_create_verb(root, &invocation.args, RefSort::Branch, out),
+        Verb::TagCreate => ref_create_verb(root, &invocation.args, RefSort::Tag, out),
+        Verb::BranchDelete => ref_delete_verb(root, &invocation.args, RefSort::Branch, out),
+        Verb::TagDelete => ref_delete_verb(root, &invocation.args, RefSort::Tag, out),
+        Verb::PlanDelete => plan_delete_verb(root, &invocation.args, out),
+        Verb::Upstream => upstream_verb(root, &invocation.args, out),
         Verb::Highlight => highlight_verb(repo, &invocation.args, out),
         Verb::Links => links_verb(repo, &invocation.args, out),
-        Verb::Fetch | Verb::Pull | Verb::Push | Verb::Sync => remote_verb(invocation, out),
+        Verb::Fetch | Verb::Pull | Verb::Push | Verb::Sync => remote_verb(root, invocation, out),
     }
 }
 
@@ -1105,12 +1204,7 @@ fn refs(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCod
     split_args("refs", args, &[], &[])?.expect(0, 0, "no arguments")?;
     let listing = repo.refs()?;
     for entry in &listing.refs {
-        let kind = match entry.kind {
-            RefKind::LocalBranch => "branch",
-            RefKind::RemoteBranch => "remote",
-            RefKind::Tag => "tag",
-            RefKind::Other => "other",
-        };
+        let kind = ref_kind_name(entry.kind);
         writeln!(
             out,
             "{kind}\t{}\t{}\t{}",
@@ -1150,6 +1244,16 @@ fn ls(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode>
         Records::Lines.end_with_path(out, &entry.name);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The kind column `refs` and `dump` print.
+fn ref_kind_name(kind: RefKind) -> &'static str {
+    match kind {
+        RefKind::LocalBranch => "branch",
+        RefKind::RemoteBranch => "remote",
+        RefKind::Tag => "tag",
+        RefKind::Other => "other",
+    }
 }
 
 /// The kind column `ls` and `status` print.
@@ -1214,12 +1318,25 @@ fn cat(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode
 }
 
 fn log(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode> {
-    let args = split_args("log", args, &["-n", "--skip"], &[])?;
-    args.expect(0, 1, "[rev]")?;
-    let rev = args.positional(0).unwrap_or("HEAD");
+    let args = split_args("log", args, &["-n", "--skip"], &["--all"])?;
     let limit = args.number("-n")?.unwrap_or(20);
     let skip = args.number("--skip")?.unwrap_or(0);
-    let cursor = repo.log_cursor(repo.resolve(rev)?)?;
+    let cursor = if args.has("--all") {
+        args.expect(0, 0, "no rev with --all")?;
+        let mut tips: Vec<Oid> = repo
+            .refs()?
+            .refs
+            .iter()
+            .filter(|r| matches!(r.kind, RefKind::LocalBranch | RefKind::RemoteBranch))
+            .map(|r| r.target)
+            .collect();
+        tips.extend(repo.head()?.target);
+        repo.log_cursor_from(&tips)?
+    } else {
+        args.expect(0, 1, "[rev]")?;
+        let rev = args.positional(0).unwrap_or("HEAD");
+        repo.log_cursor(repo.resolve(rev)?)?
+    };
     cursor.skip(skip)?;
     for commit in cursor.next_page(repo, limit)? {
         write_commit_row(out, &commit)?;
@@ -2393,9 +2510,13 @@ fn pull_verb(
 }
 
 /// Runs a verb that talks to the remote, with Ctrl+C and SIGTERM wired to its cancel flag.
-fn remote_verb(invocation: &Invocation, out: &mut Vec<u8>) -> Result<ExitCode> {
+fn remote_verb(
+    root: &std::path::Path,
+    invocation: &Invocation,
+    out: &mut Vec<u8>,
+) -> Result<ExitCode> {
     let cancel = interruptible_cancel()?;
-    let (repo, args) = (invocation.repo.as_path(), invocation.args.as_slice());
+    let (repo, args) = (root, invocation.args.as_slice());
     match invocation.verb {
         Verb::Fetch => fetch_verb(repo, args, &cancel, out),
         Verb::Pull => pull_verb(repo, args, &cancel, out),

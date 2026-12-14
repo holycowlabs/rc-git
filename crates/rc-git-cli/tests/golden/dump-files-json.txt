@@ -1,0 +1,3 @@
+$ rc-git dump <repo> --json
+exit: 0
+{"view":"files","banner":{"title":"Working Tree","detail":"on main"},"tree":{"rows":[{"name":"docs","kind":"tree","status":null},{"name":"src","kind":"tree","status":null},{"name":"alpha.txt","kind":"blob","status":null},{"name":"bin.dat","kind":"blob","status":null},{"name":"link","kind":"link","status":null},{"name":"README.md","kind":"blob","status":null},{"name":"Zeta.txt","kind":"blob","status":null}],"more":0,"complete":true},"refs":null,"history":null,"errors":[]}

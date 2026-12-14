@@ -4,7 +4,7 @@
 //! marked dirty by the same stamp as any other uncommitted source.
 //!
 //! The file is markdown the preview draws as it is. [`problems`] holds it to the shape the
-//! repository's `CLAUDE.md` describes, and a test runs it on the shipped file.
+//! repository's `AGENTS.md` describes, and a test runs it on the shipped file.
 
 use crate::text_document::TextDocument;
 

@@ -240,3 +240,35 @@ fn mouse_buttons_and_swipes_name_a_direction() {
     assert_eq!(Direction::from_swipe(-0.4), Some(Direction::Forward));
     assert_eq!(Direction::from_swipe(0.0), None);
 }
+
+#[test]
+fn a_tab_reopens_on_its_last_pane_and_changes_needs_a_working_tree() {
+    use ContentMode::{Changes, Files, History};
+    assert_eq!(ContentMode::reopened(None, Files, true), Files);
+    assert_eq!(ContentMode::reopened(None, History, true), History);
+    assert_eq!(
+        ContentMode::reopened(Some(Files), History, true),
+        Files,
+        "the remembered pane wins over the default"
+    );
+    assert_eq!(ContentMode::reopened(Some(History), Files, false), History);
+    assert_eq!(ContentMode::reopened(Some(Changes), Files, true), Changes);
+    assert_eq!(
+        ContentMode::reopened(Some(Changes), History, false),
+        History,
+        "a bare repository has no changes to list"
+    );
+    assert_eq!(ContentMode::reopened(Some(Changes), Changes, false), Files);
+}
+
+#[test]
+fn a_pane_reads_back_from_its_saved_name() {
+    for mode in [
+        ContentMode::Files,
+        ContentMode::History,
+        ContentMode::Changes,
+    ] {
+        assert_eq!(ContentMode::named(mode.as_str()), Some(mode));
+    }
+    assert_eq!(ContentMode::named("timeline"), None);
+}

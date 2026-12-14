@@ -1,0 +1,9 @@
+$ rc-git show <repo> HEAD
+exit: 0
+commit	<main>
+tree	<main^{tree}>
+parent	<main~1>
+author	Test Author <author@example.com>	1704326400	0
+committer	Test Committer <committer@example.com>	1704326400	0
+
+Edit readme and main

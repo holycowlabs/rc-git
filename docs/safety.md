@@ -62,6 +62,11 @@ Opening a repository someone else produced must be harmless.
   header, or run a credential helper. libcurl itself still honours `http_proxy`,
   `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` from the process environment, as git does; a
   loopback remote bypasses every proxy, environment ones included.
+- Opening a folder inside a repository walks up to the repository (`Repository::discover`)
+  with filesystem checks only: no git config and no environment but `$HOME` is read on the
+  way, the walk stays on the folder's filesystem, and it never climbs into `$HOME`, so a
+  repository at the home folder cannot be opened by accident from a folder under it. The root
+  found is opened isolated, as any other.
 - What `.git/config` itself can name outside the repository:
   - `core.worktree`: refused. Core and guard both open through `require_work_tree_at`, which
     fails unless the working tree resolves to the opened directory (or the parent of an
@@ -395,6 +400,22 @@ libcurl directly.
   `rc-git pr` at a scratch settings file and keychain service, and are read only when
   `DEV_ALLOWANCE` (`github/host.rs`, true only with the dev allowance compiled in) says so. A
   shipped CLI reads neither, so its environment cannot point it at other accounts.
+- **Config path.** `--config-path <dir>` (app and CLI, every build) moves the settings to
+  `<dir>/settings.plist` and the GitHub API tokens to the keychain service
+  `rc-git-cfg-<FNV-1a of the canonical path>`. The settings carry accepted ssh host keys and
+  GitHub accounts; another user who could write them could approve a host key for this one.
+  So `ConfigDir::open` (rc-git-mac) refuses:
+  - a relative path or a missing folder;
+  - a folder owned by another user, or writable by a group or other users;
+  - a `settings.plist` in it that is not a plain file owned by the user and writable by
+    nobody else;
+  - a parent folder that is neither the user's nor root's, or that others can write unless it
+    is root's and sticky (`/tmp`).
+
+  Only mode bits are checked: an ACL that lets others write into the folder is not seen, the
+  same gap ssh's `StrictModes` has. It is a flag rather than an environment variable because
+  the user types it on each run; the test hooks above stay dev-only, and the flag wins over
+  them. Git passwords stay in the shared keychain store.
 - **Which remote, which account.** Pull requests are read from the remote fetch uses: the
   checked-out branch's `branch.<name>.remote`, else `origin` (`pull_request_remote`, through
   `configured_remote_name`). An ssh remote whose host is an alias in the user's own

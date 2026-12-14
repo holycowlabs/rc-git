@@ -26,12 +26,30 @@ pub const COMMIT_CHANGES_GROUPING: &str = "rc-git.commitChangesGrouping";
 /// Whether diff panes and the file viewer wrap long lines; rc-git's own key, which the Swift
 /// app never had.
 pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
+/// The text zoom level in percent, one for the whole app; rc-git's own key.
+pub const TEXT_ZOOM: &str = "rc-git.textZoom";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
 /// in the keychain). rc-git's own key.
 pub const GITHUB_ACCOUNTS: &str = "rc-git.githubAccounts";
 /// Repository path to the GitHub account chosen for it, as `host/login`; rc-git's own key.
 pub const GITHUB_REPOSITORY_ACCOUNTS: &str = "rc-git.githubRepositoryAccounts";
+
+/// The sidebar ref tree's collapsed, hidden and shown-only nodes, per repository common
+/// directory; rc-git's own key.
+pub const REF_TREE: &str = "rc-git.refTree";
+/// The repository common directories whose History lists every branch at once; rc-git's own
+/// key.
+pub const ALL_BRANCHES_HISTORY: &str = "rc-git.allBranchesHistory";
+/// What each tab remembers about its worktree (the pane it was last on), per tab path;
+/// rc-git's own key.
+pub const WORKTREE_STATE: &str = "rc-git.worktreeState";
+/// The screen a tab opens on when it remembers none: `files` or `history`; rc-git's own key.
+pub const DEFAULT_SCREEN: &str = "rc-git.defaultScreen";
+
+/// What the app does when a new build replaces its bundle: `relaunch` or `banner`; rc-git's
+/// own key.
+pub const NEW_BUILD_ACTION: &str = "rc-git.newBuildAction";
 
 /// The main window's frame autosave name (`MainWindowController.swift`).
 pub const MAIN_WINDOW_FRAME: &str = "rc-git.window";
@@ -63,7 +81,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 14] = [
+pub const ALL: [&str; 20] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -74,10 +92,16 @@ pub const ALL: [&str; 14] = [
     CHANGES_GROUPING,
     COMMIT_CHANGES_GROUPING,
     WRAP_DIFF_LINES,
+    TEXT_ZOOM,
     HISTORY_AUTHOR_COLUMN,
     HISTORY_DATE_COLUMN,
     GITHUB_ACCOUNTS,
     GITHUB_REPOSITORY_ACCOUNTS,
+    REF_TREE,
+    ALL_BRANCHES_HISTORY,
+    WORKTREE_STATE,
+    DEFAULT_SCREEN,
+    NEW_BUILD_ACTION,
 ];
 
 #[cfg(test)]
@@ -99,10 +123,16 @@ mod tests {
                 "rc-git.changesGrouping",
                 "rc-git.commitChangesGrouping",
                 "rc-git.wrapDiffLines",
+                "rc-git.textZoom",
                 "rc-git.history-author-width.v1",
                 "rc-git.history-date-width.v1",
                 "rc-git.githubAccounts",
                 "rc-git.githubRepositoryAccounts",
+                "rc-git.refTree",
+                "rc-git.allBranchesHistory",
+                "rc-git.worktreeState",
+                "rc-git.defaultScreen",
+                "rc-git.newBuildAction",
             ]
         );
     }

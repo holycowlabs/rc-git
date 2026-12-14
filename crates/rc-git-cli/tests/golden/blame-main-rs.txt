@@ -1,0 +1,5 @@
+$ rc-git blame <repo> HEAD src/main.rs
+exit: 0
+<main~2>	1	1	Test Author	Initial import
+<main>	2	2	Test Author	Edit readme and main
+<main~2>	4	1	Test Author	Initial import

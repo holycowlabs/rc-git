@@ -72,7 +72,7 @@ pub(super) struct Guarded {
 
 impl Guarded {
     /// `perform` under `verb`, refreshing the Changes lists once it lands.
-    fn refreshing(verb: &str, perform: Perform) -> Self {
+    pub(super) fn refreshing(verb: &str, perform: Perform) -> Self {
         Self {
             verb: verb.to_owned(),
             perform,
@@ -223,12 +223,14 @@ impl RepoWindow {
         };
         let task = self.start_task(TaskKind::Guarded, &guarded.verb, cx);
         let perform = Arc::clone(&guarded.perform);
+        self.writes_in_flight += 1;
         let work = blocking(cx.background_executor(), move || {
             perform(actions.as_ref(), input.as_deref())
         });
         cx.spawn_in(window, async move |this, cx| {
             let outcome = work.await;
             this.update_in(cx, |this, window, cx| {
+                this.writes_in_flight -= 1;
                 let ended = match &outcome {
                     Ok(_) => TaskOutcome::Finished,
                     Err(error) => TaskOutcome::Failed(error.to_string()),

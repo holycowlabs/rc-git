@@ -1,0 +1,20 @@
+$ rc-git highlight <repo> HEAD src/main.rs
+exit: 0
+0	2	keyword
+3	7	function
+7	8	punctuation
+8	9	punctuation
+10	11	punctuation
+16	23	function
+23	24	function
+24	25	punctuation
+25	32	string
+32	33	punctuation
+33	34	punctuation
+39	46	function
+46	47	function
+47	48	punctuation
+48	53	string
+53	54	punctuation
+54	55	punctuation
+56	57	punctuation

@@ -964,7 +964,10 @@ mod tests {
         }
     }
 
+    /// macOS only: elsewhere `curl-sys` builds its bundled curl without TLS, which refuses the
+    /// `https` URL before it connects, so there is no handshake to fail.
     #[test]
+    #[cfg(target_os = "macos")]
     fn a_failed_tls_handshake_sends_no_byte_of_the_request() {
         use std::io::Write as _;
         let (listener, port) = listener();

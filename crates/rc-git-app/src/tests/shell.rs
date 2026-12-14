@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui_component::ActiveTheme as _;
 use gpui_component::tree::TreeEvent;
 use rc_git_core::RefKind;
 use rc_git_kit::back_forward::{ContentMode, Direction};
@@ -13,8 +14,12 @@ use rc_git_kit::file_tree::ViewKind;
 use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
-use rc_git_kit::platform::stores::{SettingsTabStore, SubviewFrame, WrapLinesPreference};
+use rc_git_kit::platform::stores::{
+    DefaultScreenPreference, SettingsTabStore, SharedSettings, SubviewFrame, TextZoomPreference,
+    WorktreeStateStore, WrapLinesPreference,
+};
 use rc_git_kit::tabs::OpenTabs;
+use rc_git_kit::text_zoom::TextZoom;
 use rc_git_kit::window_geometry::sidebar_frames;
 
 use crate::app::{Shell, Tab};
@@ -22,7 +27,8 @@ use crate::list_rows::WrapLines;
 use crate::menus::{ShowHistory, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
 use crate::tests::support::{
-    FEATURE_COMMIT, Harness, harness, harness_with, open_settled, repo, wait_until,
+    FEATURE_COMMIT, Harness, harness, harness_identified, harness_with, open_settled, repo,
+    wait_until,
 };
 use crate::window::{RepoWindow, SidebarLayout};
 
@@ -67,6 +73,122 @@ fn opening_a_repository_shows_its_refs(cx: &mut TestAppContext) {
     let banner = cx.read(|cx| window.read(cx).sidebar().read(cx).banner(cx));
     assert_eq!(banner.title, "main");
     assert_eq!(root_labels(&window, cx), ["src", "README.md"]);
+}
+
+fn nested_repo() -> rc_git_kit::fake::FakeRepository {
+    let repo = repo();
+    repo.state().listing.refs.extend([
+        branch("feat/a", oid(FEATURE_COMMIT), RefKind::LocalBranch),
+        branch("origin/feat/a", oid(FEATURE_COMMIT), RefKind::RemoteBranch),
+    ]);
+    repo
+}
+
+fn ref_labels(window: &Entity<RepoWindow>, cx: &TestAppContext) -> Vec<String> {
+    cx.read(|cx| window.read(cx).refs().read(cx).labels())
+}
+
+#[gpui::test]
+fn the_sidebar_lists_refs_as_a_folder_tree_that_collapses_and_hides(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[("/repo/a", nested_repo())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(
+        ref_labels(&window, cx),
+        [
+            "# Branches",
+            "feat",
+            "  a",
+            "feature",
+            "main",
+            "# Remotes",
+            "origin",
+            "  feat",
+            "    a",
+            "# Tags",
+            "v1"
+        ]
+    );
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| {
+        refs.pick(1, cx);
+        refs.toggle_hidden(3, cx);
+    });
+    let changed = [
+        "# Branches",
+        "feat +",
+        "feature",
+        "main (hidden)",
+        "# Remotes",
+        "origin",
+        "  feat",
+        "    a",
+        "# Tags",
+        "v1",
+    ];
+    assert_eq!(ref_labels(&window, cx), changed);
+
+    let harness = harness_with(cx, &[("/repo/a", nested_repo())], &settings);
+    let reopened = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(
+        ref_labels(&reopened, cx),
+        changed,
+        "the state survives a relaunch"
+    );
+}
+
+#[gpui::test]
+fn the_sidebar_tree_keeps_its_folders_while_filtered_and_its_ref_under_a_collapse(
+    cx: &mut TestAppContext,
+) {
+    let harness = harness_with(
+        cx,
+        &[("/repo/a", nested_repo())],
+        &Arc::new(MemorySettings::new()),
+    );
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_window(&harness, cx);
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    refs.update(cx, |refs, cx| refs.pick(2, cx));
+    let browsed = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let model = window.read(cx).model().read(cx);
+            model.selected_ref().map(|entry| entry.short_name.clone())
+        })
+    };
+    wait_until(cx, |cx| browsed(cx).as_deref() == Some("feat/a"));
+    refs.update(cx, |refs, cx| refs.pick(1, cx));
+    assert_eq!(ref_labels(&window, cx)[1], "feat +");
+
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.update(|window_ref, cx| {
+        window.update(cx, |view, cx| {
+            view.switch_mode(ContentMode::History, cx);
+            view.choose_ref(window_ref, cx);
+        });
+    });
+    visual.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(
+        browsed(cx).as_deref(),
+        Some("feat/a"),
+        "no row to start from, so the arrow browses nothing"
+    );
+
+    visual.simulate_input("feat");
+    let filtered = ref_labels(&window, cx);
+    refs.update(cx, |refs, cx| refs.pick(1, cx));
+    assert_eq!(
+        ref_labels(&window, cx),
+        filtered,
+        "a folder click does nothing while filtered"
+    );
+    visual.simulate_keystrokes("escape");
+    assert_eq!(
+        ref_labels(&window, cx)[1],
+        "feat +",
+        "the saved collapse is unchanged"
+    );
 }
 
 #[gpui::test]
@@ -212,6 +334,48 @@ fn the_wrap_lines_toggle_starts_from_the_saved_choice_and_flips_every_diff(
 }
 
 #[gpui::test]
+fn text_zoom_starts_from_the_saved_level_and_steps_the_rem_of_every_window(
+    cx: &mut TestAppContext,
+) {
+    let settings = Arc::new(MemorySettings::new());
+    let saved = TextZoom::ACTUAL_SIZE.zoomed_in();
+    TextZoomPreference::new(settings.clone())
+        .set(saved)
+        .unwrap();
+    let harness = harness_with(cx, &[], &settings);
+    let rem = |cx: &TestAppContext| cx.read(|cx| f32::from(cx.theme().font_size));
+    assert!((rem(cx) - 16. * 1.1).abs() < 1e-3, "{}", rem(cx));
+    harness.shell.update(cx, Shell::zoom_in);
+    assert!((rem(cx) - 16. * 1.2).abs() < 1e-3, "{}", rem(cx));
+    assert_eq!(
+        TextZoomPreference::new(settings.clone()).zoom().percent(),
+        120,
+        "saved"
+    );
+    harness.shell.update(cx, Shell::zoom_out);
+    harness.shell.update(cx, Shell::zoom_out);
+    assert!((rem(cx) - 16.).abs() < 1e-3, "{}", rem(cx));
+    harness.shell.update(cx, Shell::zoom_in);
+    harness.shell.update(cx, Shell::actual_size);
+    assert!((rem(cx) - 16.).abs() < 1e-3, "{}", rem(cx));
+    assert_eq!(
+        TextZoomPreference::new(settings).zoom(),
+        TextZoom::ACTUAL_SIZE
+    );
+}
+
+#[gpui::test]
+fn a_text_zoom_that_cannot_save_still_zooms(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    settings.fail_writes(true);
+    harness.shell.update(cx, Shell::zoom_in);
+    harness.shell.update(cx, Shell::zoom_in);
+    let rem = cx.read(|cx| f32::from(cx.theme().font_size));
+    assert!((rem - 16. * 1.2).abs() < 1e-3, "{rem}");
+}
+
+#[gpui::test]
 fn diff_lines_wrap_until_the_user_turns_it_off(cx: &mut TestAppContext) {
     let harness = harness(cx, &[]);
     let wraps = cx.read(|cx| {
@@ -326,6 +490,89 @@ fn the_restore_reopens_saved_tabs_in_order_and_names_the_failures(cx: &mut TestA
         notices,
         [false, true, false],
         "the selected tab names the failure"
+    );
+}
+
+#[gpui::test]
+fn a_restored_tab_opens_on_the_pane_it_was_last_on(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let saved = vec![
+        "/repo/a".to_owned(),
+        "/repo/b".to_owned(),
+        "/repo/c".to_owned(),
+    ];
+    OpenTabs::new(SettingsTabStore::new(settings.clone())).save(&saved, 0);
+    let shared: SharedSettings = settings.clone();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/b")
+        .save_screen(ContentMode::History)
+        .unwrap();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/c")
+        .save_screen(ContentMode::Changes)
+        .unwrap();
+    let harness = harness_with(
+        cx,
+        &[
+            ("/repo/a", repo()),
+            ("/repo/b", repo()),
+            ("/repo/c", repo()),
+        ],
+        &settings,
+    );
+    harness.shell.update(cx, Shell::restore_tabs);
+    cx.run_until_parked();
+    let tabs = cx.read(|cx| harness.shell.read(cx).windows().to_vec());
+    let modes: Vec<ContentMode> =
+        cx.read(|cx| tabs.iter().map(|tab| tab.view.read(cx).mode()).collect());
+    assert_eq!(
+        modes,
+        [ContentMode::Files, ContentMode::History, ContentMode::Files],
+        "nothing saved opens Files; Changes needs a working tree"
+    );
+    tabs[0]
+        .view
+        .update(cx, |view, cx| view.switch_mode(ContentMode::History, cx));
+    assert_eq!(
+        WorktreeStateStore::new(shared, "/repo/a").screen(),
+        Some(ContentMode::History),
+        "a pane switch is remembered for the next open"
+    );
+}
+
+#[gpui::test]
+fn opening_a_repository_again_shows_the_pane_it_was_last_on(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let shared: SharedSettings = settings.clone();
+    WorktreeStateStore::new(shared, "/repo/a")
+        .save_screen(ContentMode::History)
+        .unwrap();
+    let harness = harness_with(cx, &[("/repo/a", repo())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::History);
+}
+
+#[gpui::test]
+fn a_tab_with_no_remembered_pane_opens_on_the_default_screen(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let shared: SharedSettings = settings.clone();
+    DefaultScreenPreference::new(Arc::clone(&shared))
+        .set(ContentMode::History)
+        .unwrap();
+    WorktreeStateStore::new(Arc::clone(&shared), "/repo/b")
+        .save_screen(ContentMode::Files)
+        .unwrap();
+    let harness = harness_with(cx, &[("/repo/a", repo()), ("/repo/b", repo())], &settings);
+    let fresh = open_settled(&harness, cx, "/repo/a");
+    let remembered = open_settled(&harness, cx, "/repo/b");
+    assert_eq!(cx.read(|cx| fresh.read(cx).mode()), ContentMode::History);
+    assert_eq!(
+        cx.read(|cx| remembered.read(cx).mode()),
+        ContentMode::Files,
+        "the remembered pane wins over the default"
+    );
+    assert_eq!(
+        WorktreeStateStore::new(shared, "/repo/a").screen(),
+        None,
+        "opening on the default is not remembered, so the tab follows a later change"
     );
 }
 
@@ -554,4 +801,60 @@ fn expand_diff_does_nothing_in_files(cx: &mut TestAppContext) {
         !cx.read(|cx| window.read(cx).diff_expanded(cx)),
         "History opens with its panes, as the user left them"
     );
+}
+
+#[test]
+fn the_live_opener_keys_a_folder_inside_a_repository_as_the_repository() {
+    let fixture = rc_git_testkit::Fixture::standard();
+    let (_holder, bare) = fixture.bare_copy();
+    let opener = crate::app::live_opener();
+    let open = |path: &std::path::Path| {
+        opener(&path.to_string_lossy()).unwrap_or_else(|error| panic!("{error}"))
+    };
+    for (root, inner) in [
+        (fixture.path().to_path_buf(), fixture.path().join("src")),
+        (bare.clone(), bare.join("refs/heads")),
+    ] {
+        let (root, inner) = (open(&root), open(&inner));
+        assert_eq!(inner.key, root.key);
+        assert_eq!(inner.tab_path, root.tab_path);
+    }
+}
+
+struct Unrecognized;
+
+impl rc_git_kit::platform::code_identity::CodeIdentity for Unrecognized {
+    fn check(&self) -> Result<(), String> {
+        Err("macOS has no signed code for this process (pid 7, status 100002)".to_owned())
+    }
+}
+
+#[gpui::test]
+fn an_unrecognized_process_gets_an_alert_instead_of_a_silent_open_panel(cx: &mut TestAppContext) {
+    let harness = harness_identified(cx, Arc::new(Unrecognized));
+    harness.shell.update(cx, Shell::choose_repository);
+    cx.run_until_parked();
+    assert!(!cx.did_prompt_for_paths(), "the panel is not asked for");
+    only_window(&harness, cx);
+    let (title, detail) = cx
+        .pending_prompt()
+        .unwrap_or_else(|| panic!("the failure is shown"));
+    assert_eq!(title, "The Open panel could not be shown");
+    assert!(detail.contains("status 100002"), "{detail}");
+    assert!(detail.contains("Quit rc-git and open it again"), "{detail}");
+}
+
+#[gpui::test]
+fn a_recognized_process_asks_the_open_panel_and_a_cancel_says_nothing(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[]);
+    harness.shell.update(cx, Shell::choose_repository);
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    let count = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows().len());
+    assert_eq!(count, 0);
 }

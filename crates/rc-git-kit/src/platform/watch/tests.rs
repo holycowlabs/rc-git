@@ -404,3 +404,49 @@ fn a_start_error_names_the_call_and_path() {
         "FSEventStreamStart failed for /repo: changes on disk will not refresh this window"
     );
 }
+
+#[test]
+fn only_the_bundle_and_what_is_inside_it_are_bundle_events() {
+    let root = "/src/rc-git";
+    for path in [
+        "/src/rc-git/RCGit.app",
+        "/src/rc-git/RCGit.app/",
+        "/src/rc-git/RCGit.app/Contents/Info.plist",
+    ] {
+        assert!(is_bundle_relevant(path, root), "{path}");
+    }
+    for path in [
+        "/src/rc-git",
+        "/src/rc-git/RCGit.application",
+        "/src/rc-git/build/stage/RCGit.app/Contents/Info.plist",
+        "/src/rc-git/src/main.rs",
+        "/src/rc-gitx/RCGit.app",
+    ] {
+        assert!(!is_bundle_relevant(path, root), "{path}");
+    }
+}
+
+#[test]
+fn a_bundle_filter_watches_the_checkout_and_excludes_build_churn() {
+    let filter = BundleFilter::new("/nonexistent-rc-git/");
+    assert_eq!(filter.watched_path(), "/nonexistent-rc-git");
+    assert_eq!(
+        filter.excluded_paths(),
+        [
+            "/nonexistent-rc-git/target",
+            "/nonexistent-rc-git/build",
+            "/nonexistent-rc-git/.git"
+        ]
+    );
+}
+
+#[test]
+fn a_manual_bundle_watcher_fires_on_the_swap() {
+    let factory = ManualWatchers::new();
+    let (count, on_change) = counter();
+    let watcher = factory.bundle_watcher("/nonexistent-rc-git", on_change);
+    watcher.start().unwrap();
+    assert_eq!(factory.emit(&["/nonexistent-rc-git/README.md"]), 0);
+    assert_eq!(factory.emit(&["/nonexistent-rc-git/RCGit.app"]), 1);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+}

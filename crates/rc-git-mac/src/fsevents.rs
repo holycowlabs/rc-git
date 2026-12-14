@@ -12,8 +12,8 @@ use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rc_git_kit::platform::watch::{
-    OnChange, REF_LATENCY, RefFilter, WORKTREE_LATENCY, Watcher, WatcherFactory, WatcherStartError,
-    WorktreeDirs, WorktreeFilter,
+    BUNDLE_LATENCY, BundleFilter, OnChange, REF_LATENCY, RefFilter, WORKTREE_LATENCY, Watcher,
+    WatcherFactory, WatcherStartError, WorktreeDirs, WorktreeFilter,
 };
 
 use crate::cf::{self, CFTypeRef, Owned};
@@ -74,6 +74,7 @@ unsafe extern "C" {
 enum Filter {
     Refs(RefFilter),
     Worktree(WorktreeFilter),
+    Bundle(BundleFilter),
 }
 
 /// The state a stream's callback reaches through its `info` pointer. Shared by an `Arc`
@@ -88,6 +89,7 @@ impl Handler {
         let relevant = match &self.filter {
             Filter::Refs(filter) => filter.any_relevant(paths),
             Filter::Worktree(filter) => filter.any_relevant(paths),
+            Filter::Bundle(filter) => filter.any_relevant(paths),
         };
         if relevant {
             (self.on_change)();
@@ -98,6 +100,7 @@ impl Handler {
         match &self.filter {
             Filter::Refs(filter) => vec![filter.watched_path().to_owned()],
             Filter::Worktree(filter) => filter.watched_paths(),
+            Filter::Bundle(filter) => vec![filter.watched_path().to_owned()],
         }
     }
 
@@ -105,6 +108,7 @@ impl Handler {
         match &self.filter {
             Filter::Refs(_) => Vec::new(),
             Filter::Worktree(filter) => filter.excluded_paths(),
+            Filter::Bundle(filter) => filter.excluded_paths(),
         }
     }
 }
@@ -214,6 +218,14 @@ impl FsEventsWatcher {
             on_change,
             c"rc-git.worktree-watcher",
         )
+    }
+
+    /// A watcher reporting when the app bundle in the checkout at `source_root` may have
+    /// been replaced.
+    #[must_use]
+    pub fn bundle(source_root: &str, on_change: OnChange) -> Self {
+        let filter = Filter::Bundle(BundleFilter::new(source_root));
+        Self::new(filter, BUNDLE_LATENCY, on_change, c"rc-git.bundle-watcher")
     }
 
     /// The directories the stream is rooted at.
@@ -353,6 +365,10 @@ impl WatcherFactory for FsEventsWatchers {
 
     fn worktree_watcher(&self, dirs: &WorktreeDirs, on_change: OnChange) -> Box<dyn Watcher> {
         Box::new(FsEventsWatcher::worktree(dirs, on_change))
+    }
+
+    fn bundle_watcher(&self, source_root: &str, on_change: OnChange) -> Box<dyn Watcher> {
+        Box::new(FsEventsWatcher::bundle(source_root, on_change))
     }
 }
 

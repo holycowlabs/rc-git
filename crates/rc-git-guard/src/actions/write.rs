@@ -268,18 +268,26 @@ impl<'a> Writer<'a> {
             clippy::disallowed_methods,
             reason = "the guard's Writer is the one sanctioned write path; see docs/safety.md"
         )]
+        #[expect(
+            clippy::default_trait_access,
+            reason = "gix exports SharedPermissions only behind its unstable feature; Default is Umask"
+        )]
         let lock = gix::lock::File::acquire_to_update_resource(
             &index_path,
             gix::lock::acquire::Fail::Immediately,
             None,
+            Default::default(),
         )
-        .map_err(|source| match source {
-            gix::lock::acquire::Error::PermanentlyLocked { .. } => ActionError::git(
-                op,
-                "index",
-                "the index is locked by another git process; retry",
-            ),
-            gix::lock::acquire::Error::Io(source) => ActionError::git(op, "index", source),
+        .map_err(|source| {
+            if source.is_retryable() {
+                ActionError::git(
+                    op,
+                    "index",
+                    "the index is locked by another git process; retry",
+                )
+            } else {
+                ActionError::git(op, "index", source)
+            }
         })?;
         let file = gix::index::File::at_or_default(
             index_path,
@@ -436,10 +444,15 @@ impl<'a> Writer<'a> {
             clippy::disallowed_methods,
             reason = "the guard's Writer is the one sanctioned write path; see docs/safety.md"
         )]
+        #[expect(
+            clippy::default_trait_access,
+            reason = "gix exports SharedPermissions only behind its unstable feature; Default is Umask"
+        )]
         gix::lock::File::acquire_to_update_resource(
             log_path,
             gix::lock::acquire::Fail::AfterDurationWithBackoff(LOG_LOCK_WAIT),
             None,
+            Default::default(),
         )
         .map_err(|source| ActionError::git(op, "refs/stash", source))
     }
@@ -785,12 +798,12 @@ fn slot_taken(error: &ActionError) -> bool {
     let ActionError::Git { source, .. } = error else {
         return false;
     };
-    matches!(
-        source.downcast_ref::<gix::reference::edit::Error>(),
-        Some(gix::reference::edit::Error::FileTransactionPrepare(
-            gix::refs::file::transaction::prepare::Error::MustNotExist { .. }
-        ))
-    )
+    source
+        .downcast_ref::<gix::Error>()
+        .and_then(
+            gix::Error::downcast_any_ref::<gix::refs::file::transaction::prepare::MustNotExist>,
+        )
+        .is_some()
 }
 
 #[cfg(test)]

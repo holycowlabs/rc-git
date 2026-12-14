@@ -6,8 +6,128 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Fixed
 
-- Selected text in a file's Source view and selected rows in a diff are easy to see again. The
-  highlight was drawn at a third of the theme's selection color and was hard to make out.
+- Selected text in a file's Source view and in a diff is easy to see again. The highlight was
+  drawn at a third of the theme's selection color and was hard to make out.
+
+## 2026-12-12
+
+### Added
+
+- Select text in a diff by dragging across it, from any character to any other, across lines;
+  Shift-click extends the selection. Edit ▸ Copy (⌘C) copies just the code: no line numbers,
+  no `+`/`-` signs and no `@@` lines. Edit ▸ Select All (⌘A) still selects the whole diff.
+- In History, select and copy the commit's author, short hash and subject over the Changes
+  tab, the file path over the diff, and the title, author, hash and message on the Commit tab.
+
+## 2026-12-08
+
+### Added
+
+- Settings ▸ Tabs ▸ "Open new tabs on History instead of Files" picks the screen a tab opens on
+  until you switch it to another screen yourself. A tab you switched still opens on the screen it
+  was last on.
+- The sidebar shows the branch you have checked out in bold with a check mark, even while you
+  browse another branch. A detached HEAD marks no branch.
+- Right-click a local branch in the sidebar and pick Check Out to switch to it. rc-git refuses
+  the switch, and changes nothing, when a file it would change has uncommitted work.
+- Double-click a local branch in the sidebar to check it out. A single click still only shows
+  the branch in History and Files; double-clicking a tag or a remote branch checks nothing out.
+- Make the text larger or smaller: View ▸ Zoom In (⌘=), Zoom Out (⌘-) and Actual Size (⌘0),
+  or the same keys with Control. Text grows in steps of 10% from 50% to 200%, and the rows,
+  line numbers and columns that hold it grow with it; the toolbar and window tabs keep their
+  size. Every window follows the same level, and rc-git remembers it after a relaunch.
+
+### Fixed
+
+- `rc-git dump <repo>` marks a file deleted from disk with `D` in the Files tree, as `rc-git
+  status` does, instead of `-`, which read as a file with no change.
+
+## 2026-12-07
+
+### Added
+
+- History can list every branch at once: View ▸ Show All Branches (⌥⌘A) or the All Branches
+  button in the toolbar walks your local and remote branches and HEAD as one date-ordered list
+  with the lane graph across them. Branches you hide in the sidebar, or leave out with show-only,
+  stay out of the list. Each repository remembers the switch; turning it on from Files or Changes
+  opens History, and clicking a branch in the sidebar selects its tip row.
+- History rows show badges for HEAD and the branches and tags that point at them, before the
+  subject.
+
+- A tab opens on the screen it was last on (Files, History or Changes) instead of always
+  Files: when rc-git relaunches or rebuilds and restores your tabs, and when you open the
+  repository again with ⌘O, Open Recent or `open -a RCGit <folder>`. Each worktree
+  remembers its own screen. A repository with no working tree opens on Files instead of Changes.
+
+### Fixed
+
+- File ▸ Open Repository… (⌘O) and the + button in the tab bar no longer do nothing when
+  macOS refuses to show the Open panel, which can happen after rc-git is rebuilt or replaced
+  while it runs. An alert now says the panel could not be shown and to quit rc-git and open it
+  again.
+- Show All Branches no longer fails the whole History list when one branch cannot be read (it
+  points at a file or folder instead of a commit, HEAD points at a missing commit, or the commit
+  is damaged). History lists every other branch, and a line above the list in warning color
+  names the branches it left out and why. Branches the sidebar already marks as broken are named
+  there too.
+- With Show All Branches on, clicking a branch in the sidebar whose tip is further down History
+  than you have scrolled now loads History down to it and selects its row, instead of doing
+  nothing. A line above the list shows while it loads. It loads up to 2,000 commits per click;
+  if the tip is further down, the line says so and another click loads more. A branch History
+  does not reach gets a line saying so.
+- Turning Show All Branches (⌥⌘A) on or off now applies at once to every open tab of the same
+  repository, such as a tab for another of its worktrees, instead of only after that tab is
+  opened again. Those tabs stay on the screen they are on, and keep their file history, search
+  and open commit.
+
+## 2026-12-06
+
+### Added
+
+- `scripts/dev.sh` builds the app and starts it; run it again after an edit and the open app
+  picks up the new build by itself, so the second run only builds and says "already running".
+- When you rebuild rc-git with `scripts/build-app.sh` while it is open, it relaunches into the
+  new build with your tabs as soon as nothing is in progress (no sync, checkout or pull request
+  merge running, no sheet or GitHub sign-in open, no commit message typed). Turn off
+  Settings ▸ New Builds ▸ "Relaunch
+  automatically when a new build is installed" to get a banner with an Update button instead.
+- Set `RCGIT_DEBUG_LOG=1` to make rc-git write a log of what it does to
+  `~/Library/Logs/rc-git/debug.log` (to the `--config-path` folder when the app runs with one),
+  or give it an absolute folder instead. The file rolls over at 5 MiB, and Rebuild and Relaunch
+  keeps the setting. Start the app with `open --env RCGIT_DEBUG_LOG=1 RCGit.app`.
+- `rc-git dump <repo>` prints what a new tab on that repository shows, as text or with `--json`:
+  in Files the banner and the top of the file tree, with `--view history` the ref list (folders
+  collapsed and hidden as the sidebar shows them) and the first commits. Each list stops at
+  `--rows` rows (40 by default) and says how many it left out. It reads the app's own tab model,
+  so scripts and agents can check what the app shows without opening a window. Add
+  `--config-path <folder>` to use that folder's settings instead of the app's.
+- `rc-git render <repo> --out shot.png` draws the app's own window for a new tab on that
+  repository off screen and saves it as a PNG, Files by default or `--view history`. Nothing the
+  window would remember (tabs, recent repositories, window size) is saved, so your app is left as
+  it was. It uses your settings, or the `--config-path <folder>` ones.
+- A copy of rc-git built from a branch other than master shows the branch name beside the
+  version in the title bar, in its own color, so you can tell copies built from different
+  checkouts apart. Set `RCGIT_BUILD_LABEL` (and `RCGIT_BUILD_TINT=#rrggbb`) when running
+  `scripts/build-app.sh`, or write them to `build/label`, to pick your own; a master build looks
+  as before.
+- The History sidebar lists branches, remotes and tags as folders: `feat/login` shows under a
+  `feat` folder, and each remote's branches under the remote's name. Click a section or folder to
+  collapse it. Hover a row and click the eye to hide that branch or folder (it stays listed,
+  dimmed), or right-click for Hide, Show Only This and Show All Refs. Collapsed and hidden
+  folders are remembered per repository, shared by its worktrees, and come back after a relaunch.
+- Run rc-git with its own settings: `open -n RCGit.app --args --config-path <folder>` keeps tabs,
+  recent repositories, window sizes, accepted host keys and GitHub accounts in that folder, so
+  two copies of the app with different folders run side by side with their own settings.
+  `rc-git --config-path <folder> auth …` and `pr …` use the same folder. The folder must already
+  exist and be writable only by you. Rebuild and Relaunch keeps the folder.
+
+### Fixed
+
+- Opening a folder inside a repository (`open -a RCGit <folder>`, a folder dropped on the app,
+  File ▸ Open) opens that repository instead of failing with "Could not open repository". A
+  folder of a repository already open brings its tab forward. A submodule folder opens the
+  submodule. The `rc-git` command line takes such a folder as its `<repo>` too. A folder under
+  your home folder never opens a repository at the home folder itself.
 
 ## 2026-12-03
 
@@ -20,6 +140,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   Ended tasks fold into "N finished", "N stopped" and "N failed"; click that line to see each
   one, how long it took, and why a failed one failed. The section hides while there is nothing
   to show.
+
+### Changed
+
+- Find in repository (⇧⌘F in Files) is several times faster: it reads many files at once, so a
+  search over a large repository finishes in about a fifth of the time, and in about half the
+  time while browsing the working tree.
 
 ## 2026-11-25
 

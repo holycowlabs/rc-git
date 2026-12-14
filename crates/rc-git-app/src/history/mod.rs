@@ -338,6 +338,7 @@ impl HistoryPane {
             BrowserEvent::DiffChanged => self.detail_changed(cx),
             BrowserEvent::SearchChanged => self.search_changed(window, cx),
             BrowserEvent::HistoryChanged => cx.notify(),
+            BrowserEvent::HistoryRevealed(oid) => self.reveal_commit(*oid, cx),
             BrowserEvent::RefsChanged
             | BrowserEvent::RootChanged
             | BrowserEvent::FileChanged

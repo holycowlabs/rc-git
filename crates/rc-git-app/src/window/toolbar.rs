@@ -9,7 +9,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme, Disableable, Icon, Sizable};
+use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
+use rc_git_core::RefKind;
 use rc_git_kit::back_forward::{ContentMode, Direction};
 use rc_git_kit::guard_copy::{back_to_default_tooltip, sync_tooltip};
 use rc_git_kit::sync::back_to_default_title;
@@ -59,6 +60,7 @@ impl RepoWindow {
             .child(self.navigation(cx))
             .child(div().w(style::GROUP_GAP))
             .child(modes)
+            .child(self.all_branches_button(cx))
             .child(div().flex_1())
             .child(self.sync_controls(cx))
     }
@@ -104,6 +106,18 @@ impl RepoWindow {
             );
         }
         segments
+    }
+
+    fn all_branches_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        Button::new("all-branches")
+            .small()
+            .ghost()
+            .icon(Icon::new(icon(Glyph::Ref(RefKind::LocalBranch))))
+            .label("All Branches")
+            .selected(self.shows_all_branches(cx))
+            .disabled(self.all_branches.is_none())
+            .tooltip("Show All Branches (\u{2325}\u{2318}A)")
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_all_branches(cx)))
     }
 
     fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -187,8 +201,9 @@ impl RepoWindow {
 }
 
 /// The version the bundle was stamped with, right of the traffic lights
-/// (`MainWindowController.buildVersionBadge`): the short version, with the full version line
-/// as its tooltip. `None` before the stamp was read (tests).
+/// (`MainWindowController.buildVersionBadge`): the short version, then the build label in its
+/// own color when one was stamped, with the full version line as its tooltip. `None` before
+/// the stamp was read (tests).
 fn version_badge(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
     let build = crate::update::BuildInfo::build(cx)?;
     let line = SharedString::from(build.version_line());
@@ -198,6 +213,14 @@ fn version_badge(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
             .text_size(style::TEXT_CAPTION)
             .text_color(cx.theme().muted_foreground)
             .child(SharedString::from(build.short_version()))
+            .when_some(build.label.clone(), |badge, label| {
+                badge.flex().items_center().gap(style::ROW_GAP).child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(gpui::rgb(label.color))
+                        .child(SharedString::from(label.text)),
+                )
+            })
             .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx)),
     )
 }

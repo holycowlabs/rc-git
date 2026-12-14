@@ -165,13 +165,11 @@ const VALUED: [&str; 3] = ["--login", "--ssh-dir", "--after"];
 /// choice.
 fn repo_path(args: &VerbArgs<'_>, index: usize) -> Result<String> {
     let given = PathBuf::from(args.positional(index).unwrap_or("."));
-    let repository = Repository::open(&given)?;
+    let repository = Repository::discover(&given)?;
     let root = repository
         .work_dir()
-        .map_or_else(|| given.clone(), std::path::Path::to_path_buf);
-    Ok(canonical_path::resolve(&root)
-        .to_string_lossy()
-        .into_owned())
+        .unwrap_or_else(|| repository.git_dir());
+    Ok(canonical_path::resolve(root).to_string_lossy().into_owned())
 }
 
 /// The service and the link of the repository the arguments name.

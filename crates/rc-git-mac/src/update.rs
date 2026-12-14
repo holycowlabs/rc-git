@@ -20,6 +20,7 @@ use std::time::Duration;
 use gpui::{App, Task};
 use rc_git_kit::app_build::AppBuild;
 use rc_git_kit::blocking::blocking;
+use rc_git_kit::debug_log;
 use rc_git_kit::guard_bridge::CancelToken;
 use rc_git_kit::platform::process::{CommandSpec, Outcome, ProcessRunner, Stop};
 use rc_git_kit::repository::{DEFAULT_STATUS_SCAN_CAP, LiveRepository, RepositoryReading};
@@ -95,6 +96,8 @@ pub struct UpdateHooks {
 pub struct LiveUpdateEnvironment {
     source_root: String,
     relaunch_path: String,
+    relaunch_args: Vec<String>,
+    debug_log: Option<String>,
     hooks: UpdateHooks,
     runner: Arc<dyn ProcessRunner>,
     shell: Vec<String>,
@@ -109,6 +112,10 @@ impl LiveUpdateEnvironment {
         Some(Self {
             source_root: build.source_root.clone()?,
             relaunch_path: build.relaunch_path()?,
+            relaunch_args: Vec::new(),
+            debug_log: std::env::var(debug_log::ENV)
+                .ok()
+                .filter(|value| !value.is_empty()),
             hooks,
             runner: Arc::new(ShellRunner),
             shell: LOGIN_SHELL.iter().map(|word| (*word).to_owned()).collect(),
@@ -130,6 +137,14 @@ impl LiveUpdateEnvironment {
         self
     }
 
+    /// Hands `arguments` to the relaunched build, so it starts with the same
+    /// `--config-path` as this one.
+    #[must_use]
+    pub fn with_relaunch_args(mut self, arguments: Vec<String>) -> Self {
+        self.relaunch_args = arguments;
+        self
+    }
+
     /// Bounds each step by `limits` instead of the defaults.
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
@@ -141,6 +156,8 @@ impl LiveUpdateEnvironment {
         Steps {
             source_root: self.source_root.clone(),
             relaunch_path: self.relaunch_path.clone(),
+            relaunch_args: self.relaunch_args.clone(),
+            debug_log: self.debug_log.clone(),
             runner: Arc::clone(&self.runner),
             shell: self.shell.clone(),
             limits: self.limits,
@@ -206,6 +223,11 @@ pub(crate) struct Steps {
     pub(crate) source_root: String,
     /// The bundle to launch once the build finishes.
     pub(crate) relaunch_path: String,
+    /// What the relaunched build is started with, after `--args`.
+    pub(crate) relaunch_args: Vec<String>,
+    /// The `RCGIT_DEBUG_LOG` value to pass on: `open` does not hand over the shell's
+    /// environment.
+    pub(crate) debug_log: Option<String>,
     /// What runs every outside step.
     pub(crate) runner: Arc<dyn ProcessRunner>,
     /// The shell the probe and the build run in, before the script.
@@ -273,7 +295,19 @@ impl Steps {
     /// the relaunch limit.
     #[must_use]
     pub(crate) fn relaunch(&self) -> Option<String> {
-        let mut command = CommandSpec::new(OPEN, &["-n", &self.relaunch_path], "/");
+        let mut arguments = vec!["-n", self.relaunch_path.as_str()];
+        let env = self
+            .debug_log
+            .as_ref()
+            .map(|value| format!("{}={value}", debug_log::ENV));
+        if let Some(env) = &env {
+            arguments.extend(["--env", env.as_str()]);
+        }
+        if !self.relaunch_args.is_empty() {
+            arguments.push("--args");
+            arguments.extend(self.relaunch_args.iter().map(String::as_str));
+        }
+        let mut command = CommandSpec::new(OPEN, &arguments, "/");
         command.timeout = Some(self.limits.relaunch);
         let outcome = self.runner.run(&command, &CancelToken::new(), None);
         if outcome.stopped.is_none() && outcome.succeeded() {

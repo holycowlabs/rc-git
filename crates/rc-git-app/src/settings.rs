@@ -1,8 +1,8 @@
-//! The Settings window (`SettingsWindowController`): the GitHub accounts
-//! ([`GitHubAccountsPane`]), then the ssh hosts whose keys the user approved in the app, with
-//! Remove. Removing a host is how a legitimately rotated key is recovered from: the next fetch
-//! from that host offers the trust sheet again. Kit's [`ApprovedHostsModel`] owns the list and
-//! the removal; this view only shows it.
+//! The Settings window (`SettingsWindowController`): what a new build does, the screen new
+//! tabs open on, the GitHub accounts ([`GitHubAccountsPane`]), then the ssh hosts whose keys
+//! the user approved in the app, with Remove. Removing a host is how a legitimately rotated key
+//! is recovered from: the next fetch from that host offers the trust sheet again. Kit's
+//! [`ApprovedHostsModel`] owns the list and the removal; this view only shows it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -13,10 +13,14 @@ use gpui::{
 };
 use gpui_component::ActiveTheme;
 use gpui_component::button::Button;
+use gpui_component::checkbox::Checkbox;
 use gpui_component::{Disableable, h_flex, v_flex};
+use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::github::accounts::GitHubAccounts;
+use rc_git_kit::new_build::{NewBuildAction, NewBuildPreference};
 use rc_git_kit::platform::api_tokens::ApiTokenStore;
 use rc_git_kit::platform::host_keys::{ApprovedHostsModel, HostKeyStore};
+use rc_git_kit::platform::stores::{DefaultScreenPreference, SharedSettings};
 
 use crate::github_accounts::GitHubAccountsPane;
 use crate::style;
@@ -29,26 +33,73 @@ pub const HOSTS_NOTE: &str = "Keys you trusted in RCGit, per host. Remove a host
                               was rotated: the next fetch asks you to approve the new key. Keys \
                               in known_hosts are managed with ssh, not here.";
 
+/// The new-build checkbox: checked relaunches into a new build by itself, unchecked shows a
+/// banner with Update.
+pub const RELAUNCH_LABEL: &str = "Relaunch automatically when a new build is installed";
+
+/// The default-screen checkbox: checked opens a tab with no remembered screen on History,
+/// unchecked on Files.
+pub const HISTORY_FIRST_LABEL: &str = "Open new tabs on History instead of Files";
+
 /// The Settings window's content.
 pub struct SettingsView {
+    new_builds: NewBuildPreference,
+    default_screen: DefaultScreenPreference,
     github: Entity<GitHubAccountsPane>,
     hosts: ApprovedHostsModel<Arc<dyn HostKeyStore>>,
     selected: BTreeSet<usize>,
 }
 
 impl SettingsView {
-    /// Settings over the app's host-key store, GitHub account records and token store.
+    /// Settings over the app's settings store (new-build action, default screen), host-key
+    /// store, GitHub account records and token store.
     pub fn new(
+        settings: SharedSettings,
         store: Arc<dyn HostKeyStore>,
         accounts: GitHubAccounts,
         tokens: Arc<dyn ApiTokenStore>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            new_builds: NewBuildPreference::new(Arc::clone(&settings)),
+            default_screen: DefaultScreenPreference::new(settings),
             github: cx.new(|_| GitHubAccountsPane::new(accounts, tokens)),
             hosts: ApprovedHostsModel::new(store),
             selected: BTreeSet::new(),
         }
+    }
+
+    /// Saves what a new build does: relaunch when `relaunch`, else the banner.
+    pub fn set_relaunch(&mut self, relaunch: bool, cx: &mut Context<Self>) {
+        let action = if relaunch {
+            NewBuildAction::Relaunch
+        } else {
+            NewBuildAction::Banner
+        };
+        if let Err(error) = self.new_builds.set(action) {
+            crate::log::error(&error.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Saves the screen a tab with no remembered screen opens on: History when `history`, else
+    /// Files.
+    pub fn set_history_first(&mut self, history: bool, cx: &mut Context<Self>) {
+        let mode = if history {
+            ContentMode::History
+        } else {
+            ContentMode::Files
+        };
+        if let Err(error) = self.default_screen.set(mode) {
+            crate::log::error(&error.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Whether relaunching now would lose work in progress: a GitHub sign-in on screen.
+    #[must_use]
+    pub fn is_busy(&self, cx: &gpui::App) -> bool {
+        self.github.read(cx).is_signing_in()
     }
 
     /// The GitHub accounts pane.
@@ -173,6 +224,8 @@ impl Render for SettingsView {
         let empty = self.hosts.rows().is_empty();
         let nothing_selected = self.selected.is_empty();
         let rows = self.render_rows(cx);
+        let relaunches = self.new_builds.action() == NewBuildAction::Relaunch;
+        let history_first = self.default_screen.screen() == ContentMode::History;
         v_flex()
             .size_full()
             .gap(style::BAR_PADDING)
@@ -180,7 +233,36 @@ impl Render for SettingsView {
             .pt(style::TOOLBAR_HEIGHT)
             .bg(background)
             .text_color(foreground)
-            .child(self.github.clone())
+            .child(
+                div()
+                    .text_size(style::TEXT_BODY)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child("New Builds"),
+            )
+            .child(
+                Checkbox::new("relaunch-new-build")
+                    .label(RELAUNCH_LABEL)
+                    .checked(relaunches)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_relaunch(*checked, cx);
+                    })),
+            )
+            .child(
+                div()
+                    .pt(style::MARGIN)
+                    .text_size(style::TEXT_BODY)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child("Tabs"),
+            )
+            .child(
+                Checkbox::new("history-first")
+                    .label(HISTORY_FIRST_LABEL)
+                    .checked(history_first)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_history_first(*checked, cx);
+                    })),
+            )
+            .child(div().pt(style::MARGIN).child(self.github.clone()))
             .child(
                 div()
                     .pt(style::MARGIN)

@@ -30,12 +30,18 @@ report in the same change.
 There is one bundle, `RCGit.app`, built into the checkout.
 
 ```sh
+scripts/dev.sh                             # build-app.sh, then start the app unless it runs
 scripts/build-app.sh                       # app-dev profile: release minus fat LTO
 scripts/build-app.sh --profile release     # fat LTO
 ln -s "$PWD/RCGit.app" /Applications/RCGit.app   # once, so Spotlight and open -a find it
 open -a RCGit ~/code/repo
 cargo run -p rc-git-app -- ~/code/repo     # without a bundle; no self-update
 ```
+
+`scripts/dev.sh` is the one command for the edit-run loop from a terminal: it runs
+`scripts/build-app.sh` (arguments pass through), then starts the bundle when no process runs it,
+or prints "already running" and exits 0, since a running app relaunches into the new build by
+itself (Auto reload, below). It hands `RCGIT_DEBUG_LOG` to the app with `open --env`.
 
 | | |
 |---|---|
@@ -48,11 +54,67 @@ Tabs, recents, window frames, and trusted ssh host key fingerprints live in the 
 domain of that identifier. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
+### Separate settings: `--config-path`
+
+```sh
+mkdir -m 700 /tmp/rc-a /tmp/rc-b
+open -n RCGit.app --args --config-path /tmp/rc-a ~/code/repo
+open -n RCGit.app --args --config-path /tmp/rc-b ~/code/repo
+rc-git --config-path /tmp/rc-a auth status
+```
+
+With `--config-path <dir>` the app and the CLI keep their settings in `<dir>/settings.plist`
+instead of the identifier's domain: tabs, recents, window frames, host key approvals, GitHub
+accounts. GitHub API tokens go under the keychain service `rc-git-cfg-<hash>`, named after the
+folder's canonical path, so signing out in one folder never touches another's tokens. Git
+passwords stay in the shared keychain store. Two instances with different folders run side by
+side and share no files; **Rebuild and Relaunch…** starts the new build with the same folder.
+
+The folder must exist, belong to you, and be writable by nobody else, and so must a
+`settings.plist` already in it, and no other user may be able to rename it away through a
+parent folder (`docs/safety.md`, "Config path"). A bad folder stops the app before any window
+opens, with the reason on stderr: `open` drops that unless given `--stderr /dev/tty`, so run
+the bundle's binary directly when it quits at once. The CLI exits 2 with the reason. The
+token service follows the folder's path, so a moved or renamed folder keeps its accounts but
+not their tokens: sign in again.
+
+What the folder does not cover: state AppKit writes on its own (such as the open panel's last
+folder) still goes to the identifier's domain, and the instances share one bundle identifier,
+so a Finder drop or a login-time relaunch reaches any one of them, the relaunch without the
+flag.
+
 The icon comes from `scripts/make-icon.swift` — a commit-graph mark drawn with Core Graphics —
 cached in `build/icons/` and regenerated whenever that script is newer.
 
-Agents do not launch the app; see the working agreement in `CLAUDE.md`. Reproduce with the
-CLI: `cargo run -p rc-git-cli -- --time ls <repo>`.
+Agents do not launch the app; see the working agreement in `AGENTS.md`. Reproduce with the
+CLI: `cargo run -p rc-git-cli -- --time ls <repo>`. To see what a tab shows without the window,
+`cargo run -p rc-git-cli -- dump <repo> [--view history] [--json]` prints it from the app's own
+model; pass `--config-path <dir>` so your own settings do not change the output.
+`cargo run -p rc-git-cli -- render <repo> --out shot.png [--view history]` saves the window
+itself as a PNG, drawn off screen.
+
+## Debug log
+
+Set `RCGIT_DEBUG_LOG` to make the app write every line it logs (error, info, notice, and the
+debug lines only the file gets) to a file, each with an RFC 3339 UTC timestamp and its level.
+
+| Value | Result |
+|---|---|
+| unset, empty, `0` | off |
+| `1` | `~/Library/Logs/rc-git/debug.log`, or `<dir>/debug.log` when the app runs with `--config-path <dir>` |
+| an absolute folder | `<folder>/debug.log` |
+| anything else | one error on stderr, log stays off |
+
+The folder is created when missing. Before a write would push `debug.log` past 5 MiB it is
+renamed to `debug.log.1`, replacing an older one, and a fresh file starts, so the logs take at
+most about 10 MiB. A write failure prints one error naming the path and turns the file log off
+for that run; the app keeps going. Rebuild and Relaunch passes the value on to the new
+instance.
+
+```sh
+open --env RCGIT_DEBUG_LOG=1 RCGit.app
+tail -f ~/Library/Logs/rc-git/debug.log
+```
 
 ## Rebuilding from inside the app
 
@@ -84,6 +146,29 @@ re-prompts for each remote host's stored token ("Always Allow" makes it once per
 A stable signing identity in `scripts/build-app.sh` is the real fix; until then the prompt
 churn is expected during development.
 
+### Auto reload
+
+A stamped bundle also watches its checkout (`FSEvents` on the checkout, `target/`, `build/` and
+`.git/` excluded). When `scripts/build-app.sh` run from a terminal replaces `RCGit.app` there,
+the app reads the new bundle's `Info.plist` from disk and compares its stamp with its own. A
+different, complete stamp is a new build; a bundle caught between the script's two renames reads
+unstamped and is ignored.
+
+Settings ▸ New Builds picks what happens next. Checked (the default), the app relaunches into the
+new build as soon as nothing is in progress, with the same tab hand-off as Rebuild and Relaunch.
+Unchecked, every repository window shows a banner with an Update button instead. A relaunch
+waits, banner shown, while any window has a sync, a guarded write (checkout, commit, stash) or a
+pull request action (merge, auto-merge, re-run, branch delete) running, a sheet open or a commit
+message typed, or while the Settings window shows the GitHub sign-in; it looks again every 2
+seconds and relaunches
+once all are clear, unless Settings switched to the banner meanwhile. A relaunch that fails
+leaves the banner and does not retry by itself. Bundle changes during the app's own Rebuild and
+Relaunch are ignored, since that relaunches by itself.
+
+Relaunch soon: once its bundle is replaced, the old process is half-broken. The system's open
+and save panels check the caller's code identity against its bundle on disk and refuse
+("Unable to display open panel ... Connection interrupted"), so ⌘O does nothing until Update.
+
 ## Changelog
 
 `CHANGELOG.md` at the root lists user-visible changes, newest first: one `## YYYY-MM-DD`
@@ -104,6 +189,15 @@ pull-request range, and `scripts/tests/changelog-check.test.sh` (run by `scripts
 tests it against scratch repositories. Amend the entry into the offending commit, or add it in
 a fixup and rebase.
 
+## Commit subjects
+
+`scripts/commit-subject-check.sh` refuses a commit whose subject is not a conventional commit,
+`type(scope): what changed` (`CONTRIBUTING.md`, "Commits"). Merge commits and the subjects
+`git revert` writes pass. It takes the same arguments as `changelog-check.sh`, runs at the same
+points (the pre-push hook with no argument, CI on the pushed or pull-request range), and
+`scripts/tests/commit-subject-check.test.sh` (run by `scripts/check.sh`) tests it. Reword the
+offending commit with an interactive rebase, then push again.
+
 ## Lint configuration
 
 | File | Governs |
@@ -117,10 +211,22 @@ a fixup and rebase.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs four jobs: Rust on Linux (fmt, clippy, core standalone, test,
+`.github/workflows/ci.yml` runs a tree check and four jobs: Rust on Linux (fmt, clippy, core standalone, test,
 doc, all but the GPUI crates), cargo deny, macOS (`cargo test --workspace`, clippy and doc for
-rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh`), and scripts (shellcheck,
-shfmt, actionlint, zizmor, the changelog check). Actions are pinned to commit hashes; Dependabot bumps
+rc-git-kit, rc-git-app and rc-git-mac, then `scripts/build-app.sh` on master pushes only), and
+scripts (shellcheck, shfmt, actionlint, zizmor, the changelog check). Pull requests restore the
+Rust cache from master and never save one. A pull request that touches only `docs/`,
+`scripts/`, `.claude/`, other workflows or top-level Markdown (not `CHANGELOG.md`, which tests
+read) skips the macOS build, and the required check still passes. A master push whose tree
+already passed CI on a pull request head (a rebase merge of a branch that was on top of master)
+skips the checks: a first `Tree check` job asks the Actions API for a successful pull request
+run with the same tree id whose macOS build ran (not skipped as above), and on a match only
+`scripts/build-app.sh` runs, which pull requests never run; that run saves no Rust cache. If
+the tree check itself fails, or the push changes `Cargo.lock`, a `Cargo.toml` or
+`rust-toolchain.toml`, every check runs, so master still saves a fresh Rust cache for pull
+requests. A new push cancels the older run of the same pull
+request or of master: only the latest master commit gets a verdict, and it includes the
+older commits. Actions are pinned to commit hashes; Dependabot bumps
 them and Cargo dependencies weekly.
 
 ## Versions
@@ -135,7 +241,30 @@ its title, with a `+` when the checkout was dirty at build time.
 
 `scripts/build-app.sh` stamps the rest into the bundle's `Info.plist`: `CFBundleVersion`
 (the same commit count, as the monotonic build number), `RCGitSourceRoot`,
-`RCGitSourceCommit`, `RCGitSourceDirty`, and `RCGitBuildDate`. `AppBuild` (rc-git-kit) reads
+`RCGitSourceCommit`, `RCGitSourceDirty`, `RCGitBuildDate`, `RCGitBuildLabel`, and
+`RCGitBuildTint`. `AppBuild` (rc-git-kit) reads
 them; a bundle with no stamp has no checkout to rebuild from, so its rebuild items are
 disabled. `scripts/check.sh` fails when the keys it stamps and the ones `AppBuild` reads drift,
 and when the macOS floor in `.cargo/config.toml` and `Info.plist` disagree.
+
+### Build label
+
+A bundle built from a branch other than `master` or `main` shows a label beside the version in
+the titlebar, in its own color, so bundles built from different worktrees are easy to tell
+apart. A master build, or one from a detached HEAD, shows none.
+
+The first match wins:
+
+1. `RCGIT_BUILD_LABEL` in the environment of `scripts/build-app.sh`.
+2. Line 1 of `build/label` in the checkout (`build/` is gitignored).
+3. The branch name after its last `/`: `feature/blame-cache` shows `blame-cache`.
+
+The color is `RCGIT_BUILD_TINT`, else line 2 of `build/label`, as `#rrggbb`; without one the
+app picks one of eight colors from the label, the same color every build. "Rebuild and
+Relaunch" runs the script through a login `zsh`, which reads `.zshenv` and `.zprofile` but
+never `.zshrc` or a variable set in a terminal, so put a lasting override in `build/label`:
+
+```sh
+printf 'review\n#2f6fcb\n' > build/label
+RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
+```

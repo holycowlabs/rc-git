@@ -7,11 +7,14 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::back_forward::ContentMode;
 use crate::change_tree::ChangeGrouping;
 use crate::commit_identity::{CommitIdentity, SavedIdentities, SavedIdentity, standardized_path};
 use crate::layout_policy::{HistoryColumn, SavedHistoryColumns};
 use crate::recent_repositories;
+use crate::ref_tree::RefTreeState;
 use crate::tabs::TabStore;
+use crate::text_zoom::TextZoom;
 
 use super::keys;
 use super::settings::{SettingsError, SettingsStore, Value};
@@ -185,6 +188,43 @@ impl WrapLinesPreference {
         self.settings
             .set_value(keys::WRAP_DIFF_LINES, Some(Value::Bool(flipped)))?;
         Ok(flipped)
+    }
+}
+
+/// The text zoom level, one for the whole app, remembered between launches. Actual Size until
+/// set.
+pub struct TextZoomPreference {
+    settings: SharedSettings,
+}
+
+impl TextZoomPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// The saved level; Actual Size when nothing numeric is saved.
+    #[must_use]
+    pub fn zoom(&self) -> TextZoom {
+        match self.settings.value(keys::TEXT_ZOOM) {
+            Some(Value::Int(percent)) => TextZoom::from_percent(percent),
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a percent far inside i64's range; out-of-range saturates, then clamps"
+            )]
+            Some(Value::Double(percent)) => TextZoom::from_percent(percent.round() as i64),
+            _ => TextZoom::ACTUAL_SIZE,
+        }
+    }
+
+    /// Saves `zoom`.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::TEXT_ZOOM`] when it could not be saved.
+    pub fn set(&self, zoom: TextZoom) -> Result<(), SettingsError> {
+        self.settings
+            .set_value(keys::TEXT_ZOOM, Some(Value::Int(i64::from(zoom.percent()))))
     }
 }
 
@@ -407,6 +447,225 @@ impl ChangeGroupingStore {
     pub fn set_grouping(&self, grouping: ChangeGrouping) -> Result<(), SettingsError> {
         self.settings
             .set_value(self.key, Some(Value::String(grouping.as_str().to_owned())))
+    }
+}
+
+/// The sidebar ref tree's state for one repository, remembered between launches. Keyed by the
+/// repository's common directory, so every worktree of a repository shares it.
+pub struct RefTreeStore {
+    settings: SharedSettings,
+    repository: String,
+}
+
+const COLLAPSED: &str = "collapsed";
+const HIDDEN: &str = "hidden";
+const SHOWN_ONLY: &str = "shownOnly";
+
+impl RefTreeStore {
+    /// The state kept in `settings` for the repository whose common directory is `common_dir`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, common_dir: &str) -> Self {
+        Self {
+            settings,
+            repository: standardized_path(common_dir),
+        }
+    }
+
+    /// The saved state; empty when none, or for any part that is not a list of strings.
+    #[must_use]
+    pub fn load(&self) -> RefTreeState {
+        let saved = self.repositories().remove(&self.repository);
+        let Some(Value::Dict(saved)) = saved else {
+            return RefTreeState::default();
+        };
+        let set = |name: &str| {
+            saved
+                .get(name)
+                .and_then(Value::as_string_array)
+                .unwrap_or_default()
+                .into_iter()
+                .collect()
+        };
+        RefTreeState {
+            collapsed: set(COLLAPSED),
+            hidden: set(HIDDEN),
+            shown_only: set(SHOWN_ONLY),
+        }
+    }
+
+    /// Remembers `state` for this repository; an empty state drops its entry.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::REF_TREE`] when it could not be saved.
+    pub fn save(&self, state: &RefTreeState) -> Result<(), SettingsError> {
+        let mut repositories = self.repositories();
+        if *state == RefTreeState::default() {
+            repositories.remove(&self.repository);
+        } else {
+            let list = |set: &std::collections::BTreeSet<String>| {
+                Value::Array(set.iter().cloned().map(Value::String).collect())
+            };
+            let saved = BTreeMap::from([
+                (COLLAPSED.to_owned(), list(&state.collapsed)),
+                (HIDDEN.to_owned(), list(&state.hidden)),
+                (SHOWN_ONLY.to_owned(), list(&state.shown_only)),
+            ]);
+            repositories.insert(self.repository.clone(), Value::Dict(saved));
+        }
+        let value = (!repositories.is_empty()).then_some(Value::Dict(repositories));
+        self.settings.set_value(keys::REF_TREE, value)
+    }
+
+    fn repositories(&self) -> BTreeMap<String, Value> {
+        match self.settings.value(keys::REF_TREE) {
+            Some(Value::Dict(repositories)) => repositories,
+            Some(_) | None => BTreeMap::new(),
+        }
+    }
+}
+
+/// Whether one repository's History lists every branch at once, remembered between launches.
+/// Keyed by the repository's common directory, like [`RefTreeStore`] whose hide choices decide
+/// those branches.
+pub struct AllBranchesStore {
+    settings: SharedSettings,
+    repository: String,
+}
+
+impl AllBranchesStore {
+    /// The switch kept in `settings` for the repository whose common directory is `common_dir`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, common_dir: &str) -> Self {
+        Self {
+            settings,
+            repository: standardized_path(common_dir),
+        }
+    }
+
+    /// Whether the switch was left on; off when nothing was saved.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.repositories().contains(&self.repository)
+    }
+
+    /// Remembers the switch for this repository.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::ALL_BRANCHES_HISTORY`] when it could not be saved.
+    pub fn save(&self, on: bool) -> Result<(), SettingsError> {
+        let mut repositories = self.repositories();
+        repositories.retain(|repository| *repository != self.repository);
+        if on {
+            repositories.push(self.repository.clone());
+        }
+        let value = (!repositories.is_empty())
+            .then(|| Value::Array(repositories.into_iter().map(Value::String).collect()));
+        self.settings.set_value(keys::ALL_BRANCHES_HISTORY, value)
+    }
+
+    fn repositories(&self) -> Vec<String> {
+        self.settings
+            .value(keys::ALL_BRANCHES_HISTORY)
+            .and_then(|value| value.as_string_array())
+            .unwrap_or_default()
+    }
+}
+
+/// What a tab remembers about one worktree between launches, keyed by the tab's path so each
+/// worktree of a repository keeps its own. Each worktree's entry is a dictionary of fields; a
+/// save rewrites only its own field, so a field another build added survives.
+pub struct WorktreeStateStore {
+    settings: SharedSettings,
+    worktree: String,
+}
+
+const SCREEN: &str = "screen";
+
+impl WorktreeStateStore {
+    /// The state kept in `settings` for the tab whose path is `tab_path`.
+    #[must_use]
+    pub fn new(settings: SharedSettings, tab_path: &str) -> Self {
+        Self {
+            settings,
+            worktree: standardized_path(tab_path),
+        }
+    }
+
+    /// The pane the tab was last on; `None` when none was saved or the saved name is unknown.
+    #[must_use]
+    pub fn screen(&self) -> Option<ContentMode> {
+        match self.fields().get(SCREEN) {
+            Some(Value::String(name)) => ContentMode::named(name),
+            Some(_) | None => None,
+        }
+    }
+
+    /// Remembers `mode` as the pane the tab is on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::WORKTREE_STATE`] when it could not be saved.
+    pub fn save_screen(&self, mode: ContentMode) -> Result<(), SettingsError> {
+        let mut worktrees = self.worktrees();
+        let mut fields = match worktrees.remove(&self.worktree) {
+            Some(Value::Dict(fields)) => fields,
+            Some(_) | None => BTreeMap::new(),
+        };
+        let screen = Value::String(mode.as_str().to_owned());
+        if fields.get(SCREEN) == Some(&screen) {
+            return Ok(());
+        }
+        fields.insert(SCREEN.to_owned(), screen);
+        worktrees.insert(self.worktree.clone(), Value::Dict(fields));
+        self.settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(worktrees)))
+    }
+
+    fn fields(&self) -> BTreeMap<String, Value> {
+        match self.worktrees().remove(&self.worktree) {
+            Some(Value::Dict(fields)) => fields,
+            Some(_) | None => BTreeMap::new(),
+        }
+    }
+
+    fn worktrees(&self) -> BTreeMap<String, Value> {
+        match self.settings.value(keys::WORKTREE_STATE) {
+            Some(Value::Dict(worktrees)) => worktrees,
+            Some(_) | None => BTreeMap::new(),
+        }
+    }
+}
+
+/// The screen a tab opens on when it remembers none ([`WorktreeStateStore::screen`]), chosen
+/// in Settings.
+pub struct DefaultScreenPreference {
+    settings: SharedSettings,
+}
+
+impl DefaultScreenPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// The saved screen; [`ContentMode::Files`] until set or when the saved name is unknown.
+    #[must_use]
+    pub fn screen(&self) -> ContentMode {
+        self.settings
+            .string(keys::DEFAULT_SCREEN)
+            .and_then(|name| ContentMode::named(&name))
+            .unwrap_or(ContentMode::Files)
+    }
+
+    /// Saves `mode` as the screen new tabs open on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::DEFAULT_SCREEN`] when it could not be saved.
+    pub fn set(&self, mode: ContentMode) -> Result<(), SettingsError> {
+        self.settings.set_value(
+            keys::DEFAULT_SCREEN,
+            Some(Value::String(mode.as_str().to_owned())),
+        )
     }
 }
 
@@ -757,6 +1016,45 @@ mod tests {
     }
 
     #[test]
+    fn text_zoom_starts_at_actual_size_and_remembers_a_set_level() {
+        let settings = scratch();
+        let preference = TextZoomPreference::new(settings.clone());
+        assert_eq!(preference.zoom(), TextZoom::ACTUAL_SIZE);
+        let larger = TextZoom::ACTUAL_SIZE.zoomed_in();
+        preference.set(larger).unwrap();
+        assert_eq!(TextZoomPreference::new(settings).zoom(), larger);
+    }
+
+    #[test]
+    fn a_saved_text_zoom_off_the_steps_opens_at_the_nearest_level() {
+        let settings = scratch();
+        let preference = TextZoomPreference::new(settings.clone());
+        for (saved, percent) in [
+            (Value::Int(500), 200),
+            (Value::Int(0), 50),
+            (Value::Int(134), 130),
+            (Value::Double(125.4), 130),
+        ] {
+            settings.set_value(keys::TEXT_ZOOM, Some(saved)).unwrap();
+            assert_eq!(preference.zoom().percent(), percent);
+        }
+        settings
+            .set_value(keys::TEXT_ZOOM, Some(Value::String("big".into())))
+            .unwrap();
+        assert_eq!(preference.zoom(), TextZoom::ACTUAL_SIZE);
+    }
+
+    #[test]
+    fn a_failed_text_zoom_write_names_the_key() {
+        let settings = scratch();
+        settings.fail_writes(true);
+        let error = TextZoomPreference::new(settings)
+            .set(TextZoom::ACTUAL_SIZE)
+            .unwrap_err();
+        assert_eq!(error.key, keys::TEXT_ZOOM);
+    }
+
+    #[test]
     fn history_columns_keep_only_the_widths_a_drag_saved() {
         let settings = scratch();
         let store = HistoryColumnsStore::new(settings.clone());
@@ -1035,5 +1333,147 @@ mod tests {
             WindowFrame::load(settings.as_ref(), keys::MAIN_WINDOW_FRAME),
             Some(frame)
         );
+    }
+
+    #[test]
+    fn the_ref_tree_state_reads_back_per_common_dir() {
+        let settings = scratch();
+        let mut state = RefTreeState::default();
+        state.toggle_collapsed("Remotes/");
+        state.toggle_hidden("Remotes/origin/dependabot/");
+        state.toggle_shown_only("Branches/feat/");
+        RefTreeStore::new(settings.clone(), "/code/app/.git")
+            .save(&state)
+            .unwrap();
+        assert_eq!(
+            RefTreeStore::new(settings.clone(), "/code/app/.git/").load(),
+            state
+        );
+        assert_eq!(
+            RefTreeStore::new(settings.clone(), "/code/other/.git").load(),
+            RefTreeState::default()
+        );
+        RefTreeStore::new(settings.clone(), "/code/app/.git")
+            .save(&RefTreeState::default())
+            .unwrap();
+        assert_eq!(settings.value(keys::REF_TREE), None);
+    }
+
+    #[test]
+    fn a_ref_tree_entry_of_the_wrong_shape_reads_as_empty() {
+        let settings = scratch();
+        let saved = BTreeMap::from([(
+            "/code/app/.git".to_owned(),
+            Value::String("collapsed".to_owned()),
+        )]);
+        settings
+            .set_value(keys::REF_TREE, Some(Value::Dict(saved)))
+            .unwrap();
+        assert_eq!(
+            RefTreeStore::new(settings, "/code/app/.git").load(),
+            RefTreeState::default()
+        );
+    }
+
+    #[test]
+    fn the_all_branches_switch_reads_back_per_common_dir() {
+        let settings = scratch();
+        let store = AllBranchesStore::new(settings.clone(), "/code/app");
+        assert!(!store.is_on());
+        store.save(true).unwrap();
+        AllBranchesStore::new(settings.clone(), "/code/other")
+            .save(true)
+            .unwrap();
+        assert!(AllBranchesStore::new(settings.clone(), "/code/app/").is_on());
+        store.save(false).unwrap();
+        assert!(!store.is_on());
+        assert!(AllBranchesStore::new(settings.clone(), "/code/other").is_on());
+        AllBranchesStore::new(settings.clone(), "/code/other")
+            .save(false)
+            .unwrap();
+        assert_eq!(settings.value(keys::ALL_BRANCHES_HISTORY), None);
+    }
+
+    #[test]
+    fn each_worktree_reads_back_its_own_screen() {
+        let settings = scratch();
+        WorktreeStateStore::new(settings.clone(), "/code/app")
+            .save_screen(ContentMode::History)
+            .unwrap();
+        WorktreeStateStore::new(settings.clone(), "/code/app-wt")
+            .save_screen(ContentMode::Changes)
+            .unwrap();
+        assert_eq!(
+            WorktreeStateStore::new(settings.clone(), "/code/app/").screen(),
+            Some(ContentMode::History)
+        );
+        assert_eq!(
+            WorktreeStateStore::new(settings.clone(), "/code/app-wt").screen(),
+            Some(ContentMode::Changes)
+        );
+        assert_eq!(
+            WorktreeStateStore::new(settings, "/code/other").screen(),
+            None
+        );
+    }
+
+    #[test]
+    fn saving_the_screen_keeps_fields_another_build_wrote() {
+        let settings = scratch();
+        let saved = BTreeMap::from([(
+            "/code/app".to_owned(),
+            Value::Dict(BTreeMap::from([
+                ("screen".to_owned(), Value::String("timeline".to_owned())),
+                ("theme".to_owned(), Value::String("dark".to_owned())),
+            ])),
+        )]);
+        settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(saved)))
+            .unwrap();
+        let store = WorktreeStateStore::new(settings.clone(), "/code/app");
+        assert_eq!(store.screen(), None, "an unknown screen name reads as none");
+        store.save_screen(ContentMode::Files).unwrap();
+        let Some(Value::Dict(worktrees)) = settings.value(keys::WORKTREE_STATE) else {
+            panic!("saved state is a dictionary");
+        };
+        assert_eq!(
+            worktrees.get("/code/app"),
+            Some(&Value::Dict(BTreeMap::from([
+                ("screen".to_owned(), Value::String("files".to_owned())),
+                ("theme".to_owned(), Value::String("dark".to_owned())),
+            ])))
+        );
+    }
+
+    #[test]
+    fn the_default_screen_is_files_until_set() {
+        let settings = scratch();
+        let preference = DefaultScreenPreference::new(settings.clone());
+        assert_eq!(preference.screen(), ContentMode::Files);
+        preference.set(ContentMode::History).unwrap();
+        assert_eq!(
+            DefaultScreenPreference::new(settings.clone()).screen(),
+            ContentMode::History
+        );
+        settings
+            .set_value(
+                keys::DEFAULT_SCREEN,
+                Some(Value::String("timeline".to_owned())),
+            )
+            .unwrap();
+        assert_eq!(preference.screen(), ContentMode::Files, "an unknown name");
+    }
+
+    #[test]
+    fn a_worktree_entry_of_the_wrong_shape_reads_as_no_screen() {
+        let settings = scratch();
+        let saved = BTreeMap::from([("/code/app".to_owned(), Value::String("history".to_owned()))]);
+        settings
+            .set_value(keys::WORKTREE_STATE, Some(Value::Dict(saved)))
+            .unwrap();
+        let store = WorktreeStateStore::new(settings, "/code/app");
+        assert_eq!(store.screen(), None);
+        store.save_screen(ContentMode::History).unwrap();
+        assert_eq!(store.screen(), Some(ContentMode::History));
     }
 }

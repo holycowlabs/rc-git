@@ -13,13 +13,21 @@ ignore = [
     # A timing side channel needing many observed private-key operations; rc-git performs
     # one interactive ssh signature per sync on a desktop, so the oracle is not exposed.
     "RUSTSEC-2023-0071",
-    # Unmaintained, no vulnerability; reached only through GPUI and gpui-component, which pin
-    # them. Re-check on each GPUI bump.
-    "RUSTSEC-2024-0384", # instant (gpui-component, gpui-base)
-    "RUSTSEC-2024-0436", # paste (gpui-component)
-    "RUSTSEC-2026-0206", # rustybuzz (usvg, SVG icons)
-    "RUSTSEC-2026-0192", # ttf-parser (fontdb, usvg)
-    "RUSTSEC-2026-0543", # chrono (gpui-pre, gpui-base, gpui-component, gpui-pre-scheduler)
+    # Unmaintained, no fixed release, and reached only through the GPUI stack (gpui-component,
+    # gpui-base, gpui-pre, usvg); none is a direct dependency. Notices, not vulnerabilities:
+    # drop each entry once GPUI moves off the crate.
+    "RUSTSEC-2026-0543", # chrono
+    "RUSTSEC-2024-0384", # instant
+    "RUSTSEC-2024-0436", # paste
+    "RUSTSEC-2026-0206", # rustybuzz
+    "RUSTSEC-2026-0192", # ttf-parser
+    # p521 0.14.0 with ecdsa 0.17.0 (via russh): only deterministic signing of a prehash of 66
+    # bytes or more leaks a P-521 key; plain message signing is not affected. The fix, ecdsa
+    # 0.17.1, cannot be resolved here yet.
+    # TODO: `cargo update -p ecdsa --precise 0.17.1`, then drop this entry and the yanked pair.
+    "RUSTSEC-2026-0662",
+    { crate = "ecdsa@0.17.0", reason = "yanked for RUSTSEC-2026-0662; see the entry above" },
+    { crate = "p521@0.14.0", reason = "yanked for RUSTSEC-2026-0662; see the entry above" },
 ]
 
 [licenses]

@@ -6,7 +6,9 @@
 use gpui::{Action, App, KeyBinding, Menu, MenuItem, OsAction, SharedString, actions};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use rc_git_kit::back_forward::ContentMode;
-use rc_git_kit::menu_shortcuts::{SHORTCUTS, search_title};
+use rc_git_kit::menu_shortcuts::{
+    MenuShortcut, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title,
+};
 use rc_git_kit::recent_repositories::display_path;
 use rc_git_kit::sync::back_to_default_title;
 
@@ -73,8 +75,16 @@ actions!(
         GoForward,
         /// Shows or hides hidden files in every tab.
         ToggleHiddenFiles,
+        /// Lists every branch the sidebar shows in History, or the browsed one alone.
+        ToggleAllBranches,
         /// Wraps long diff and file lines, or lets them scroll sideways, in every tab.
         ToggleWrapLines,
+        /// Makes the text in every window one step larger.
+        ZoomIn,
+        /// Makes the text in every window one step smaller.
+        ZoomOut,
+        /// Puts the text in every window back to its normal size.
+        ActualSize,
         /// Shows the diff across the whole window, or puts the panes beside it back.
         ToggleDiffExpanded,
         /// Blame (History, phase 4).
@@ -167,11 +177,15 @@ fn view_action(id: &str) -> Option<Box<dyn Action>> {
         "back" => Box::new(GoBack),
         "forward" => Box::new(GoForward),
         "show_hidden_files" => Box::new(ToggleHiddenFiles),
+        "show_all_branches" => Box::new(ToggleAllBranches),
         "show_blame" => Box::new(ShowBlame),
         "file_history" => Box::new(ShowFileHistory),
         "search_commits" => Box::new(SearchCommits),
         "toggle_sidebar" => Box::new(ToggleSidebar),
         "enter_full_screen" => Box::new(ToggleFullScreen),
+        "zoom_in" => Box::new(ZoomIn),
+        "zoom_out" => Box::new(ZoomOut),
+        "actual_size" => Box::new(ActualSize),
         _ => return window_action(id),
     };
     Some(action)
@@ -193,13 +207,19 @@ fn window_action(id: &str) -> Option<Box<dyn Action>> {
     Some(action)
 }
 
-/// One binding per table row, in table order.
+/// Every row that binds a key: [`SHORTCUTS`], then the zoom chords the menu shows, then their
+/// aliases, so the menu shows the first.
+fn bound_rows() -> impl Iterator<Item = &'static MenuShortcut> {
+    SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES)
+}
+
+/// One binding per row of [`bound_rows`], in that order.
 ///
 /// # Errors
 /// When a row's keystroke does not parse; names the row.
 pub fn key_bindings(cx: &App) -> anyhow::Result<Vec<KeyBinding>> {
-    let mut bindings = Vec::with_capacity(SHORTCUTS.len());
-    for row in SHORTCUTS {
+    let mut bindings = Vec::new();
+    for row in bound_rows() {
         let action = action_for(row.id)
             .ok_or_else(|| anyhow::anyhow!("menu shortcut '{}' has no action", row.id))?;
         let binding = KeyBinding::load(row.keystroke, action, None, false, None, cx)
@@ -211,6 +231,10 @@ pub fn key_bindings(cx: &App) -> anyhow::Result<Vec<KeyBinding>> {
 
 /// What the menus show that changes while the app runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per View menu checkmark"
+)]
 pub struct MenuState {
     /// The app's name, in About, Hide and Quit.
     pub app_name: String,
@@ -224,6 +248,8 @@ pub struct MenuState {
     pub wraps_lines: bool,
     /// Whether the front tab shows its diff across the whole window, for the checkmark.
     pub diff_expanded: bool,
+    /// Whether the front tab's History lists every branch, for the checkmark.
+    pub all_branches: bool,
     /// The front tab's mode, which titles the search command.
     pub mode: ContentMode,
     /// The front tab's default branch, which titles Back to Default.
@@ -233,8 +259,7 @@ pub struct MenuState {
 }
 
 fn title_of(id: &str) -> &'static str {
-    SHORTCUTS
-        .iter()
+    bound_rows()
         .find(|row| row.id == id)
         .map_or("", |row| row.title)
 }
@@ -376,6 +401,7 @@ fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
+    let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
     Menu::new("View").items(
         [
             item("files"),
@@ -388,6 +414,7 @@ fn view_menu(state: &MenuState) -> Menu {
             hidden,
             Some(wrap),
             Some(expand),
+            all_branches,
             Some(MenuItem::separator()),
             item("show_blame"),
             item("file_history"),
@@ -395,6 +422,10 @@ fn view_menu(state: &MenuState) -> Menu {
             Some(MenuItem::separator()),
             item("toggle_sidebar"),
             item("enter_full_screen"),
+            Some(MenuItem::separator()),
+            item("zoom_in"),
+            item("zoom_out"),
+            item("actual_size"),
         ]
         .into_iter()
         .flatten(),
@@ -472,7 +503,7 @@ mod tests {
 
     #[test]
     fn every_table_row_has_an_action() {
-        for row in SHORTCUTS {
+        for row in bound_rows() {
             assert!(action_for(row.id).is_some(), "{} has no action", row.id);
         }
     }
@@ -480,7 +511,7 @@ mod tests {
     #[test]
     fn no_two_rows_share_an_action() {
         let mut seen = std::collections::HashSet::new();
-        for row in SHORTCUTS {
+        for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS) {
             let name = action_for(row.id).map(|action| action.name().to_owned());
             assert!(seen.insert(name), "{} reuses an action", row.id);
         }
@@ -490,8 +521,8 @@ mod tests {
     fn every_table_row_is_bound(cx: &mut gpui::TestAppContext) {
         let bindings = cx.update(|cx| key_bindings(cx));
         let bindings = bindings.unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(bindings.len(), SHORTCUTS.len());
-        for (binding, row) in bindings.iter().zip(SHORTCUTS) {
+        assert_eq!(bindings.len(), bound_rows().count());
+        for (binding, row) in bindings.iter().zip(bound_rows()) {
             let expected = action_for(row.id).map(|action| action.name().to_owned());
             assert_eq!(
                 Some(binding.action().name().to_owned()),
@@ -511,6 +542,7 @@ mod tests {
             shows_hidden_files: false,
             wraps_lines: false,
             diff_expanded: false,
+            all_branches: false,
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
@@ -519,7 +551,7 @@ mod tests {
         for menu in menus(&state) {
             names(&menu, &mut shown);
         }
-        for row in SHORTCUTS {
+        for row in bound_rows() {
             let Some(action) = action_for(row.id) else {
                 continue;
             };
@@ -540,6 +572,7 @@ mod tests {
             shows_hidden_files: false,
             wraps_lines: false,
             diff_expanded: false,
+            all_branches: false,
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,

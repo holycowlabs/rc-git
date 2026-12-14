@@ -38,9 +38,9 @@ fn fake_with_history() -> FakeRepository {
 #[test]
 fn a_log_pager_standing_at_the_cache_end_resumes_its_cursor() {
     let repo = fake_with_history();
-    let (pager, first) = LogPager::page(None, &repo, oid(TIP), 0, 2).unwrap();
+    let (pager, first) = LogPager::page(None, &repo, &[oid(TIP)], 0, 2).unwrap();
     assert_eq!(titles(&first), ["c0", "c1"]);
-    let (pager, second) = LogPager::page(Some(pager), &repo, oid(TIP), 2, 2).unwrap();
+    let (pager, second) = LogPager::page(Some(pager), &repo, &[oid(TIP)], 2, 2).unwrap();
     assert_eq!(titles(&second), ["c2", "c3"]);
     assert_eq!(
         repo.state().log_calls,
@@ -50,7 +50,7 @@ fn a_log_pager_standing_at_the_cache_end_resumes_its_cursor() {
 
     // A page the model dropped left the cursor past the cache: the next page reopens and
     // passes over the cached commits once.
-    let (_, again) = LogPager::page(Some(pager), &repo, oid(TIP), 2, 2).unwrap();
+    let (_, again) = LogPager::page(Some(pager), &repo, &[oid(TIP)], 2, 2).unwrap();
     assert_eq!(titles(&again), ["c2", "c3"]);
     assert_eq!(repo.state().log_calls, 4);
 }
@@ -58,14 +58,14 @@ fn a_log_pager_standing_at_the_cache_end_resumes_its_cursor() {
 #[test]
 fn a_log_that_ends_before_the_start_has_nothing_after_it() {
     let repo = fake_with_history();
-    let (_, page) = LogPager::page(None, &repo, oid(TIP), 9, 2).unwrap();
+    let (_, page) = LogPager::page(None, &repo, &[oid(TIP)], 9, 2).unwrap();
     assert!(page.is_empty());
 }
 
 #[test]
 fn a_missing_tip_fails_the_page() {
     let repo = FakeRepository::new();
-    let error = LogPager::page(None, &repo, oid(1), 0, 2).unwrap_err();
+    let error = LogPager::page(None, &repo, &[oid(1)], 0, 2).unwrap_err();
     assert!(error.message().contains("missing"), "{error}");
 }
 
@@ -78,16 +78,16 @@ fn a_history_pager_resumes_and_reopens_by_examined_commits() {
         max_scan: 2,
     };
     let (pager, first) =
-        HistoryPager::page(None, &repo, oid(TIP), path_filter(), request(0)).unwrap();
+        HistoryPager::page(None, &repo, &[oid(TIP)], path_filter(), request(0)).unwrap();
     assert_eq!(first.scanned, 2);
     assert!(!first.complete);
     let (pager, second) =
-        HistoryPager::page(Some(pager), &repo, oid(TIP), path_filter(), request(2)).unwrap();
+        HistoryPager::page(Some(pager), &repo, &[oid(TIP)], path_filter(), request(2)).unwrap();
     assert_eq!(titles(&second.commits), ["c2", "c3"]);
     assert_eq!(repo.state().path_history_calls, 2);
 
     let (_, reopened) =
-        HistoryPager::page(Some(pager), &repo, oid(TIP), path_filter(), request(2)).unwrap();
+        HistoryPager::page(Some(pager), &repo, &[oid(TIP)], path_filter(), request(2)).unwrap();
     assert_eq!(titles(&reopened.commits), ["c2", "c3"]);
     assert_eq!(
         repo.state().path_history_calls,
@@ -104,12 +104,13 @@ fn a_failed_page_loses_the_place_so_the_next_reopens() {
         limit: 10,
         max_scan: 2,
     };
-    let (pager, _) = HistoryPager::page(None, &repo, oid(TIP), path_filter(), request(0)).unwrap();
+    let (pager, _) =
+        HistoryPager::page(None, &repo, &[oid(TIP)], path_filter(), request(0)).unwrap();
     repo.state().path_history_fail_from = Some(2);
     let failed = HistoryPager::page(
         Some(pager.clone()),
         &repo,
-        oid(TIP),
+        &[oid(TIP)],
         path_filter(),
         request(2),
     );
@@ -117,7 +118,7 @@ fn a_failed_page_loses_the_place_so_the_next_reopens() {
     repo.state().path_history_fail_from = None;
     let calls = repo.state().path_history_calls;
     let (_, page) =
-        HistoryPager::page(Some(pager), &repo, oid(TIP), path_filter(), request(2)).unwrap();
+        HistoryPager::page(Some(pager), &repo, &[oid(TIP)], path_filter(), request(2)).unwrap();
     assert_eq!(titles(&page.commits), ["c2", "c3"]);
     assert_eq!(
         repo.state().path_history_calls,
@@ -138,7 +139,7 @@ fn a_filtered_walk_that_ends_before_the_start_is_complete_and_empty() {
         limit: 10,
         max_scan: 5,
     };
-    let (_, page) = HistoryPager::page(None, &repo, oid(TIP), filter, request).unwrap();
+    let (_, page) = HistoryPager::page(None, &repo, &[oid(TIP)], filter, request).unwrap();
     assert!(page.commits.is_empty());
     assert!(page.complete);
     assert_eq!(

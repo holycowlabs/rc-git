@@ -1,0 +1,4 @@
+$ rc-git status <repo> docs
+exit: 0
+ 	blob	guide.md
+?	blob	new.md

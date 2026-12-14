@@ -27,12 +27,9 @@ use gpui_component::{ActiveTheme, Disableable, WindowExt};
 
 use crate::style;
 
-/// The sheet a window has on screen, for tests to answer.
+/// The sheet a window last opened: tests answer it, and while it is still on screen a
+/// relaunch waits.
 #[derive(Clone)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "tests answer the sheet on screen through it")
-)]
 pub enum OpenSheet {
     /// A guard challenge.
     Challenge(WeakEntity<challenge::ChallengeSheet>),
@@ -51,6 +48,20 @@ pub enum OpenSheet {
     Identity(WeakEntity<identity::IdentitySheet>),
     /// A new branch or tag name.
     RefName(WeakEntity<ref_name::RefNameSheet>),
+}
+
+impl OpenSheet {
+    /// Whether the sheet is still on screen; a closed sheet's view is gone.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        match self {
+            Self::Challenge(sheet) | Self::Merge { sheet, .. } => sheet.upgrade().is_some(),
+            Self::Credentials(sheet) => sheet.upgrade().is_some(),
+            Self::HostKey(sheet) => sheet.upgrade().is_some(),
+            Self::Identity(sheet) => sheet.upgrade().is_some(),
+            Self::RefName(sheet) => sheet.upgrade().is_some(),
+        }
+    }
 }
 
 /// A sheet's answer to a dismissal it did not ask for: Escape, or the window closing it.

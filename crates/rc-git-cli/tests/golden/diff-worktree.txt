@@ -1,0 +1,5 @@
+$ rc-git diff <repo> --worktree alpha.txt
+exit: 0
+@@ -1,1 +1,2 @@
+ alpha
++changed

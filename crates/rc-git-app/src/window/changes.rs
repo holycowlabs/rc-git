@@ -16,6 +16,7 @@ use rc_git_kit::repository_actions::RepositoryActions;
 use crate::app::OpenedRepository;
 use crate::changes::list::{ChangeListEvent, ChangeListView, Sources};
 use crate::changes::pane::WorktreeDiffPane;
+use crate::sheets::OpenSheet;
 use crate::window::RepoWindow;
 use crate::window::guarded::alert;
 
@@ -204,6 +205,23 @@ impl RepoWindow {
     #[cfg(test)]
     pub(crate) fn changes(&self) -> Option<&ChangesParts> {
         self.changes.as_ref()
+    }
+
+    /// Whether relaunching now would lose work in progress: a sync, a guarded write or a pull
+    /// request action running, a sheet on screen, or a commit message typed.
+    #[must_use]
+    pub fn is_busy(&self, cx: &gpui::App) -> bool {
+        let syncing = self
+            .sync
+            .as_ref()
+            .is_some_and(|sync| sync.read(cx).is_busy());
+        let acting = self.pull_requests.read(cx).has_running_flow();
+        let asking = self.sheet.as_ref().is_some_and(OpenSheet::is_open);
+        let drafting = self
+            .changes
+            .as_ref()
+            .is_some_and(|changes| !changes.list.read(cx).message(cx).trim().is_empty());
+        syncing || acting || self.writes_in_flight > 0 || asking || drafting
     }
 
     /// The sync model, for tests.

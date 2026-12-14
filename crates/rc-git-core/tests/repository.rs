@@ -2,6 +2,7 @@
 //! standard fixture.
 #![expect(clippy::unwrap_used, reason = "test helpers panic on fixture failure")]
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rc_git_core::bstr::ByteSlice;
@@ -150,6 +151,146 @@ fn open_refuses_a_core_worktree_outside_the_repository() {
         "a core.worktree naming itself opens"
     );
     Repository::open(fx.git_dir()).unwrap();
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap()
+}
+
+fn assert_same_repository(found: &Repository, root: &Repository) {
+    assert_eq!(canonical(found.git_dir()), canonical(root.git_dir()));
+    assert_eq!(
+        found.work_dir().map(canonical),
+        root.work_dir().map(canonical)
+    );
+}
+
+#[test]
+fn discover_opens_the_repository_from_a_folder_inside_it() {
+    let fx = Fixture::standard();
+    fx.write("src/deep/er/note.txt", b"n\n");
+    fx.write(".gitignore", b"plans/\n");
+    fx.write("plans/2611-notes/plan.md", b"p\n");
+    let root = Repository::open(fx.path()).unwrap();
+    for start in [
+        fx.path().to_path_buf(),
+        fx.path().join("src"),
+        fx.path().join("src/deep/er"),
+        fx.path().join("plans/2611-notes"),
+        fx.git_dir().join("refs"),
+    ] {
+        let found = Repository::discover(&start).unwrap();
+        assert_same_repository(&found, &root);
+        assert_eq!(found.head().unwrap(), root.head().unwrap());
+    }
+}
+
+#[test]
+fn discover_opens_a_linked_worktree_from_a_folder_inside_it() {
+    let fx = Fixture::standard();
+    let outside = Fixture::empty_dir();
+    let linked = outside.path().join("linked");
+    fx.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt",
+        linked.to_str().unwrap(),
+    ]);
+    let root = Repository::open(&linked).unwrap();
+    let found = Repository::discover(linked.join("src")).unwrap();
+    assert_same_repository(&found, &root);
+    assert_ne!(canonical(found.git_dir()), canonical(found.common_dir()));
+}
+
+#[test]
+fn discover_opens_a_bare_repository_from_a_folder_inside_it() {
+    let fx = Fixture::standard();
+    let (_bare, bare_path) = fx.bare_copy();
+    let found = Repository::discover(bare_path.join("refs/heads")).unwrap();
+    assert_eq!(found.work_dir(), None);
+    assert_eq!(canonical(found.git_dir()), canonical(&bare_path));
+}
+
+#[test]
+fn discover_opens_the_nearest_repository_from_a_submodule_folder() {
+    let fx = Fixture::standard();
+    let sub = Fixture::standard();
+    fx.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        sub.path().to_str().unwrap(),
+        "vendor/sub",
+    ]);
+    let inner = fx.path().join("vendor/sub");
+    let root = Repository::open(&inner).unwrap();
+    let found = Repository::discover(inner.join("src")).unwrap();
+    assert_same_repository(&found, &root);
+    assert_eq!(canonical(found.work_dir().unwrap()), canonical(&inner));
+
+    let outer = Repository::discover(fx.path().join("vendor")).unwrap();
+    assert_eq!(canonical(outer.work_dir().unwrap()), canonical(fx.path()));
+}
+
+#[test]
+fn discover_names_the_given_path_when_no_repository_holds_it() {
+    let fx = Fixture::empty_dir();
+    fx.write("a/b/file.txt", b"f\n");
+    let start = fx.path().join("a/b");
+    let err = Repository::discover(&start).unwrap_err();
+    assert!(matches!(err, Error::Open { .. }), "{err}");
+    let msg = err.to_string();
+    assert!(msg.contains(&start.display().to_string()), "{msg}");
+    assert_no_source_location(&msg);
+}
+
+const DISCOVER_HOME: &str = "RC_GIT_TEST_DISCOVER_HOME";
+const DISCOVER_ABOVE_HOME: &str = "RC_GIT_TEST_DISCOVER_ABOVE_HOME";
+
+/// A repository at the home folder itself (a dotfiles checkout) opens only from home, never
+/// from a folder under it, and none above home is ever reached.
+#[test]
+fn discover_does_not_climb_into_the_home_folder() {
+    if let Some(home) = std::env::var_os(DISCOVER_HOME) {
+        let home = PathBuf::from(home);
+        let err = Repository::discover(home.join("src")).unwrap_err();
+        assert!(matches!(err, Error::Open { .. }), "{err}");
+        assert!(
+            err.to_string()
+                .contains(&home.join("src").display().to_string()),
+            "{err}"
+        );
+        let found = Repository::discover(&home).unwrap();
+        assert_eq!(canonical(found.work_dir().unwrap()), canonical(&home));
+        return;
+    }
+    if let Some(home) = std::env::var_os(DISCOVER_ABOVE_HOME) {
+        let home = PathBuf::from(home);
+        let err = Repository::discover(home.join("deep")).unwrap_err();
+        assert!(matches!(err, Error::Open { .. }), "{err}");
+        return;
+    }
+    let fx = Fixture::standard();
+    rc_git_testkit::run_test_with_env(
+        "discover_does_not_climb_into_the_home_folder",
+        &[
+            ("HOME", fx.path().as_os_str()),
+            (DISCOVER_HOME, fx.path().as_os_str()),
+        ],
+    );
+    fx.write("src/deep/note.txt", b"n\n");
+    let below = fx.path().join("src");
+    rc_git_testkit::run_test_with_env(
+        "discover_does_not_climb_into_the_home_folder",
+        &[
+            ("HOME", below.as_os_str()),
+            (DISCOVER_ABOVE_HOME, below.as_os_str()),
+        ],
+    );
 }
 
 fn assert_no_source_location(msg: &str) {
@@ -696,7 +837,7 @@ fn a_corrupt_object_behind_a_ref_names_the_real_cause() {
         .find(|b| b.full_name == "refs/heads/main")
         .unwrap_or_else(|| panic!("main not broken: {:?}", listing.broken));
     assert!(
-        main_ref.error.contains("decompression"),
+        main_ref.error.contains("decode zip stream"),
         "{}",
         main_ref.error
     );
@@ -1566,7 +1707,7 @@ fn a_non_utf8_tree_entry_name_is_kept_byte_exact() {
 }
 
 #[test]
-fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
+fn search_blobs_stops_once_the_byte_budget_is_spent() {
     let fx = Fixture::standard();
     let repo = Repository::open(fx.path()).unwrap();
     let root = repo.resolve_tree("main").unwrap();
@@ -1576,10 +1717,13 @@ fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
         file_limit: rc_git_core::DEFAULT_SEARCH_FILE_LIMIT,
         max_bytes: 1,
     };
-    let batch = repo
-        .search_blobs(&[readme, readme], &query, limits)
-        .unwrap();
-    assert_eq!(batch.len(), 1, "the second blob waits for the next call");
+    let many = vec![readme; 4 * rc_git_core::MAX_SEARCH_THREADS];
+    let batch = repo.search_blobs(&many, &query, limits).unwrap();
+    assert!(
+        (1..=rc_git_core::MAX_SEARCH_THREADS).contains(&batch.len()),
+        "each thread finishes at most the file it holds once the budget is spent: {}",
+        batch.len()
+    );
 
     let small = rc_git_core::SearchLimits {
         file_limit: 3,
@@ -1600,6 +1744,38 @@ fn search_blobs_stops_after_the_file_that_crosses_the_byte_budget() {
         ],
         "a blob over the limit is never read, so it spends no budget"
     );
+}
+
+#[test]
+fn search_blobs_answers_in_the_order_asked_whatever_thread_reads_each() {
+    let fx = Fixture::standard();
+    let repo = Repository::open(fx.path()).unwrap();
+    let root = repo.resolve_tree("main").unwrap();
+    let files: Vec<Oid> = repo
+        .tree_entries(root)
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.kind == rc_git_core::EntryKind::Blob)
+        .map(|entry| entry.oid)
+        .collect();
+    let oids: Vec<Oid> = files
+        .iter()
+        .cycle()
+        .take(8 * rc_git_core::MAX_SEARCH_THREADS)
+        .copied()
+        .collect();
+    let query = rc_git_core::ContentQuery::new(b"e").unwrap();
+    let limits = rc_git_core::SearchLimits::default();
+    let together = repo.search_blobs(&oids, &query, limits).unwrap();
+    let alone: Vec<_> = oids
+        .iter()
+        .flat_map(|oid| repo.search_blobs(&[*oid], &query, limits).unwrap())
+        .collect();
+    assert!(
+        files.len() > 1,
+        "the fixture needs several files to interleave"
+    );
+    assert_eq!(together, alone);
 }
 
 #[test]

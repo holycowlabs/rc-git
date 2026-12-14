@@ -15,7 +15,7 @@ mod tasks;
 mod toolbar;
 mod tree_actions;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -31,7 +31,9 @@ use gpui_component::resizable::{
 };
 use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
-use rc_git_kit::platform::stores::SharedSettings;
+use rc_git_kit::platform::stores::{
+    AllBranchesStore, DefaultScreenPreference, RefTreeStore, SharedSettings, WorktreeStateStore,
+};
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
 use rc_git_kit::sync::{SyncEvent, SyncModel};
@@ -40,12 +42,14 @@ use crate::app::OpenedRepository;
 use crate::blame::BlamePanel;
 use crate::files::pane::FilePane;
 use crate::files::tree::FileTreeView;
+use crate::fixed_rem::fixed_rem;
 use crate::history::search::Clock;
 use crate::history::{HistoryEvent, HistoryPane};
 use crate::inbox::Inbox;
 use crate::menus::{
     CloseTab, GoToBranch, MergeAllWindows, Minimize, MoveTabToNewWindow, NextTab, PreviousTab,
-    ShowChanges, ShowFiles, ShowHistory, ToggleDiffExpanded, ToggleFullScreen, ToggleSidebar, Zoom,
+    ShowChanges, ShowFiles, ShowHistory, ToggleAllBranches, ToggleDiffExpanded, ToggleFullScreen,
+    ToggleSidebar, Zoom,
 };
 use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory};
 use crate::pull_requests::page::PullRequestPage;
@@ -77,6 +81,8 @@ pub enum WindowEvent {
     BecameFront,
     /// Something a menu title names changed: the default branch.
     MenusStale,
+    /// The user flipped Show All Branches, which every tab of the repository shares.
+    AllBranchesChanged,
 }
 
 /// The repository a window shows.
@@ -116,11 +122,14 @@ pub struct RepoWindow {
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     settings: SharedSettings,
+    all_branches: Option<AllBranchesStore>,
     changes: Option<ChangesParts>,
     actions: Option<Arc<dyn RepositoryActions>>,
     work_dir: Option<String>,
     visibility: gpui::WindowVisibility,
     sheet: Option<OpenSheet>,
+    /// Guarded actions sent to the background and not landed yet.
+    writes_in_flight: usize,
     handle: gpui::AnyWindowHandle,
     pull_requests: Entity<PullRequestsModel>,
     pull_request_page: Entity<PullRequestPage>,
@@ -224,19 +233,26 @@ impl RepoWindow {
             focus,
             _subscriptions: subscriptions,
             settings,
+            all_branches: None,
             changes: None,
             actions: None,
             work_dir: None,
-            visibility: if window.is_visible() {
-                gpui::WindowVisibility::Visible
-            } else {
-                gpui::WindowVisibility::Hidden
-            },
+            visibility: Self::visibility_of(window),
             sheet: None,
+            writes_in_flight: 0,
             handle: window.window_handle(),
             pull_requests,
             pull_request_page,
             tasks,
+        }
+    }
+
+    /// Whether `window` is on screen now, as the visibility observer reports it later.
+    fn visibility_of(window: &Window) -> gpui::WindowVisibility {
+        if window.is_visible() {
+            gpui::WindowVisibility::Visible
+        } else {
+            gpui::WindowVisibility::Hidden
         }
     }
 
@@ -314,7 +330,7 @@ impl RepoWindow {
     }
 
     /// The window's browser model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "render"))]
     pub(crate) fn model(&self) -> &Entity<BrowserModel> {
         &self.model
     }
@@ -409,6 +425,21 @@ impl RepoWindow {
         self.has_work_dir = repository.reading.work_dir().is_some();
         self.layout.repository_opened();
         self.watch_refs(&repository, watchers, cx);
+        if let Some((_, common_dir)) = &repository.dirs {
+            let common_dir = rc_git_kit::canonical_path::resolve(Path::new(common_dir));
+            let common_dir = common_dir.to_string_lossy();
+            let store = RefTreeStore::new(Arc::clone(&self.settings), &common_dir);
+            self.refs.update(cx, |refs, cx| refs.show_tree(store, cx));
+            let all_branches = AllBranchesStore::new(Arc::clone(&self.settings), &common_dir);
+            let on = all_branches.is_on();
+            self.model
+                .update(cx, |model, cx| model.set_all_branches(on, cx));
+            self.all_branches = Some(all_branches);
+        } else {
+            self.all_branches = None;
+            self.model
+                .update(cx, |model, cx| model.set_all_branches(false, cx));
+        }
         let changes_source = changes::ChangesSource::of(&repository);
         self.sync = repository.sync;
         if let Some(sync) = &self.sync {
@@ -432,6 +463,13 @@ impl RepoWindow {
             .detach();
         }
         self.show_changes(changes_source, watchers, window, cx);
+        let saved =
+            WorktreeStateStore::new(Arc::clone(&self.settings), &repository.tab_path).screen();
+        let default = DefaultScreenPreference::new(Arc::clone(&self.settings)).screen();
+        let mode = ContentMode::reopened(saved, default, self.has_work_dir);
+        if mode != self.mode {
+            self.show_mode(mode, cx);
+        }
         let tab_path = repository.tab_path.clone();
         self.pull_requests
             .update(cx, |model, cx| model.attach(tab_path, cx))
@@ -530,8 +568,20 @@ impl RepoWindow {
         }
     }
 
-    /// Shows the pane of `mode` and the section that belongs to it in the sidebar.
+    /// Shows the pane of `mode` and the section that belongs to it in the sidebar, and
+    /// remembers it as the tab's screen.
     pub fn set_mode(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
+        if let Some(shown) = &self.shown
+            && let Err(error) =
+                WorktreeStateStore::new(Arc::clone(&self.settings), &shown.path).save_screen(mode)
+        {
+            crate::log::error(&error.to_string());
+        }
+        self.show_mode(mode, cx);
+    }
+
+    // not saved => a tab opened on the default keeps following the setting
+    fn show_mode(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
         self.close_picker(cx);
         self.pull_requests
             .update(cx, |model, cx| model.set_page_visible(false, cx));
@@ -610,9 +660,14 @@ impl RepoWindow {
         match event {
             RefListEvent::Picked(entry) => {
                 let entry = entry.clone();
-                self.model
-                    .update(cx, |model, cx| model.select(entry, cx))
-                    .detach();
+                let reveal = self.mode == ContentMode::History && self.shows_all_branches(cx);
+                self.model.update(cx, |model, cx| {
+                    let (tip, name) = (entry.target, entry.short_name.clone());
+                    model.select(entry, cx).detach();
+                    if reveal {
+                        model.reveal_in_history(tip, &name, cx).detach();
+                    }
+                });
             }
             RefListEvent::WorkingTree => {
                 self.set_mode(ContentMode::Files, cx);
@@ -627,7 +682,7 @@ impl RepoWindow {
 
     /// The window's own changes: its size, whether it is in front, its appearance, and its
     /// tab group, which the tab bar draws.
-    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 4] {
+    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 5] {
         let id = window.window_handle().window_id();
         let mut shown = tab_bar::shown_tabs(id, cx);
         [
@@ -650,6 +705,7 @@ impl RepoWindow {
             cx.observe_window_appearance(window, |_, window, cx| {
                 gpui_component::Theme::sync_system_appearance(Some(window), cx);
             }),
+            cx.observe_global::<crate::new_build::NewBuildBanner>(|_, cx| cx.notify()),
             cx.observe_global::<SystemWindowTabController>(move |_, cx| {
                 let now = tab_bar::shown_tabs(id, cx);
                 if now != shown {
@@ -819,6 +875,45 @@ impl RepoWindow {
         cx.notify();
     }
 
+    /// Whether History lists every branch the sidebar shows, for the View menu checkmark.
+    pub fn shows_all_branches(&self, cx: &gpui::App) -> bool {
+        self.model.read(cx).shows_all_branches()
+    }
+
+    /// ⌥⌘A: History over every branch the sidebar shows, or the browsed one alone. Remembered
+    /// per repository; turning it on from another pane opens History.
+    pub fn toggle_all_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = &self.all_branches else {
+            return;
+        };
+        let on = !self.shows_all_branches(cx);
+        let saved = store.save(on);
+        self.model.update(cx, |model, cx| {
+            if let Err(error) = saved {
+                cx.emit(BrowserEvent::Error(error.to_string()));
+            }
+            model.set_all_branches(on, cx);
+        });
+        if on && self.mode != ContentMode::History {
+            self.switch_mode(ContentMode::History, cx);
+        }
+        cx.emit(WindowEvent::AllBranchesChanged);
+        cx.emit(WindowEvent::MenusStale);
+        cx.notify();
+    }
+
+    /// Picks up a Show All Branches switch another tab saved; a tab of another repository reads
+    /// back what it already shows, and stays as it is.
+    pub fn reload_all_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = &self.all_branches else {
+            return;
+        };
+        let on = store.is_on();
+        self.model
+            .update(cx, |model, cx| model.follow_all_branches(on, cx));
+        cx.notify();
+    }
+
     fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.layout.toggle_by_user();
         cx.notify();
@@ -848,8 +943,8 @@ impl RepoWindow {
         }
     }
 
-    /// The content card: the restore notice over the mode's pane, on a rounded, outlined page
-    /// that sits inset on the window chrome beside the sidebar.
+    /// The content card: the new-build banner and the restore notice over the mode's pane, on
+    /// a rounded, outlined page that sits inset on the window chrome beside the sidebar.
     fn render_card(
         notice: Option<gpui::AnyElement>,
         content: gpui::AnyElement,
@@ -865,8 +960,54 @@ impl RepoWindow {
             .border(style::HAIRLINE)
             .border_color(theme.border)
             .bg(theme.background)
+            .children(Self::render_new_build(cx))
             .children(notice)
             .child(div().flex_1().min_h_0().child(content))
+    }
+
+    /// The banner naming a new build on disk, with Update to relaunch into it.
+    fn render_new_build(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
+        let text = cx
+            .try_global::<crate::new_build::NewBuildBanner>()?
+            .0
+            .clone()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .id("new-build-banner")
+                .flex()
+                .items_center()
+                .gap(style::ROW_GAP)
+                .px(style::MARGIN)
+                .py(style::BAR_PADDING)
+                .rounded_t(style::RADIUS_LG - style::HAIRLINE)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .bg(theme.muted)
+                .text_size(style::TEXT_CAPTION)
+                .child(
+                    gpui_component::Icon::new(crate::icons::icon(crate::icons::Glyph::Warning))
+                        .size(style::ICON_SIZE)
+                        .text_color(theme.warning),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .text_color(theme.foreground)
+                        .child(text),
+                )
+                .child(
+                    gpui_component::button::Button::new("update-new-build")
+                        .label(rc_git_kit::new_build::UPDATE_BUTTON)
+                        .on_click(|_, _, cx| {
+                            let shell = cx.try_global::<crate::app::ShellGlobal>();
+                            if let Some(shell) = shell.map(|global| global.0.clone()) {
+                                shell.update(cx, crate::app::Shell::relaunch_new_build);
+                            }
+                        }),
+                ),
+        )
     }
 
     fn render_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -1039,6 +1180,9 @@ impl Render for RepoWindow {
             .on_action(cx.listener(|this, _: &ToggleDiffExpanded, _, cx| {
                 this.toggle_diff_expanded(cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleAllBranches, _, cx| {
+                this.toggle_all_branches(cx);
+            }))
             .map(|root| history_actions(root, commands, cx))
             .map(|root| sync::sync_actions(root, availability, has_author, cx))
             .map(|root| panels::panel_actions(root, shown, mode, cx))
@@ -1070,8 +1214,8 @@ impl Render for RepoWindow {
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
                 cx.emit(WindowEvent::OpenPaths(paths.paths().to_vec()));
             }))
-            .child(toolbar)
-            .children(tab_bar)
+            .child(fixed_rem(toolbar))
+            .children(tab_bar.map(fixed_rem))
             .child(
                 div()
                     .flex_1()
