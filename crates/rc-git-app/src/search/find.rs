@@ -250,7 +250,7 @@ fn line_row(
             (
                 range.clone(),
                 HighlightStyle {
-                    background_color: Some(theme.yellow.opacity(style::SELECTION_OPACITY)),
+                    background_color: Some(theme.yellow.opacity(style::STRONG_MATCH_OPACITY)),
                     ..HighlightStyle::default()
                 },
             )

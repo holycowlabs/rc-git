@@ -396,9 +396,7 @@ impl DiffView {
             .when_some(tint, |div, tint| {
                 div.bg(tint.opacity(style::DIFF_TINT_OPACITY))
             })
-            .when(selected, |div| {
-                div.bg(colors.selection.opacity(style::SELECTION_OPACITY))
-            })
+            .when(selected, |div| div.bg(colors.selection))
             .children(prefix)
             .child(number(old, colors.gutter, tint))
             .child(number(new, colors.gutter, tint))

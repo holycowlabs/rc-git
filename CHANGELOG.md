@@ -2,6 +2,13 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-14
+
+### Fixed
+
+- Selected text in a file's Source view and selected rows in a diff are easy to see again. The
+  highlight was drawn at a third of the theme's selection color and was hard to make out.
+
 ## 2026-12-03
 
 ### Added

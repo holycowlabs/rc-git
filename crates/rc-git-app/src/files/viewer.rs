@@ -252,7 +252,7 @@ impl FileViewer {
         for (match_index, range) in self.matches.iter().enumerate() {
             if let Some(local) = clip(range, &line.range) {
                 let opacity = if Some(match_index) == self.current_match {
-                    style::SELECTION_OPACITY
+                    style::STRONG_MATCH_OPACITY
                 } else {
                     style::MATCH_OPACITY
                 };
@@ -260,10 +260,7 @@ impl FileViewer {
             }
         }
         if let Some(local) = self.selection.within(&line.range) {
-            overlays.push((
-                local,
-                background(palette.selection(), style::SELECTION_OPACITY),
-            ));
+            overlays.push((local, background(palette.selection(), 1.0)));
         }
         if let Some(local) = self
             .hovered_link

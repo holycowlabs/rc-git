@@ -75,8 +75,10 @@ pub const TEXT_CAPTION: Pixels = px(12.);
 /// Body text: rows, labels, buttons.
 pub const TEXT_BODY: Pixels = px(13.);
 
-/// The opacity of a selection or find-match background drawn over the text.
-pub const SELECTION_OPACITY: f32 = 0.35;
+/// The opacity of a strong find-match background drawn over the text: the current match in a
+/// file, every match in a search result. The selection needs none: the theme's
+/// `selection.background` is already translucent.
+pub const STRONG_MATCH_OPACITY: f32 = 0.35;
 /// The opacity of a non-current find match.
 pub const MATCH_OPACITY: f32 = 0.2;
 /// The opacity of a break marker's background.
