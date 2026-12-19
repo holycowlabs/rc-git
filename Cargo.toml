@@ -30,7 +30,7 @@ gix = { version = "=0.91.0", default-features = false, features = ["max-performa
 # Must equal the gix-transport that gix resolves to; used only as a dev-dependency.
 gix-transport = { version = "=0.63.0", default-features = false }
 gix-pack = { version = "=0.78.0", default-features = false, features = ["generate"] }
-memchr = "=2.8.3"
+memchr = "=2.8.4"
 thiserror = "=2.0.21"
 anyhow = "=1.0.105"
 tempfile = "=3.27.0"
@@ -44,7 +44,7 @@ signal-hook = { version = "=0.4.6", default-features = false }
 # NFC folding for search keys (Swift precomposedStringWithCanonicalMapping); already in gix's tree.
 unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
 # tsconfig.json reading: comments and trailing commas (Swift JSONSerialization .json5Allowed).
-jsonc-parser = { version = "=0.34.0", default-features = false }
+jsonc-parser = { version = "=0.34.2", default-features = false }
 # UI (crates/rc-git-kit, rc-git-app). gpui-pre is a weekly crates.io snapshot of Zed's gpui;
 # gpui-component pins it. Bump the four together. font-kit is required for glyphs on macOS;
 # runtime_shaders compiles Metal shaders at launch, so the build needs no Metal Toolchain.
@@ -61,7 +61,7 @@ gpui-base = "=0.9.0"
 # request and response bodies. Both are the versions Cargo.lock already holds.
 curl = { version = "=0.4.51", default-features = false }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
