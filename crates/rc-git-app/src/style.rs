@@ -167,6 +167,17 @@ pub const BLAME_DATE_WIDTH: Rems = zoomed(130.);
 pub const SIDEBAR_ROW_HEIGHT: Rems = zoomed(26.);
 /// The height of a History commit row and a changed-file row.
 pub const LIST_ROW_HEIGHT: Rems = zoomed(28.);
+/// The height of every sidebar and list row while View ▸ Fork Layout is on.
+pub const FORK_ROW_HEIGHT: Rems = zoomed(20.);
+
+/// A row's height: `height`, or [`FORK_ROW_HEIGHT`] while View ▸ Fork Layout is on.
+pub fn row_height(height: Rems, cx: &App) -> Rems {
+    if ForkLayout::on(cx) {
+        FORK_ROW_HEIGHT
+    } else {
+        height
+    }
+}
 
 /// A kit size in points as GPUI pixels.
 #[expect(

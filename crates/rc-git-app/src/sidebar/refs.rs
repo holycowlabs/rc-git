@@ -387,7 +387,7 @@ impl RefListView {
             element.h(style::PANEL_ROW_HEIGHT).px(style::MARGIN)
         } else {
             element
-                .h(style::SIDEBAR_ROW_HEIGHT)
+                .h(style::row_height(style::SIDEBAR_ROW_HEIGHT, cx))
                 .pr(style::ROW_GAP)
                 .pl(style::ROW_GAP + style::FOLDER_INDENT * f32::from(look.indent))
         };

@@ -253,7 +253,7 @@ fn file_row<T: 'static>(
     h_flex()
         .id(("pull-request-file", index))
         .w_full()
-        .h(style::LIST_ROW_HEIGHT)
+        .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
         .px(style::MARGIN)
         .gap(style::ROW_GAP)
         .when(active, |row| row.bg(list_active))

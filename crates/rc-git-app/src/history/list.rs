@@ -449,7 +449,7 @@ impl HistoryPane {
             .items_center()
             .gap(style::ROW_GAP)
             .w_full()
-            .h(style::LIST_ROW_HEIGHT)
+            .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pr(style::MARGIN)
             .overflow_hidden()
             .whitespace_nowrap()

@@ -727,6 +727,48 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let height = |visual: &mut VisualTestContext| {
+        let bounds = visual
+            .debug_bounds("commit-header")
+            .unwrap_or_else(|| panic!("the commit header is drawn"));
+        f32::from(bounds.size.height)
+    };
+    assert_eq!(
+        height(&mut visual).to_bits(),
+        28.0_f32.to_bits(),
+        "off: today's rows"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert_eq!(height(&mut visual).to_bits(), 20.0_f32.to_bits());
+    harness.shell.update(&mut visual, |shell, cx| {
+        for _ in 0..10 {
+            shell.zoom_in(cx);
+        }
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        height(&mut visual).to_bits(),
+        40.0_f32.to_bits(),
+        "the row scales with the text"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert_eq!(height(&mut visual).to_bits(), 56.0_f32.to_bits());
+}
+
 fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         model

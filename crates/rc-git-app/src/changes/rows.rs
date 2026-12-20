@@ -168,7 +168,7 @@ impl ChangeListView {
         let clicked = row.key.clone();
         div()
             .id(("change", index))
-            .h(style::CHANGE_ROW_HEIGHT)
+            .h(style::row_height(style::CHANGE_ROW_HEIGHT, cx))
             .flex()
             .items_center()
             .gap(style::ROW_GAP)

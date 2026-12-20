@@ -20,6 +20,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   pulled yet, with title, author, short hash and date, the newest 50 of each. Click a
   heading to fold its list.
 
+### Changed
+
+- With View ▸ Fork Layout on, rows are denser, 20 points tall at Actual Size: the sidebar's
+  branches, tags and tasks, the History commit list, the changed files and the Files tree.
+
 ### Fixed
 
 - In History's Changes tab, the diff opens at its usual share of the tab beside the file list

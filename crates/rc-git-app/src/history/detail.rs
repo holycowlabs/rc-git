@@ -575,7 +575,7 @@ impl HistoryPane {
             .id(("changed-file", index))
             .flex()
             .items_center()
-            .h(style::LIST_ROW_HEIGHT)
+            .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pl(style::MARGIN + indent)
             .pr(style::MARGIN)
             .overflow_hidden()

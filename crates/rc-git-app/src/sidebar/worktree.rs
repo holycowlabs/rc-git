@@ -23,8 +23,6 @@ pub const LINKED_TAG: &str = "worktree";
 /// The label of the changed-file row.
 pub const LOCAL_CHANGES: &str = "Local Changes";
 
-const ROW_HEIGHT: gpui::Rems = style::zoomed(20.);
-
 /// What the block reads besides the browser: set when a repository opens.
 #[derive(Clone, Default)]
 pub struct WorktreeSources {
@@ -148,7 +146,7 @@ fn row() -> Div {
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
-        .h(ROW_HEIGHT)
+        .h(style::FORK_ROW_HEIGHT)
         .overflow_hidden()
 }
 

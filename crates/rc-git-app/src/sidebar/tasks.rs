@@ -151,7 +151,7 @@ impl TaskSection {
             .w_full()
             .gap(style::ROW_GAP)
             .px(style::MARGIN)
-            .h(style::SIDEBAR_ROW_HEIGHT)
+            .h(style::row_height(style::SIDEBAR_ROW_HEIGHT, cx))
             .child(
                 Icon::new(icon(Glyph::Task))
                     .size(style::ICON_SIZE)
@@ -219,7 +219,7 @@ impl TaskSection {
             .w_full()
             .gap(style::ROW_GAP)
             .px(style::MARGIN)
-            .h(style::SIDEBAR_ROW_HEIGHT)
+            .h(style::row_height(style::SIDEBAR_ROW_HEIGHT, cx))
             .cursor_pointer()
             .hover(|style| style.bg(theme.list_hover))
             .text_size(style::TEXT_BODY)

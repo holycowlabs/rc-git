@@ -18,7 +18,6 @@ use rc_git_kit::worktree_status::{
 use crate::icons::{Glyph, icon};
 use crate::style;
 
-const ROW_HEIGHT: gpui::Rems = style::zoomed(20.);
 const AUTHOR_WIDTH: gpui::Rems = style::zoomed(120.);
 const HASH_WIDTH: gpui::Rems = style::zoomed(64.);
 const DATE_WIDTH: gpui::Rems = style::zoomed(120.);
@@ -97,7 +96,7 @@ impl StatusPage {
             .flex()
             .items_center()
             .gap(style::ROW_GAP)
-            .h(ROW_HEIGHT)
+            .h(style::FORK_ROW_HEIGHT)
             .px(style::MARGIN)
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
@@ -129,7 +128,7 @@ impl StatusPage {
                 .when_some(section.more, |rows, more| {
                     rows.child(
                         div()
-                            .h(ROW_HEIGHT)
+                            .h(style::FORK_ROW_HEIGHT)
                             .px(style::MARGIN + style::ICON_SIZE + style::ROW_GAP)
                             .text_size(style::TEXT_CAPTION)
                             .text_color(muted)
@@ -175,7 +174,7 @@ fn commit_row(line: CommitLine, foreground: gpui::Hsla, muted: gpui::Hsla) -> An
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
-        .h(ROW_HEIGHT)
+        .h(style::FORK_ROW_HEIGHT)
         .px(style::MARGIN + style::ICON_SIZE + style::ROW_GAP)
         .child(
             div()
