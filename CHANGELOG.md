@@ -32,6 +32,7 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, the History list reads like Fork: the message first, then the
   author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
   01:41".
+- With View ▸ Fork Layout on, the window tab strip always shows, even with one tab open.
 
 ### Fixed
 
