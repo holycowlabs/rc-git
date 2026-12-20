@@ -186,13 +186,14 @@ fn wrongly_typed_stored_values_read_as_empty() {
 }
 
 #[test]
-fn the_hidden_files_toggle_persists() {
+fn the_hidden_files_preference_persists() {
     let scratch = Scratch::new();
     let preference = HiddenFilesPreference::new(scratch.shared());
     assert!(!preference.shows());
-    assert!(preference.toggle().unwrap());
+    preference.set(true).unwrap();
     assert!(HiddenFilesPreference::new(scratch.shared()).shows());
-    assert!(!preference.toggle().unwrap());
+    preference.set(false).unwrap();
+    assert!(!HiddenFilesPreference::new(scratch.shared()).shows());
 }
 
 #[test]

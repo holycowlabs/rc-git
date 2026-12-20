@@ -141,7 +141,7 @@ async fn hidden_files_follow_the_saved_preference(cx: &mut TestAppContext) {
 
     let settings = Arc::new(MemorySettings::new());
     HiddenFilesPreference::new(settings.clone())
-        .toggle()
+        .set(true)
         .unwrap();
     let shown = run(cx, fixture.path(), settings, DumpView::Files, 40).await;
     assert_eq!(names(&shown)[2], ".DS_Store");
