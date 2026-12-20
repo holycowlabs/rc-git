@@ -311,7 +311,9 @@ fn the_wrap_lines_toggle_starts_from_the_saved_choice_and_flips_every_diff(
     cx: &mut TestAppContext,
 ) {
     let settings = Arc::new(MemorySettings::new());
-    WrapLinesPreference::new(settings.clone()).toggle().unwrap();
+    WrapLinesPreference::new(settings.clone())
+        .set(false)
+        .unwrap();
     let harness = harness_with(cx, &[], &settings);
     let wraps = |cx: &TestAppContext| {
         cx.read(|cx| {
@@ -779,14 +781,37 @@ fn a_wrap_lines_toggle_that_cannot_save_still_checks_what_the_diffs_show(cx: &mu
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[], &settings);
     settings.fail_writes(true);
+    let wraps = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            (
+                WrapLines::on(cx),
+                harness.shell.read(cx).menu_state(cx).wraps_lines,
+            )
+        })
+    };
     harness.shell.update(cx, Shell::toggle_wrap_lines);
-    let wraps = cx.read(|cx| {
-        (
-            WrapLines::on(cx),
-            harness.shell.read(cx).menu_state(cx).wraps_lines,
-        )
-    });
-    assert_eq!(wraps, (false, false), "the checkmark follows the diffs");
+    assert_eq!(wraps(cx), (false, false), "the checkmark follows the diffs");
+    harness.shell.update(cx, Shell::toggle_wrap_lines);
+    assert_eq!(wraps(cx), (true, true), "a second toggle flips back");
+}
+
+#[gpui::test]
+fn a_hidden_files_toggle_that_cannot_save_still_flips_each_time(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[("/repo/a", repo())], &settings);
+    let window = open_settled(&harness, cx, "/repo/a");
+    settings.fail_writes(true);
+    let shows = |cx: &TestAppContext| {
+        cx.read(|cx| harness.shell.read(cx).menu_state(cx).shows_hidden_files)
+    };
+    harness.shell.update(cx, Shell::toggle_hidden_files);
+    cx.run_until_parked();
+    assert!(shows(cx));
+    assert_eq!(root_labels(&window, cx), [".git", "src", "README.md"]);
+    harness.shell.update(cx, Shell::toggle_hidden_files);
+    cx.run_until_parked();
+    assert!(!shows(cx), "a second toggle flips back");
+    assert_eq!(root_labels(&window, cx), ["src", "README.md"]);
 }
 
 #[gpui::test]

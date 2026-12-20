@@ -147,15 +147,13 @@ impl HiddenFilesPreference {
         self.settings.bool(keys::SHOW_HIDDEN_FILES)
     }
 
-    /// Flips the preference and returns the new value.
+    /// Saves `on`.
     ///
     /// # Errors
     /// [`SettingsError`] naming [`keys::SHOW_HIDDEN_FILES`] when it could not be saved.
-    pub fn toggle(&self) -> Result<bool, SettingsError> {
-        let flipped = !self.shows();
+    pub fn set(&self, on: bool) -> Result<(), SettingsError> {
         self.settings
-            .set_value(keys::SHOW_HIDDEN_FILES, Some(Value::Bool(flipped)))?;
-        Ok(flipped)
+            .set_value(keys::SHOW_HIDDEN_FILES, Some(Value::Bool(on)))
     }
 }
 
@@ -179,15 +177,13 @@ impl WrapLinesPreference {
             || self.settings.bool(keys::WRAP_DIFF_LINES)
     }
 
-    /// Flips the preference and returns the new value.
+    /// Saves `on`.
     ///
     /// # Errors
     /// [`SettingsError`] naming [`keys::WRAP_DIFF_LINES`] when it could not be saved.
-    pub fn toggle(&self) -> Result<bool, SettingsError> {
-        let flipped = !self.wraps();
+    pub fn set(&self, on: bool) -> Result<(), SettingsError> {
         self.settings
-            .set_value(keys::WRAP_DIFF_LINES, Some(Value::Bool(flipped)))?;
-        Ok(flipped)
+            .set_value(keys::WRAP_DIFF_LINES, Some(Value::Bool(on)))
     }
 }
 
@@ -986,24 +982,24 @@ mod tests {
     }
 
     #[test]
-    fn hidden_files_start_off_and_each_toggle_flips_and_remembers() {
+    fn hidden_files_start_off_and_remember_what_is_set() {
         let settings = scratch();
         let preference = HiddenFilesPreference::new(settings.clone());
         assert!(!preference.shows());
-        assert!(preference.toggle().unwrap());
+        preference.set(true).unwrap();
         assert!(HiddenFilesPreference::new(settings.clone()).shows());
-        assert!(!preference.toggle().unwrap());
+        preference.set(false).unwrap();
         assert!(!HiddenFilesPreference::new(settings).shows());
     }
 
     #[test]
-    fn wrap_lines_starts_on_and_each_toggle_flips_and_remembers() {
+    fn wrap_lines_starts_on_and_remembers_what_is_set() {
         let settings = scratch();
         let preference = WrapLinesPreference::new(settings.clone());
         assert!(preference.wraps());
-        assert!(!preference.toggle().unwrap());
+        preference.set(false).unwrap();
         assert!(!WrapLinesPreference::new(settings.clone()).wraps());
-        assert!(preference.toggle().unwrap());
+        preference.set(true).unwrap();
         assert!(WrapLinesPreference::new(settings).wraps());
     }
 
@@ -1011,7 +1007,7 @@ mod tests {
     fn a_failed_wrap_lines_write_names_the_key() {
         let settings = scratch();
         settings.fail_writes(true);
-        let error = WrapLinesPreference::new(settings).toggle().unwrap_err();
+        let error = WrapLinesPreference::new(settings).set(false).unwrap_err();
         assert_eq!(error.key, keys::WRAP_DIFF_LINES);
     }
 

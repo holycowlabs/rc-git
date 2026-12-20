@@ -186,6 +186,8 @@ pub struct Shell {
     updater: Option<crate::update::Updater>,
     recents: RecentRepositories,
     hidden: HiddenFilesPreference,
+    /// Whether hidden files show now; a failed save leaves the preference behind it.
+    shows_hidden: bool,
     wrap: WrapLinesPreference,
     zoom: TextZoomPreference,
     /// The level on screen; a failed save leaves the preference behind it.
@@ -227,6 +229,7 @@ impl Shell {
         cx.set_global(SessionGlobal(Rc::clone(&tabs)));
         let wrap = WrapLinesPreference::new(Arc::clone(&settings));
         cx.set_global(WrapLines(wrap.wraps()));
+        let hidden = HiddenFilesPreference::new(Arc::clone(&settings));
         let zoom = TextZoomPreference::new(Arc::clone(&settings));
         let text_zoom = zoom.zoom();
         style::apply_text_zoom(text_zoom, cx);
@@ -234,7 +237,8 @@ impl Shell {
             tabs,
             updater: None,
             recents: RecentRepositories::new(Arc::clone(&settings)),
-            hidden: HiddenFilesPreference::new(settings),
+            shows_hidden: hidden.shows(),
+            hidden,
             wrap,
             zoom,
             text_zoom,
@@ -277,7 +281,7 @@ impl Shell {
             app_name: self.services.app_name.clone(),
             recents: self.recents.paths(),
             home: self.services.home.clone(),
-            shows_hidden_files: self.hidden.shows(),
+            shows_hidden_files: self.shows_hidden,
             wraps_lines: WrapLines::on(cx),
             diff_expanded: front.is_some_and(|tab| tab.view.read(cx).diff_expanded(cx)),
             all_branches: front.is_some_and(|tab| tab.view.read(cx).shows_all_branches(cx)),
@@ -438,7 +442,7 @@ impl Shell {
         let options = self.window_options(cx);
         let settings = Arc::clone(&self.services.settings);
         let pull_requests = Arc::clone(&self.services.pull_requests);
-        let shows_hidden = self.hidden.shows();
+        let shows_hidden = self.shows_hidden;
         let made: Rc<Cell<Option<Entity<RepoWindow>>>> = Rc::default();
         let slot = Rc::clone(&made);
         let group = rc_git_mac::window_tabs::TabHost::before_open(TABBING_IDENTIFIER);
@@ -614,13 +618,11 @@ impl Shell {
 
     /// Shows or hides hidden files in every tab, and remembers the choice for next launch.
     pub fn toggle_hidden_files(&mut self, cx: &mut Context<Self>) {
-        let shows = match self.hidden.toggle() {
-            Ok(shows) => shows,
-            Err(error) => {
-                log::error(&error.to_string());
-                !self.hidden.shows()
-            }
-        };
+        let shows = !self.shows_hidden;
+        if let Err(error) = self.hidden.set(shows) {
+            log::error(&error.to_string());
+        }
+        self.shows_hidden = shows;
         for tab in &self.windows {
             tab.view
                 .update(cx, |view, cx| view.set_shows_hidden_files(shows, cx));
@@ -631,13 +633,10 @@ impl Shell {
     /// Wraps long diff and file lines in every tab, or lets them scroll sideways again, and
     /// remembers the choice for next launch.
     pub fn toggle_wrap_lines(&mut self, cx: &mut Context<Self>) {
-        let wraps = match self.wrap.toggle() {
-            Ok(wraps) => wraps,
-            Err(error) => {
-                log::error(&error.to_string());
-                !self.wrap.wraps()
-            }
-        };
+        let wraps = !WrapLines::on(cx);
+        if let Err(error) = self.wrap.set(wraps) {
+            log::error(&error.to_string());
+        }
         cx.set_global(WrapLines(wraps));
         cx.refresh_windows();
         self.rebuild_menus(cx);

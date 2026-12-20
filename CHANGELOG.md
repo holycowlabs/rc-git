@@ -2,6 +2,14 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-20
+
+### Fixed
+
+- View ▸ Show Hidden Files (⇧⌘.) and View ▸ Wrap Lines switch back and forth every time, even
+  when rc-git cannot save the choice. Before, the second press after a failed save seemed to
+  do nothing.
+
 ## 2026-12-14
 
 ### Fixed
