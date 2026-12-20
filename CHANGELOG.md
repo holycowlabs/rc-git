@@ -26,6 +26,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   heading to fold its list.
 - With View ▸ Fork Layout on, a line at the top of Changes names the branch and how far it is
   from its upstream and the remote's main branch, as in "↑2 ↓0 upstream  ↑2 ↓1 origin/main".
+- With View ▸ Fork Layout on, a diff can show side by side: old lines and numbers on the left,
+  new on the right, removed and added lines paired up and a muted fill on the shorter side.
+  Pick it with the Unified / Side by side buttons above the diff, View ▸ Side-by-Side Diff or
+  ⇧⌘D, in History and in Changes; the app remembers the choice. Selecting and copying text,
+  and wrapping long lines, still need the unified view.
 
 ### Changed
 

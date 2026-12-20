@@ -981,3 +981,169 @@ fn all_branches_follows_a_switch_in_another_tab_of_the_same_repository(cx: &mut 
     visual.run_until_parked();
     assert!(!shows(&linked, cx), "turning it off follows too");
 }
+
+fn side_by_side_view(
+    fork_layout: bool,
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<DiffView>, VisualTestContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::style::ForkLayout(fork_layout));
+        cx.set_global(crate::diff::SideBySideDiff(true));
+    });
+    diff_view_showing(lines, cx)
+}
+
+#[gpui::test]
+fn side_by_side_pairs_the_rows_and_builds_only_the_ones_on_screen(cx: &mut TestAppContext) {
+    let (view, visual) = side_by_side_view(true, 5_000, cx);
+    let (pairs, built) = visual.read(|cx| {
+        let view = view.read(cx);
+        (view.side_row_count(), view.built_rows())
+    });
+    assert_eq!(
+        pairs,
+        Some(1 + 1_667 * 2),
+        "a header, then each context row and each removed and added pair"
+    );
+    assert!(built > 0 && built < 3_336, "{built} rows built");
+}
+
+#[gpui::test]
+fn side_by_side_waits_for_the_fork_layout(cx: &mut TestAppContext) {
+    let (view, visual) = side_by_side_view(false, 10, cx);
+    assert_eq!(visual.read(|cx| view.read(cx).side_row_count()), None);
+}
+
+#[gpui::test]
+fn a_side_by_side_header_press_names_its_hunk_and_selects_nothing(cx: &mut TestAppContext) {
+    let (view, mut visual) = side_by_side_view(true, 4, cx);
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = Rc::clone(&events);
+    visual.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &crate::diff::DiffViewEvent, _| {
+            seen.borrow_mut().push(*event);
+        })
+        .detach();
+    });
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.press(0, &left_press(false), cx);
+            view.select_all(cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "");
+    assert_eq!(
+        *events.borrow(),
+        [
+            crate::diff::DiffViewEvent::RowClicked { row: 0, hunk: 0 },
+            crate::diff::DiffViewEvent::HeaderClicked { hunk: 0 },
+        ]
+    );
+}
+
+struct LabelAboveDiff {
+    diff: Entity<DiffView>,
+}
+
+impl gpui::Render for LabelAboveDiff {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(gpui_base::TextSelectionLayer)
+            .child(
+                gpui::div()
+                    .w(gpui::px(240.))
+                    .h(gpui::px(32.))
+                    .child(gpui_base::SelectableText::new("label", "alpha beta")),
+            )
+            .child(gpui::div().flex_1().child(self.diff.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_shift_press_on_a_side_row_drops_a_label_selection(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::diff::SideBySideDiff(true));
+    });
+    let window = cx.add_window(|_, cx| {
+        let diff = gpui::AppContext::new(cx, DiffView::new);
+        LabelAboveDiff { diff }
+    });
+    let host = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let diff = visual.read(|cx| host.read(cx).diff.clone());
+    diff.update(&mut visual, |view, cx| {
+        view.set_content(DiffContent::Hunks(hunks(4).into()), cx);
+    });
+    visual.run_until_parked();
+    let pressed = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&pressed);
+    visual.update(|_, cx| {
+        cx.subscribe(&diff, move |_, _: &crate::diff::DiffViewEvent, _| {
+            seen.set(true);
+        })
+        .detach();
+    });
+    let none = gpui::Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    visual.simulate_mouse_down(gpui::point(gpui::px(1.), gpui::px(12.)), left, none);
+    visual.simulate_mouse_move(gpui::point(gpui::px(220.), gpui::px(12.)), Some(left), none);
+    visual.simulate_mouse_up(gpui::point(gpui::px(220.), gpui::px(12.)), left, none);
+    let selected = visual.update(|window, cx| {
+        let _ = window.draw(cx);
+        gpui_base::TextSelection::has_selection(window, cx)
+    });
+    assert!(selected, "the label text is selected");
+    let shift = gpui::Modifiers::shift();
+    visual.simulate_mouse_down(gpui::point(gpui::px(100.), gpui::px(60.)), left, shift);
+    visual.simulate_mouse_up(gpui::point(gpui::px(100.), gpui::px(60.)), left, shift);
+    assert!(pressed.get(), "the press lands on a side row");
+    let selected = visual.update(gpui_base::TextSelection::has_selection);
+    assert!(!selected, "a shift press on a side row drops it");
+}
+
+#[gpui::test]
+fn switching_unified_and_side_by_side_keeps_the_top_line(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::diff::SideBySideDiff(false));
+    });
+    let (view, mut visual) = diff_view_showing(5_000, cx);
+    let redraw = |side: bool, visual: &mut VisualTestContext| {
+        visual.update(|window, cx| {
+            cx.set_global(crate::diff::SideBySideDiff(side));
+            window.refresh();
+        });
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    };
+    visual.update(|_, cx| view.read(cx).row_scroll().scroll_to_row(301));
+    redraw(false, &mut visual);
+    assert_eq!(visual.read(|cx| view.read(cx).row_scroll().top_row()), 301);
+
+    redraw(true, &mut visual);
+    assert_eq!(
+        visual.read(|cx| view.read(cx).side_top_row()),
+        201,
+        "context line 300 pairs into side row 201"
+    );
+
+    visual.update(|_, cx| view.read(cx).scroll_side_to(402));
+    redraw(true, &mut visual);
+    assert_eq!(visual.read(|cx| view.read(cx).side_top_row()), 402);
+
+    redraw(false, &mut visual);
+    assert_eq!(
+        visual.read(|cx| view.read(cx).row_scroll().top_row()),
+        602,
+        "side row 402 starts with removed line 601"
+    );
+}

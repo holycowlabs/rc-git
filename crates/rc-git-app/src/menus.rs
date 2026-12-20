@@ -7,7 +7,7 @@ use gpui::{Action, App, KeyBinding, Menu, MenuItem, OsAction, SharedString, acti
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::menu_shortcuts::{
-    MenuShortcut, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title,
+    DIFF_SHORTCUTS, MenuShortcut, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title,
 };
 use rc_git_kit::recent_repositories::display_path;
 use rc_git_kit::sync::back_to_default_title;
@@ -81,6 +81,8 @@ actions!(
         ToggleWrapLines,
         /// Turns the layout closer to the Fork git client on or off, in every tab.
         ToggleForkLayout,
+        /// Draws diffs side by side or unified, in every tab; only Fork Layout draws side by side.
+        ToggleSideBySideDiff,
         /// Makes the text in every window one step larger.
         ZoomIn,
         /// Makes the text in every window one step smaller.
@@ -188,6 +190,7 @@ fn view_action(id: &str) -> Option<Box<dyn Action>> {
         "zoom_in" => Box::new(ZoomIn),
         "zoom_out" => Box::new(ZoomOut),
         "actual_size" => Box::new(ActualSize),
+        "side_by_side_diff" => Box::new(ToggleSideBySideDiff),
         _ => return window_action(id),
     };
     Some(action)
@@ -210,9 +213,13 @@ fn window_action(id: &str) -> Option<Box<dyn Action>> {
 }
 
 /// Every row that binds a key: [`SHORTCUTS`], then the zoom chords the menu shows, then their
-/// aliases, so the menu shows the first.
+/// aliases, so the menu shows the first, then the diff chords.
 fn bound_rows() -> impl Iterator<Item = &'static MenuShortcut> {
-    SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES)
+    SHORTCUTS
+        .iter()
+        .chain(&ZOOM_SHORTCUTS)
+        .chain(&ZOOM_ALIASES)
+        .chain(&DIFF_SHORTCUTS)
 }
 
 /// One binding per row of [`bound_rows`], in that order.
@@ -250,6 +257,8 @@ pub struct MenuState {
     pub wraps_lines: bool,
     /// Whether the Fork layout is on, for the checkmark.
     pub fork_layout: bool,
+    /// Whether diffs draw side by side under Fork Layout, for the checkmark.
+    pub side_by_side_diff: bool,
     /// Whether the front tab shows its diff across the whole window, for the checkmark.
     pub diff_expanded: bool,
     /// Whether the front tab's History lists every branch, for the checkmark.
@@ -407,6 +416,9 @@ fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
     let fork = titled(FORK_LAYOUT_TITLE, ToggleForkLayout).checked(state.fork_layout);
+    let side_by_side = item("side_by_side_diff")
+        .filter(|_| state.fork_layout)
+        .map(|item| item.checked(state.side_by_side_diff));
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
     let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
     Menu::new("View").items(
@@ -421,6 +433,7 @@ fn view_menu(state: &MenuState) -> Menu {
             hidden,
             Some(wrap),
             Some(fork),
+            side_by_side,
             Some(expand),
             all_branches,
             Some(MenuItem::separator()),
@@ -519,7 +532,11 @@ mod tests {
     #[test]
     fn no_two_rows_share_an_action() {
         let mut seen = std::collections::HashSet::new();
-        for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS) {
+        for row in SHORTCUTS
+            .iter()
+            .chain(&ZOOM_SHORTCUTS)
+            .chain(&DIFF_SHORTCUTS)
+        {
             let name = action_for(row.id).map(|action| action.name().to_owned());
             assert!(seen.insert(name), "{} reuses an action", row.id);
         }
@@ -549,7 +566,8 @@ mod tests {
             home: "/Users/me".to_owned(),
             shows_hidden_files: false,
             wraps_lines: false,
-            fork_layout: false,
+            fork_layout: true,
+            side_by_side_diff: false,
             diff_expanded: false,
             all_branches: false,
             mode: ContentMode::Files,
@@ -573,6 +591,37 @@ mod tests {
         }
     }
 
+    fn view_titles(fork_layout: bool) -> Vec<String> {
+        let state = MenuState {
+            app_name: "rc-git".to_owned(),
+            recents: Vec::new(),
+            home: "/Users/me".to_owned(),
+            shows_hidden_files: false,
+            wraps_lines: false,
+            fork_layout,
+            side_by_side_diff: false,
+            diff_expanded: false,
+            all_branches: false,
+            mode: ContentMode::Files,
+            default_branch: None,
+            sync_titles: None,
+        };
+        let mut titles = Vec::new();
+        for item in view_menu(&state).items {
+            if let MenuItem::Action { name, .. } = item {
+                titles.push(name.to_string());
+            }
+        }
+        titles
+    }
+
+    #[test]
+    fn the_side_by_side_item_shows_only_with_fork_layout_on() {
+        let side_by_side = title_of("side_by_side_diff").to_owned();
+        assert!(!view_titles(false).contains(&side_by_side));
+        assert!(view_titles(true).contains(&side_by_side));
+    }
+
     fn app_items() -> Vec<String> {
         let state = MenuState {
             app_name: "rc-git".to_owned(),
@@ -581,6 +630,7 @@ mod tests {
             shows_hidden_files: false,
             wraps_lines: false,
             fork_layout: false,
+            side_by_side_diff: false,
             diff_expanded: false,
             all_branches: false,
             mode: ContentMode::Files,

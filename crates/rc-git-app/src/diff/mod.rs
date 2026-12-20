@@ -43,10 +43,22 @@
 //! ([`rc_git_kit::diff_rows::widest_row`] names the one it measures), with a scrollbar on each
 //! axis for a pointer that has no sideways wheel. Switching keeps the top row in view.
 //!
+//! # Side by side
+//!
+//! With View > Fork Layout on and [`SideBySideDiff`] on (View > Side-by-Side Diff, ⇧⌘D, or the
+//! path bar's Unified / Side by side buttons), the view draws
+//! [`rc_git_kit::diff_rows::side_by_side`]'s paired rows instead: old numbers and text on the
+//! left, new on the right, a muted fill on the shorter side of a change. The pairs are built on
+//! the first side-by-side frame of a content, one pass over its rows, and draw in their own
+//! one-line `uniform_list`, each side clipped to half the pane. Clicks name rows and hunks as
+//! in the unified view, so a hunk tick box still works; text selection and copy are left to
+//! the unified view, and long lines clip rather than wrap or scroll sideways.
+//!
 //! # The path bar
 //!
-//! [`DiffView::path_bar`] is the bar an owner draws over the view: the file's path, then the
-//! wrap toggle and the expand toggle. Both dispatch their menu action from the view's focus,
+//! [`DiffView::path_bar`] is the bar an owner draws over the view: the file's path, then, with
+//! Fork Layout on, the Unified / Side by side buttons, then the wrap toggle and the expand
+//! toggle. Both dispatch their menu action from the view's focus,
 //! so the window's handler for [`ToggleDiffExpanded`] and the app's for [`ToggleWrapLines`]
 //! answer them as they answer the View menu.
 //!
@@ -62,22 +74,28 @@ use gpui::{
     AnyElement, App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, ListHorizontalSizingBehavior,
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render,
-    SharedString, Styled, StyledText, TextLayout, Window, div, list, prelude::FluentBuilder,
-    uniform_list,
+    SharedString, Styled, StyledText, TextLayout, UniformListScrollHandle, Window, div, list,
+    prelude::FluentBuilder, uniform_list,
 };
 use gpui_base::{SelectableText, TextSelection};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::{Button, ButtonGroup, ButtonVariants};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{BlobDiff, DiffHunk, DiffLine, DiffLineKind};
-use rc_git_kit::diff_rows::{DiffRow, header, rows, sign, widest_row};
+use rc_git_kit::diff_rows::{
+    DiffRow, SideLine, SideRow, header, rows, side_by_side, side_row_of, sign, unified_row_of,
+    widest_row,
+};
 use rc_git_kit::diff_selection::{DiffPoint, DiffSelection, selected_code};
 use rc_git_kit::diff_text::{owning_hunk, placeholder};
 use rc_git_kit::models::line_end_marker;
 
 use crate::icons::{Glyph, icon};
-use crate::list_rows::{RowScroll, WrapLines};
-use crate::menus::{EXPAND_DIFF_TITLE, ToggleDiffExpanded, ToggleWrapLines, WRAP_LINES_TITLE};
+use crate::list_rows::{RowScroll, WrapLines, one_line_top_row};
+use crate::menus::{
+    EXPAND_DIFF_TITLE, ToggleDiffExpanded, ToggleSideBySideDiff, ToggleWrapLines, WRAP_LINES_TITLE,
+};
 use crate::style;
 
 /// Bytes the sign takes before a line's code in its drawn text: one ASCII character.
@@ -85,6 +103,27 @@ const SIGN_WIDTH: usize = 1;
 
 /// The expand toggle's tooltip while the diff fills the window.
 const RESTORE_DIFF_TOOLTIP: &str = "Show the Panes Beside the Diff";
+
+/// Whether diffs draw side by side when View > Fork Layout is on. The shell sets it from the
+/// saved preference; absent reads as off, the preference's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SideBySideDiff(pub bool);
+
+impl gpui::Global for SideBySideDiff {}
+
+impl SideBySideDiff {
+    /// Whether the side-by-side choice is on, whatever the layout.
+    #[must_use]
+    pub fn chosen(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|side| side.0)
+    }
+
+    /// Whether diffs draw side by side now: chosen, and Fork Layout on.
+    #[must_use]
+    pub fn on(cx: &App) -> bool {
+        style::ForkLayout::on(cx) && Self::chosen(cx)
+    }
+}
 
 /// What a diff view shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -146,6 +185,11 @@ pub type RowPrefix = Rc<dyn Fn(RowContext, &mut Window, &mut App) -> AnyElement>
 pub struct DiffView {
     content: DiffContent,
     rows: Arc<[DiffRow]>,
+    /// The side-by-side pairs of `rows`, built on the first side-by-side frame of a content.
+    side_rows: Option<Arc<[SideRow]>>,
+    side_scroll: UniformListScrollHandle,
+    /// Whether the last frame drew side by side.
+    side: bool,
     /// The row the one-line list measures for its scroll width.
     widest: Option<usize>,
     prefix: Option<RowPrefix>,
@@ -173,6 +217,9 @@ impl DiffView {
         Self {
             content: DiffContent::Empty,
             rows: Arc::new([]),
+            side_rows: None,
+            side_scroll: UniformListScrollHandle::new(),
+            side: false,
             widest: None,
             prefix: None,
             focus: cx.focus_handle(),
@@ -195,6 +242,9 @@ impl DiffView {
             DiffContent::Empty | DiffContent::Placeholder(_) => Arc::new([]),
         };
         self.content = content;
+        self.side_rows = None;
+        self.side_scroll
+            .scroll_to_item(0, gpui::ScrollStrategy::Top);
         self.widest = widest_row(self.hunks(), &self.rows);
         self.selection = None;
         self.dragging = false;
@@ -255,8 +305,11 @@ impl DiffView {
         }
     }
 
-    /// Selects every row.
+    /// Selects every row; nothing side by side, which draws no selection.
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.side {
+            return;
+        }
         if let Some(all) = DiffSelection::all(&self.rows) {
             self.selection = Some(all);
             cx.notify();
@@ -267,6 +320,25 @@ impl DiffView {
     #[cfg(test)]
     pub(crate) fn built_rows(&self) -> usize {
         self.built_rows.get()
+    }
+
+    /// How many side-by-side rows the last side-by-side frame laid out; `None` before one.
+    #[cfg(test)]
+    pub(crate) fn side_row_count(&self) -> Option<usize> {
+        self.side_rows.as_ref().map(|rows| rows.len())
+    }
+
+    /// The top side-by-side row on screen in the last frame.
+    #[cfg(test)]
+    pub(crate) fn side_top_row(&self) -> usize {
+        one_line_top_row(&self.side_scroll, self.side_row_count().unwrap_or(0))
+    }
+
+    /// Scrolls side-by-side row `row` to the top.
+    #[cfg(test)]
+    pub(crate) fn scroll_side_to(&self, row: usize) {
+        self.side_scroll
+            .scroll_to_item(row, gpui::ScrollStrategy::Top);
     }
 
     /// Both lists' scroll, for the tests that read where the rows are.
@@ -304,6 +376,10 @@ impl DiffView {
     }
 
     pub(crate) fn press(&mut self, row: usize, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if self.side {
+            self.side_press(row, true, cx);
+            return;
+        }
         let Some(info) = self.rows.get(row).copied() else {
             return;
         };
@@ -329,6 +405,10 @@ impl DiffView {
     /// A secondary press: selects the whole row unless the selection already covers it, and
     /// names the row to the owner, whose context menu acts on its hunk. It never toggles a hunk.
     pub(crate) fn context_press(&mut self, row: usize, cx: &mut Context<Self>) {
+        if self.side {
+            self.side_press(row, false, cx);
+            return;
+        }
         let Some(info) = self.rows.get(row).copied() else {
             return;
         };
@@ -349,6 +429,25 @@ impl DiffView {
             hunk: info.hunk(),
         });
         cx.notify();
+    }
+
+    /// A press on side-by-side `row`: names the row and its hunk, and a primary press on a
+    /// header names the hunk too. Side by side draws no selection.
+    fn side_press(&mut self, row: usize, primary: bool, cx: &mut Context<Self>) {
+        let Some(info) = self
+            .side_rows
+            .as_ref()
+            .and_then(|rows| rows.get(row).copied())
+        else {
+            return;
+        };
+        cx.emit(DiffViewEvent::RowClicked {
+            row,
+            hunk: info.hunk(),
+        });
+        if let (true, SideRow::Header { hunk }) = (primary, info) {
+            cx.emit(DiffViewEvent::HeaderClicked { hunk });
+        }
     }
 
     fn dragged(&mut self, row: usize, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -428,12 +527,151 @@ impl DiffView {
             .into_any_element()
     }
 
-    /// The bar an owner draws over the view: `path`, then the wrap and expand toggles.
+    fn keep_top_row(&self, to_side: bool, side_count: usize) {
+        let Some(sides) = self.side_rows.as_deref() else {
+            return;
+        };
+        if to_side {
+            let top = side_row_of(sides, &self.rows, self.scroll.top_row());
+            self.side_scroll
+                .scroll_to_item(top, gpui::ScrollStrategy::Top);
+        } else {
+            let top = one_line_top_row(&self.side_scroll, side_count);
+            self.scroll
+                .scroll_to_row(unified_row_of(sides, &self.rows, top));
+        }
+    }
+
+    fn render_side_row(
+        &self,
+        row: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(info) = self
+            .side_rows
+            .as_ref()
+            .and_then(|rows| rows.get(row).copied())
+        else {
+            return div().into_any_element();
+        };
+        let colors = RowColors::current(cx);
+        let (prefix_info, content) = match info {
+            SideRow::Header { hunk } => {
+                let text = self.hunks().get(hunk).map(header).unwrap_or_default();
+                (
+                    DiffRow::Header { hunk },
+                    header_body(text, colors.muted, false),
+                )
+            }
+            SideRow::Pair { hunk, old, new } => {
+                let first = old.or(new).map_or(0, |side| side.line);
+                let line_info = DiffRow::Line {
+                    hunk,
+                    line: first,
+                    old: old.map(|side| side.number),
+                    new: new.map(|side| side.number),
+                };
+                let halves = div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .child(self.side_half(hunk, old, &colors, cx))
+                    .child(self.side_half(hunk, new, &colors, cx))
+                    .into_any_element();
+                (line_info, halves)
+            }
+        };
+        let prefix = self.prefix.as_ref().map(|prefix| {
+            prefix(
+                RowContext {
+                    row,
+                    info: prefix_info,
+                },
+                window,
+                cx,
+            )
+        });
+        div()
+            .id(row)
+            .flex()
+            .flex_none()
+            .w_full()
+            .whitespace_nowrap()
+            .font_family(style::MONOSPACE_FONT)
+            .text_size(style::TEXT_MONOSPACE)
+            .children(prefix)
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    TextSelection::clear(window, cx);
+                    this.side_press(row, true, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| this.side_press(row, false, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// One side of a pair: its number and text over the kind's tint, or a muted fill for the
+    /// padding on the shorter side of a change.
+    fn side_half(
+        &self,
+        hunk: usize,
+        side: Option<SideLine>,
+        colors: &RowColors,
+        cx: &App,
+    ) -> AnyElement {
+        let half = div().flex_1().min_w_0().overflow_hidden().flex();
+        let Some((number, line)) =
+            side.and_then(|side| Some((side.number, self.line(hunk, side.line)?)))
+        else {
+            return half
+                .self_stretch()
+                .bg(cx.theme().muted.opacity(style::DIFF_PADDING_OPACITY))
+                .into_any_element();
+        };
+        let color = colors.of(line.kind);
+        let tint = (line.kind != DiffLineKind::Context).then_some(color);
+        half.when_some(tint, |half, tint| {
+            half.bg(tint.opacity(style::DIFF_TINT_OPACITY))
+        })
+        .child(self::number(Some(number), colors.gutter, tint))
+        .child(line_body(
+            line_text(line, color, colors, None),
+            color,
+            false,
+        ))
+        .into_any_element()
+    }
+
+    /// The bar an owner draws over the view: `path`, then (with Fork Layout on) the Unified /
+    /// Side by side buttons, then the wrap and expand toggles.
     /// `expanded` is whether the owner shows the diff across the whole window.
     pub fn path_bar(&self, path: Option<SharedString>, expanded: bool, cx: &App) -> AnyElement {
         let theme = cx.theme();
         let wraps = WrapLines::on(cx);
         let wrap_focus = self.focus.clone();
+        let mode_focus = self.focus.clone();
+        let side = SideBySideDiff::chosen(cx);
+        let modes = style::ForkLayout::on(cx).then(|| {
+            ButtonGroup::new("diff-mode")
+                .xsmall()
+                .child(Button::new("diff-unified").label("Unified").selected(!side))
+                .child(
+                    Button::new("diff-side-by-side")
+                        .label("Side by side")
+                        .selected(side),
+                )
+                .on_click(move |picked: &Vec<usize>, window, cx| {
+                    if picked.first().is_some_and(|&index| (index == 1) != side) {
+                        mode_focus.dispatch_action(&ToggleSideBySideDiff, window, cx);
+                    }
+                })
+        });
         let expand_focus = self.focus.clone();
         let (expand_glyph, expand_tip) = if expanded {
             (Glyph::RestoreDiff, RESTORE_DIFF_TOOLTIP)
@@ -462,6 +700,7 @@ impl DiffView {
                     .text_color(theme.foreground)
                     .children(path.map(|path| SelectableText::new("diff-path", path))),
             )
+            .children(modes)
             .child(
                 Button::new("diff-wrap-lines")
                     .xsmall()
@@ -610,7 +849,33 @@ impl Render for DiffView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.scroll.follow(WrapLines::on(cx), window.rem_size());
         self.layouts.borrow_mut().clear();
+        let side = SideBySideDiff::on(cx) && matches!(self.content, DiffContent::Hunks(_));
+        if side && self.side_rows.is_none() {
+            self.side_rows = Some(side_by_side(self.hunks(), &self.rows).into());
+        }
+        let side_count = self.side_rows.as_ref().map_or(0, |rows| rows.len());
+        if side != self.side {
+            self.side = side;
+            self.selection = None;
+            self.dragging = false;
+            self.keep_top_row(side, side_count);
+        }
         let body = match &self.content {
+            DiffContent::Hunks(_) if side => uniform_list(
+                "diff-side-rows",
+                side_count,
+                cx.processor(move |this, range: Range<usize>, window, cx| {
+                    this.built_rows.set(this.built_rows.get() + range.len());
+                    let mut rows = Vec::with_capacity(range.len());
+                    for row in range {
+                        rows.push(this.render_side_row(row, window, cx));
+                    }
+                    rows
+                }),
+            )
+            .track_scroll(&self.side_scroll)
+            .size_full()
+            .into_any_element(),
             DiffContent::Empty => div().into_any_element(),
             DiffContent::Placeholder(text) => Self::render_placeholder(text.clone(), cx),
             DiffContent::Hunks(_) if self.scroll.wraps() => list(
@@ -641,6 +906,7 @@ impl Render for DiffView {
             .into_any_element(),
         };
         let scrollbar = match &self.content {
+            DiffContent::Hunks(_) if side => Some(Scrollbar::vertical(&self.side_scroll)),
             DiffContent::Hunks(_) => Some(self.scroll.scrollbar()),
             DiffContent::Empty | DiffContent::Placeholder(_) => None,
         };

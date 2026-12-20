@@ -160,7 +160,7 @@ impl RowScroll {
 
 /// The top row on screen in the `uniform_list` `scroll` tracks, over `count` rows; 0 before
 /// the list has drawn.
-fn one_line_top_row(scroll: &UniformListScrollHandle, count: usize) -> usize {
+pub(crate) fn one_line_top_row(scroll: &UniformListScrollHandle, count: usize) -> usize {
     let state = scroll.0.borrow();
     let Some(size) = state.last_item_size else {
         return 0;

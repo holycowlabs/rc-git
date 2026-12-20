@@ -15,14 +15,16 @@ use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{
-    DefaultScreenPreference, ForkLayoutPreference, SettingsTabStore, SharedSettings, SubviewFrame,
-    TextZoomPreference, WorktreeStateStore, WrapLinesPreference,
+    DefaultScreenPreference, ForkLayoutPreference, SettingsTabStore, SharedSettings,
+    SideBySideDiffPreference, SubviewFrame, TextZoomPreference, WorktreeStateStore,
+    WrapLinesPreference,
 };
 use rc_git_kit::tabs::OpenTabs;
 use rc_git_kit::text_zoom::TextZoom;
 use rc_git_kit::window_geometry::sidebar_frames;
 
 use crate::app::{Shell, Tab};
+use crate::diff::SideBySideDiff;
 use crate::list_rows::WrapLines;
 use crate::menus::{ShowHistory, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
@@ -375,6 +377,56 @@ fn the_fork_layout_toggle_starts_off_and_flips_the_checkmark_and_the_saved_choic
     assert!(ForkLayoutPreference::new(settings.clone()).on(), "saved");
     harness.shell.update(cx, Shell::toggle_fork_layout);
     assert_eq!(on(cx), (false, false));
+}
+
+#[gpui::test]
+fn the_side_by_side_toggle_waits_for_the_fork_layout_and_saves_the_choice(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    let side = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            (
+                SideBySideDiff::on(cx),
+                harness.shell.read(cx).menu_state(cx).side_by_side_diff,
+            )
+        })
+    };
+    assert_eq!(side(cx), (false, false));
+    harness.shell.update(cx, Shell::toggle_side_by_side_diff);
+    assert_eq!(side(cx), (false, false), "nothing while Fork Layout is off");
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_side_by_side_diff);
+    assert_eq!(side(cx), (true, true));
+    assert!(
+        SideBySideDiffPreference::new(settings.clone()).on(),
+        "saved"
+    );
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(
+        side(cx),
+        (false, true),
+        "kept, but drawn only in Fork Layout"
+    );
+}
+
+#[gpui::test]
+fn the_side_by_side_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    settings.fail_writes(true);
+    let side = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            (
+                SideBySideDiff::on(cx),
+                harness.shell.read(cx).menu_state(cx).side_by_side_diff,
+            )
+        })
+    };
+    harness.shell.update(cx, Shell::toggle_side_by_side_diff);
+    assert_eq!(side(cx), (true, true));
+    harness.shell.update(cx, Shell::toggle_side_by_side_diff);
+    assert_eq!(side(cx), (false, false));
 }
 
 #[gpui::test]

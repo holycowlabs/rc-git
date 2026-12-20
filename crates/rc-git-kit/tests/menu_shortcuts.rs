@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::menu_shortcuts::{
-    Chord, Modifiers, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title, shortcut_for,
+    Chord, DIFF_SHORTCUTS, Modifiers, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title,
+    shortcut_for,
 };
 
 /// `MenuShortcuts.swift` as it stood when ported: title, key, and modifiers with ⌘ ⇧ ⌥ ⌃ for
@@ -107,7 +108,12 @@ fn the_table_matches_the_swift_table_entry_for_entry() {
 
 #[test]
 fn every_keystroke_parses_and_is_lowercase() {
-    for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES) {
+    for row in SHORTCUTS
+        .iter()
+        .chain(&ZOOM_SHORTCUTS)
+        .chain(&ZOOM_ALIASES)
+        .chain(&DIFF_SHORTCUTS)
+    {
         assert!(Chord::parse(row.keystroke).is_some(), "{}", row.keystroke);
         assert_eq!(row.keystroke, row.keystroke.to_lowercase(), "{}", row.id);
     }
@@ -126,7 +132,12 @@ fn every_id_is_unique_and_found() {
 #[test]
 fn no_two_items_share_a_chord() {
     let mut seen: HashMap<Chord, &str> = HashMap::new();
-    for row in SHORTCUTS.iter().chain(&ZOOM_SHORTCUTS).chain(&ZOOM_ALIASES) {
+    for row in SHORTCUTS
+        .iter()
+        .chain(&ZOOM_SHORTCUTS)
+        .chain(&ZOOM_ALIASES)
+        .chain(&DIFF_SHORTCUTS)
+    {
         if let Some(other) = seen.insert(chord(row.keystroke), row.title) {
             panic!("{} and {other} share {}", row.title, row.keystroke);
         }

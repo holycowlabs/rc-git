@@ -129,6 +129,8 @@ pub const DIFF_TINT_OPACITY: f32 = 0.1;
 /// The extra tint on the line-number gutter of an added or removed row, over the row's own,
 /// so a change reads at the edge of the pane.
 pub const DIFF_GUTTER_TINT_OPACITY: f32 = 0.15;
+/// The opacity of the muted fill on the shorter side of a side-by-side change.
+pub const DIFF_PADDING_OPACITY: f32 = 0.6;
 /// The width of a History lane in the graph column.
 pub const GRAPH_LANE_WIDTH: Pixels = px(10.);
 /// The space either side of the graph's lanes.

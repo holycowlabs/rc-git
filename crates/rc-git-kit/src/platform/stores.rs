@@ -227,6 +227,35 @@ impl ForkLayoutPreference {
     }
 }
 
+/// Whether diffs draw side by side rather than unified, remembered between launches. Unified
+/// until set; only View ▸ Fork Layout draws side by side.
+pub struct SideBySideDiffPreference {
+    settings: SharedSettings,
+}
+
+impl SideBySideDiffPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// Whether diffs draw side by side; unified until set.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.settings.bool(keys::SIDE_BY_SIDE_DIFF)
+    }
+
+    /// Saves whether diffs draw side by side.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::SIDE_BY_SIDE_DIFF`] when it could not be saved.
+    pub fn set(&self, on: bool) -> Result<(), SettingsError> {
+        self.settings
+            .set_value(keys::SIDE_BY_SIDE_DIFF, Some(Value::Bool(on)))
+    }
+}
+
 /// The text zoom level, one for the whole app, remembered between launches. Actual Size until
 /// set.
 pub struct TextZoomPreference {
@@ -1095,6 +1124,27 @@ mod tests {
         settings.fail_writes(true);
         let error = ForkLayoutPreference::new(settings).toggle().unwrap_err();
         assert_eq!(error.key, keys::FORK_LAYOUT);
+    }
+
+    #[test]
+    fn side_by_side_diff_starts_unified_and_remembers_what_is_set() {
+        let settings = scratch();
+        let preference = SideBySideDiffPreference::new(settings.clone());
+        assert!(!preference.on());
+        preference.set(true).unwrap();
+        assert!(SideBySideDiffPreference::new(settings.clone()).on());
+        preference.set(false).unwrap();
+        assert!(!SideBySideDiffPreference::new(settings).on());
+    }
+
+    #[test]
+    fn a_failed_side_by_side_diff_write_names_the_key() {
+        let settings = scratch();
+        settings.fail_writes(true);
+        let error = SideBySideDiffPreference::new(settings)
+            .set(true)
+            .unwrap_err();
+        assert_eq!(error.key, keys::SIDE_BY_SIDE_DIFF);
     }
 
     #[test]

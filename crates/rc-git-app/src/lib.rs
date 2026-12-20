@@ -141,6 +141,9 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     on_shell(shell, cx, |shell, _: &ToggleForkLayout, cx| {
         shell.toggle_fork_layout(cx);
     });
+    on_shell(shell, cx, |shell, _: &menus::ToggleSideBySideDiff, cx| {
+        shell.toggle_side_by_side_diff(cx);
+    });
     on_shell(shell, cx, |shell, _: &menus::ZoomIn, cx| {
         shell.zoom_in(cx);
     });

@@ -30,6 +30,8 @@ pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
 pub const TEXT_ZOOM: &str = "rc-git.textZoom";
 /// Whether View ▸ Fork Layout is on; rc-git's own key.
 pub const FORK_LAYOUT: &str = "rc-git.forkLayout";
+/// Whether diffs draw side by side under View ▸ Fork Layout; rc-git's own key.
+pub const SIDE_BY_SIDE_DIFF: &str = "rc-git.sideBySideDiff";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
 /// in the keychain). rc-git's own key.
@@ -83,7 +85,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 21] = [
+pub const ALL: [&str; 22] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -105,6 +107,7 @@ pub const ALL: [&str; 21] = [
     DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
     FORK_LAYOUT,
+    SIDE_BY_SIDE_DIFF,
 ];
 
 #[cfg(test)]
@@ -137,6 +140,7 @@ mod tests {
                 "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
                 "rc-git.forkLayout",
+                "rc-git.sideBySideDiff",
             ]
         );
     }

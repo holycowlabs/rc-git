@@ -98,6 +98,14 @@ pub const ZOOM_SHORTCUTS: [MenuShortcut; 3] = [
     shortcut("actual_size", "Actual Size", "cmd-0"),
 ];
 
+/// View ▸ Side-by-Side Diff, which the Swift app never had either, so it stays out of
+/// [`SHORTCUTS`].
+pub const DIFF_SHORTCUTS: [MenuShortcut; 1] = [shortcut(
+    "side_by_side_diff",
+    "Side-by-Side Diff",
+    "cmd-shift-d",
+)];
+
 /// Second chords for the zoom commands, bound after [`ZOOM_SHORTCUTS`] so the menu keeps
 /// showing the Command ones: the menu shows a command's first binding.
 pub const ZOOM_ALIASES: [MenuShortcut; 3] = [
