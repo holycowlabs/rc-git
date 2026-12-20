@@ -8,6 +8,7 @@ pub mod back_forward;
 pub mod background_tasks;
 pub mod blocking;
 pub mod branch_banner;
+pub mod branch_counts;
 pub mod browser;
 pub mod canonical_path;
 pub mod change_tree;

@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Entity, TestAppContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use rc_git_core::{AheadBehind, DefaultBranch, Head, RefKind};
 use rc_git_kit::back_forward::ContentMode;
+use rc_git_kit::branch_counts::BRANCH_SCAN;
 use rc_git_kit::fake::{FakeActions, FakeRepository, branch, commit_summary, oid};
 use rc_git_kit::guard_actions::UpstreamStatus;
 use rc_git_kit::platform::settings::MemorySettings;
@@ -16,6 +17,7 @@ use rc_git_kit::worktree_status::{
 };
 
 use crate::app::Shell;
+use crate::menus::ShowHistory;
 use crate::sidebar::SidebarEvent;
 use crate::tests::support::{
     FEATURE_COMMIT, Harness, MAIN_COMMIT, harness_with_actions, harness_with_worktrees, repo,
@@ -185,6 +187,99 @@ fn with_the_fork_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(block(&window, cx), None);
     assert!(repo.state().ahead_behind_calls.is_empty());
+}
+
+#[gpui::test]
+fn history_shows_ahead_and_behind_beside_a_local_branch_on_screen(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let repo = forked_repo();
+    {
+        let mut state = repo.state();
+        state.listing.refs.push(branch(
+            "origin/feature",
+            oid(MAIN_COMMIT),
+            RefKind::RemoteBranch,
+        ));
+        state.ahead_behinds.insert(
+            (oid(MAIN_COMMIT), oid(MAIN_COMMIT)),
+            AheadBehind {
+                ahead: 0,
+                behind: 0,
+                complete: true,
+                scanned: 0,
+                ahead_commits: Vec::new(),
+                behind_commits: Vec::new(),
+            },
+        );
+    }
+    let harness = harness_with_worktrees(cx, &[("/repo/main", repo.clone())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    let count = |name: &str, cx: &TestAppContext| {
+        cx.read(|cx| window.read(cx).refs().read(cx).branch_count(name, cx))
+    };
+    wait_until(cx, |cx| count("refs/heads/feature", cx).is_some());
+    assert_eq!(
+        count("refs/heads/feature", cx).as_deref(),
+        Some("3\u{2191} 1\u{2193}")
+    );
+    assert_eq!(count("refs/heads/main", cx), None, "level with origin/main");
+    assert!(repo.state().ahead_behind_calls.contains(&(
+        oid(FEATURE_COMMIT),
+        oid(MAIN_COMMIT),
+        0,
+        BRANCH_SCAN
+    )));
+}
+
+#[gpui::test]
+fn the_last_range_a_frame_draws_names_the_branches_on_screen(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let refs = cx.read(|cx| window.read(cx).refs().clone());
+    let labels = cx.read(|cx| refs.read(cx).labels());
+    let row = |label: &str| labels.iter().position(|shown| shown.trim() == label);
+    let feature = row("feature").unwrap();
+    let main = row("main").unwrap();
+    let first_told = |ranges: &[std::ops::Range<usize>], cx: &mut TestAppContext| {
+        refs.update(cx, |refs, cx| {
+            refs.take_told();
+            refs.draw_ranges(ranges, cx);
+        });
+        refs.update(cx, |refs, _| refs.take_told().into_iter().next())
+    };
+
+    assert_eq!(
+        first_told(&[0..1, 0..1, main..main + 1], cx),
+        Some(vec!["refs/heads/main".to_owned()]),
+        "the measure calls before the list's own call are not what it shows"
+    );
+    assert_eq!(
+        first_told(&[0..1, 0..1, 0..1], cx),
+        Some(Vec::new()),
+        "a list one row tall shows its first row, which holds no branch"
+    );
+    assert_eq!(
+        first_told(&[0..1, 0..1, feature..feature + 1], cx),
+        Some(vec!["refs/heads/feature".to_owned()])
+    );
 }
 
 #[gpui::test]

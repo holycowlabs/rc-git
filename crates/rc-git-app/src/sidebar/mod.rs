@@ -18,6 +18,7 @@ use gpui::{
 use gpui_component::{ActiveTheme, Icon};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::branch_banner::BranchBanner;
+use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::worktree_status::{
     ModeShortcut, WorktreeStatus, WorktreeStatusModel, mode_shortcuts,
@@ -54,6 +55,7 @@ pub struct Sidebar {
     pull_requests: Entity<PullRequestSection>,
     tasks: Entity<TaskSection>,
     worktree_status: Entity<WorktreeStatusModel>,
+    branch_counts: Entity<BranchCountsModel>,
     worktree: WorktreeSources,
 }
 
@@ -81,6 +83,18 @@ impl Sidebar {
         worktree_status
             .update(cx, |status, cx| status.set_enabled(fork_layout, cx))
             .detach();
+        let branch_counts = cx.new(|cx| BranchCountsModel::new(model.clone(), cx));
+        branch_counts
+            .update(cx, |counts, cx| counts.set_enabled(fork_layout, cx))
+            .detach();
+        refs.update(cx, |refs, cx| {
+            refs.set_branch_counts(branch_counts.clone(), cx);
+        });
+        let shown_refs = refs.clone();
+        cx.observe(&branch_counts, move |_, _, cx| {
+            shown_refs.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&worktree_status, |_, _, cx| cx.notify())
             .detach();
@@ -93,14 +107,19 @@ impl Sidebar {
             pull_requests: footer.pull_requests,
             tasks: footer.tasks,
             worktree_status,
+            branch_counts,
             worktree: WorktreeSources::default(),
         }
     }
 
-    /// Turns the worktree status block's reads on or off with the Fork layout.
+    /// Turns the worktree status block's and the branch counts' reads on or off with the Fork
+    /// layout.
     pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
         self.worktree_status
             .update(cx, |status, cx| status.set_enabled(on, cx))
+            .detach();
+        self.branch_counts
+            .update(cx, |counts, cx| counts.set_enabled(on, cx))
             .detach();
         cx.notify();
     }
@@ -116,7 +135,9 @@ impl Sidebar {
             cx.observe(sync, |_, _, cx| cx.notify()).detach();
             let sync = sync.clone();
             self.worktree_status
-                .update(cx, |status, cx| status.set_sync(sync, cx));
+                .update(cx, |status, cx| status.set_sync(sync.clone(), cx));
+            self.branch_counts
+                .update(cx, |counts, cx| counts.set_sync(sync, cx));
         }
         if let Some(changes) = &sources.changes {
             cx.observe(changes, |_, _, cx| cx.notify()).detach();
