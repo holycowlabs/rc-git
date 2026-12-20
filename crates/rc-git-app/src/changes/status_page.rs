@@ -1,8 +1,9 @@
-//! The Local Changes status page the Fork layout puts above the Changes diff: the commits not
-//! pushed to the upstream and the commits on the upstream and on the mainline not pulled yet,
-//! each in a section a click folds. The commits and counts come from [`WorktreeStatusModel`]'s
-//! two walks, the same reads the sidebar's worktree status block shows; an empty section is
-//! not drawn.
+//! The Local Changes status page the Fork layout puts above the Changes diff: a header line
+//! with the branch and its upstream and mainline counts, then the commits not pushed to the
+//! upstream and the commits on the upstream and on the mainline not pulled yet, each in a
+//! section a click folds. The commits and counts come from [`WorktreeStatusModel`]'s two
+//! walks, the same reads the sidebar's worktree status block shows; an empty section is not
+//! drawn.
 
 use gpui::{
     AnyElement, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -11,11 +12,12 @@ use gpui::{
 use gpui_component::{ActiveTheme, Icon};
 use rc_git_core::CommitSummary;
 use rc_git_kit::worktree_status::{
-    CommitLine, Comparison, WorktreeStatusModel, more_label, not_pulled_from, not_pulled_title,
-    not_pushed_title,
+    CommitLine, Comparison, WorktreeStatus, WorktreeStatusModel, header_comparisons, more_label,
+    not_pulled_from, not_pulled_title, not_pushed_title,
 };
 
 use crate::icons::{Glyph, icon};
+use crate::sidebar::Sidebar;
 use crate::style;
 
 const AUTHOR_WIDTH: gpui::Rems = style::zoomed(120.);
@@ -35,18 +37,28 @@ pub struct Section {
 
 /// The page of one window.
 pub struct StatusPage {
+    sidebar: Entity<Sidebar>,
     model: Entity<WorktreeStatusModel>,
     folded: [bool; 3],
 }
 
 impl StatusPage {
-    /// The page over `model`'s comparisons.
-    pub fn new(model: Entity<WorktreeStatusModel>, cx: &mut Context<Self>) -> Self {
+    /// The page over the comparisons of `sidebar`'s worktree status block.
+    pub fn new(sidebar: Entity<Sidebar>, cx: &mut Context<Self>) -> Self {
+        let model = sidebar.read(cx).worktree_model().clone();
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&sidebar, |_, _, cx| cx.notify()).detach();
         Self {
+            sidebar,
             model,
             folded: [false; 3],
         }
+    }
+
+    /// The worktree status the header line shows: the sidebar block's.
+    #[must_use]
+    pub fn status(&self, cx: &gpui::App) -> Option<WorktreeStatus> {
+        self.sidebar.read(cx).worktree_status(cx)
     }
 
     /// The sections with commits in them: not pushed, then not pulled from the upstream, then
@@ -195,6 +207,47 @@ fn commit_row(line: CommitLine, foreground: gpui::Hsla, muted: gpui::Hsla) -> An
         .into_any_element()
 }
 
+fn header_line(status: &WorktreeStatus, foreground: gpui::Hsla, muted: gpui::Hsla) -> Div {
+    let comparisons = header_comparisons(status).into_iter().map(|comparison| {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(style::ROW_GAP)
+            .pl(style::MARGIN)
+            .child(
+                div()
+                    .text_color(foreground)
+                    .child(SharedString::from(comparison.counts)),
+            )
+            .child(
+                div()
+                    .text_color(muted)
+                    .child(SharedString::from(comparison.against)),
+            )
+    });
+    div()
+        .debug_selector(|| "local-status-header".to_owned())
+        .flex()
+        .items_center()
+        .gap(style::ROW_GAP)
+        .h(style::FORK_ROW_HEIGHT)
+        .px(style::MARGIN)
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_size(style::TEXT_CAPTION)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(style::TEXT_BODY)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(foreground)
+                .child(SharedString::from(status.branch.clone())),
+        )
+        .children(comparisons)
+}
+
 impl Render for StatusPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sections: Vec<_> = self
@@ -203,10 +256,13 @@ impl Render for StatusPage {
             .enumerate()
             .filter_map(|(index, section)| section.map(|section| (index, section)))
             .collect();
-        if sections.is_empty() {
+        let status = self.status(cx);
+        if sections.is_empty() && status.is_none() {
             return div().id("local-status").into_any_element();
         }
-        let border = cx.theme().border;
+        let theme = cx.theme();
+        let (border, foreground, muted) = (theme.border, theme.foreground, theme.muted_foreground);
+        let header = status.map(|status| header_line(&status, foreground, muted));
         let rendered: Vec<_> = sections
             .into_iter()
             .map(|(index, section)| self.render_section(index, section, cx))
@@ -220,6 +276,7 @@ impl Render for StatusPage {
             .py(style::BAR_PADDING)
             .border_b(style::HAIRLINE)
             .border_color(border)
+            .children(header)
             .children(rendered)
             .into_any_element()
     }

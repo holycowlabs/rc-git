@@ -18,10 +18,10 @@ use rc_git_kit::platform::host_keys::MemoryHostKeyStore;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
-    AHEAD_BEHIND_SCAN, ALL_COMMITS, CommitLine, Comparison, FILES, LIST_LIMIT, LOCAL_CHANGES,
-    LocalChanges, ModeShortcut, StatusRow, UNKNOWN_COUNT, WorktreeInputs, WorktreeStatus,
-    WorktreeStatusModel, count_text, mainline_ref, mode_shortcuts, more_label, not_pulled_from,
-    not_pulled_title, not_pushed_title,
+    AHEAD_BEHIND_SCAN, ALL_COMMITS, CommitLine, Comparison, FILES, HeaderComparison, LIST_LIMIT,
+    LOCAL_CHANGES, LocalChanges, ModeShortcut, StatusRow, UNKNOWN_COUNT, UPSTREAM, WorktreeInputs,
+    WorktreeStatus, WorktreeStatusModel, count_text, header_comparisons, mainline_ref,
+    mode_shortcuts, more_label, not_pulled_from, not_pulled_title, not_pushed_title,
 };
 
 const HEAD_COMMIT: u8 = 0x11;
@@ -175,11 +175,13 @@ fn the_block_names_the_folder_branch_both_comparisons_and_the_change_count() {
             branch: "feature".to_owned(),
             upstream: Some(StatusRow {
                 label: "vs origin/feature".to_owned(),
+                name: "origin/feature".to_owned(),
                 ahead: "2".to_owned(),
                 behind: "0".to_owned(),
             }),
             mainline: Some(StatusRow {
                 label: "vs origin/main".to_owned(),
+                name: "origin/main".to_owned(),
                 ahead: "2".to_owned(),
                 behind: "1".to_owned(),
             }),
@@ -187,6 +189,29 @@ fn the_block_names_the_folder_branch_both_comparisons_and_the_change_count() {
             changes_current: true,
         }
     );
+}
+
+#[test]
+fn the_header_line_names_the_upstream_then_the_mainline() {
+    let head = on_branch("feature", oid(HEAD_COMMIT));
+    let tracking = upstream("refs/remotes/origin/feature", 2, 0);
+    let mainline = comparison("refs/remotes/origin/main", counts(2, 1, true));
+    let status = WorktreeStatus::new(&inputs(&head, Some(&tracking), Some(&mainline))).unwrap();
+    assert_eq!(
+        header_comparisons(&status),
+        [
+            HeaderComparison {
+                counts: "\u{2191}2 \u{2193}0".to_owned(),
+                against: UPSTREAM.to_owned(),
+            },
+            HeaderComparison {
+                counts: "\u{2191}2 \u{2193}1".to_owned(),
+                against: "origin/main".to_owned(),
+            },
+        ]
+    );
+    let unpublished = WorktreeStatus::new(&inputs(&head, None, None)).unwrap();
+    assert!(header_comparisons(&unpublished).is_empty());
 }
 
 #[test]

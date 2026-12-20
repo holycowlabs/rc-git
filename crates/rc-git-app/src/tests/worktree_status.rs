@@ -101,6 +101,7 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
             upstream: None,
             mainline: Some(StatusRow {
                 label: "vs origin/main".to_owned(),
+                name: "origin/main".to_owned(),
                 ahead: "3".to_owned(),
                 behind: "1".to_owned(),
             }),
@@ -172,6 +173,46 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
     harness.shell.update(cx, Shell::toggle_fork_layout);
     assert_eq!(block(&window, cx), None);
     assert_eq!(labels(cx), None);
+}
+
+#[gpui::test]
+fn local_changes_opens_on_a_line_with_the_branch_and_its_counts(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/main", forked_repo())],
+        &[("/repo/tree", "/repo/main")],
+        &settings,
+    );
+    let window = open(&harness, cx, "/repo/tree");
+    wait_until(cx, |cx| {
+        block(&window, cx).is_some_and(|status| status.mainline.is_some())
+    });
+    let page = cx.read(|cx| {
+        window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.status_page.clone())
+    });
+    let page = page.unwrap();
+    assert_eq!(cx.read(|cx| page.read(cx).status(cx)), block(&window, cx));
+    let handle = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].handle);
+    let sidebar = cx.read(|cx| window.read(cx).sidebar().clone());
+    for mode in [ContentMode::Changes, ContentMode::History] {
+        sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::ModeClicked(mode)));
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.run_until_parked();
+        assert_eq!(
+            visual.debug_bounds("local-status-header").is_some(),
+            mode == ContentMode::Changes,
+            "the line tops Local Changes only"
+        );
+    }
 }
 
 #[gpui::test]

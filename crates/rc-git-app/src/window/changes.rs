@@ -92,8 +92,8 @@ impl RepoWindow {
         let pane = cx.new(|cx| WorktreeDiffPane::new(model.clone(), cx));
         let expanded = self.diff_expanded(cx);
         pane.update(cx, |pane, cx| pane.set_expanded(expanded, cx));
-        let status = self.sidebar.read(cx).worktree_model().clone();
-        let status_page = cx.new(|cx| StatusPage::new(status, cx));
+        let sidebar = self.sidebar.clone();
+        let status_page = cx.new(|cx| StatusPage::new(sidebar, cx));
         let subscriptions = Self::changes_subscriptions(&model, &list, &pane, window, cx);
         self.changes = Some(ChangesParts {
             model: model.clone(),

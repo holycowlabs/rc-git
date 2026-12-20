@@ -115,6 +115,8 @@ pub struct WorktreeInputs<'a> {
 pub struct StatusRow {
     /// `vs origin/main`.
     pub label: String,
+    /// The other ref's short name: `origin/main`.
+    pub name: String,
     /// Commits on `HEAD` the other ref lacks.
     pub ahead: String,
     /// Commits on the other ref `HEAD` lacks.
@@ -156,6 +158,7 @@ impl WorktreeStatus {
             .filter(|status| !status.upstream_ref.is_empty());
         let upstream_row = upstream.map(|status| StatusRow {
             label: format!("vs {}", short_ref(&status.upstream_ref)),
+            name: short_ref(&status.upstream_ref).to_owned(),
             ahead: status.ahead.to_string(),
             behind: status.behind.to_string(),
         });
@@ -166,6 +169,7 @@ impl WorktreeStatus {
             })
             .map(|mainline| StatusRow {
                 label: format!("vs {}", mainline.short_name),
+                name: mainline.short_name.clone(),
                 ahead: count_text(mainline.counts.ahead, mainline.counts.complete),
                 behind: count_text(mainline.counts.behind, mainline.counts.complete),
             });
@@ -249,6 +253,34 @@ fn short_ref(full_name: &str) -> &str {
         .strip_prefix("refs/remotes/")
         .or_else(|| full_name.strip_prefix("refs/heads/"))
         .unwrap_or(full_name)
+}
+
+/// What the Local Changes header line names the upstream comparison by.
+pub const UPSTREAM: &str = "upstream";
+
+/// One comparison on the Local Changes header line: `↑2 ↓0` and what `HEAD` is compared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderComparison {
+    /// `↑2 ↓0`.
+    pub counts: String,
+    /// [`UPSTREAM`] for the upstream, the mainline's short name (`origin/main`) for it.
+    pub against: String,
+}
+
+/// The Local Changes header line after the branch: the upstream comparison, then the
+/// mainline's, each only when the sidebar block shows it.
+#[must_use]
+pub fn header_comparisons(status: &WorktreeStatus) -> Vec<HeaderComparison> {
+    let counts = |row: &StatusRow| format!("\u{2191}{} \u{2193}{}", row.ahead, row.behind);
+    let upstream = status.upstream.as_ref().map(|row| HeaderComparison {
+        counts: counts(row),
+        against: UPSTREAM.to_owned(),
+    });
+    let mainline = status.mainline.as_ref().map(|row| HeaderComparison {
+        counts: counts(row),
+        against: row.name.clone(),
+    });
+    upstream.into_iter().chain(mainline).collect()
 }
 
 /// A Local Changes section's heading: `Not pushed (2)`.

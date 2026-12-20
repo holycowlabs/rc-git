@@ -24,6 +24,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   upstream and the commits on the upstream and on the remote's main branch you have not
   pulled yet, with title, author, short hash and date, the newest 50 of each. Click a
   heading to fold its list.
+- With View ▸ Fork Layout on, a line at the top of Changes names the branch and how far it is
+  from its upstream and the remote's main branch, as in "↑2 ↓0 upstream  ↑2 ↓1 origin/main".
 
 ### Changed
 
