@@ -103,10 +103,18 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// The comparisons the worktree status block and the Local Changes page show.
+    pub(crate) fn worktree_model(&self) -> &Entity<WorktreeStatusModel> {
+        &self.worktree_status
+    }
+
     /// What the worktree status block reads besides the browser, for the repository shown.
     pub fn set_worktree(&mut self, sources: WorktreeSources, cx: &mut Context<Self>) {
         if let Some(sync) = &sources.sync {
             cx.observe(sync, |_, _, cx| cx.notify()).detach();
+            let sync = sync.clone();
+            self.worktree_status
+                .update(cx, |status, cx| status.set_sync(sync, cx));
         }
         if let Some(changes) = &sources.changes {
             cx.observe(changes, |_, _, cx| cx.notify()).detach();

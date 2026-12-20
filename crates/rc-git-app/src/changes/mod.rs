@@ -1,7 +1,8 @@
 //! The Changes mode (`ChangesViewController.swift`), split across the window as Swift split
 //! it: the sidebar section under the banner ([`list::ChangeListView`]: the sync row, the
 //! change list with its tick boxes, the stash list and the commit box) and the content pane
-//! ([`pane::WorktreeDiffPane`]: one file's diff against `HEAD` with a tick box per hunk).
+//! ([`pane::WorktreeDiffPane`]: one file's diff against `HEAD` with a tick box per hunk). With
+//! View ▸ Fork Layout on, [`status_page::StatusPage`] sits above the diff.
 //!
 //! Both render the window's `ChangesModel` and forward every mutating request out as a
 //! [`ChangesRequest`]; the window runs it through the guard. Neither classifies or performs
@@ -11,6 +12,7 @@ pub mod list;
 pub mod pane;
 mod rows;
 mod stash;
+pub mod status_page;
 
 use gpui::{App, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Styled, div};
 use gpui_component::{ActiveTheme, Icon};

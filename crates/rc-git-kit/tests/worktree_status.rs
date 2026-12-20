@@ -11,15 +11,21 @@ use rc_git_guard::actions::UpstreamStatus;
 use rc_git_kit::blocking::blocking;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::fake::{CallGate, FakeRepository, branch, oid};
+use rc_git_kit::fake::{FakeActions, commit_summary};
+use rc_git_kit::platform::credentials::MemoryCredentialStore;
+use rc_git_kit::platform::host_keys::MemoryHostKeyStore;
 use rc_git_kit::platform::settings::MemorySettings;
+use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
-    AHEAD_BEHIND_SCAN, Comparison, LocalChanges, StatusRow, UNKNOWN_COUNT, WorktreeInputs,
-    WorktreeStatus, WorktreeStatusModel, count_text, mainline_ref,
+    AHEAD_BEHIND_SCAN, CommitLine, Comparison, LIST_LIMIT, LocalChanges, StatusRow, UNKNOWN_COUNT,
+    WorktreeInputs, WorktreeStatus, WorktreeStatusModel, count_text, mainline_ref, more_label,
+    not_pulled_from, not_pulled_title, not_pushed_title,
 };
 
 const HEAD_COMMIT: u8 = 0x11;
 const MAIN_TIP: u8 = 0x22;
 const NEXT_COMMIT: u8 = 0x33;
+const FEATURE_TIP: u8 = 0x44;
 
 fn counts(ahead: usize, behind: usize, complete: bool) -> AheadBehind {
     AheadBehind {
@@ -88,6 +94,55 @@ fn inputs<'a>(
 fn a_count_the_walk_could_not_finish_reads_as_a_floor() {
     assert_eq!(count_text(2, true), "2");
     assert_eq!(count_text(10_000, false), "10000+");
+}
+
+#[test]
+fn the_local_changes_page_titles_its_sections_and_says_how_many_are_not_listed() {
+    assert_eq!(not_pushed_title(2, true), "Not pushed (2)");
+    assert_eq!(
+        not_pulled_title("origin/main", 10_000, false),
+        "Not pulled from origin/main (10000+)"
+    );
+    assert_eq!(more_label(50, 50, true), None);
+    assert_eq!(more_label(50, 62, true).as_deref(), Some("and 12 more"));
+    assert_eq!(more_label(50, 62, false).as_deref(), Some("12+ more"));
+}
+
+#[test]
+fn unpulled_commits_are_listed_from_the_upstream_unless_it_is_the_mainline() {
+    let names = |pair: [Option<&Comparison>; 2]| {
+        pair.map(|other| other.map(|other| other.short_name.clone()))
+    };
+    let main = comparison("refs/remotes/origin/main", counts(0, 2, true));
+    let feature = comparison("refs/remotes/origin/feature", counts(0, 1, true));
+    assert_eq!(
+        names(not_pulled_from(Some(&main), None)),
+        [Some("origin/main".to_owned()), None],
+        "on the mainline branch its upstream lists them"
+    );
+    assert_eq!(
+        names(not_pulled_from(Some(&main), Some(&main))),
+        [None, Some("origin/main".to_owned())],
+        "the same commits are not listed twice"
+    );
+    assert_eq!(
+        names(not_pulled_from(Some(&feature), Some(&main))),
+        [
+            Some("origin/feature".to_owned()),
+            Some("origin/main".to_owned())
+        ]
+    );
+    assert_eq!(names(not_pulled_from(None, None)), [None, None]);
+}
+
+#[test]
+fn a_commit_line_shows_title_author_short_hash_and_date() {
+    let commit = commit_summary(oid(0xab), &[], "Fix the thing");
+    let line = CommitLine::new(&commit, |_| 0);
+    assert_eq!(line.title, "Fix the thing");
+    assert_eq!(line.author, "Test Author");
+    assert_eq!(line.short_hash, "abababa");
+    assert!(!line.date.is_empty());
 }
 
 #[test]
@@ -203,6 +258,9 @@ fn repo(head: Head) -> FakeRepository {
         state
             .ahead_behinds
             .insert((oid(NEXT_COMMIT), oid(MAIN_TIP)), counts(2, 2, true));
+        state
+            .ahead_behinds
+            .insert((oid(HEAD_COMMIT), oid(FEATURE_TIP)), counts(1, 0, true));
     }
     repo
 }
@@ -274,7 +332,12 @@ async fn turning_it_on_compares_head_with_the_mainline_once_until_a_commit_moves
     let repo = repo(on_branch("feature", oid(HEAD_COMMIT)));
     let (browser, status) = attached(cx, &repo).await;
     enable(cx, &status).await;
-    let first = (oid(HEAD_COMMIT), oid(MAIN_TIP), 0, AHEAD_BEHIND_SCAN);
+    let first = (
+        oid(HEAD_COMMIT),
+        oid(MAIN_TIP),
+        LIST_LIMIT,
+        AHEAD_BEHIND_SCAN,
+    );
     assert_eq!(calls(&repo), [first]);
     assert_eq!(mainline_counts(cx, &status), Some(1));
 
@@ -337,4 +400,37 @@ async fn a_read_overtaken_by_a_newer_one_is_dropped(cx: &mut TestAppContext) {
         Some(2),
         "the stale count was dropped"
     );
+}
+
+#[gpui::test]
+async fn the_upstream_from_the_sync_status_is_compared_too(cx: &mut TestAppContext) {
+    let repo = repo(on_branch("feature", oid(HEAD_COMMIT)));
+    repo.state().listing.refs.push(branch(
+        "origin/feature",
+        oid(FEATURE_TIP),
+        RefKind::RemoteBranch,
+    ));
+    let actions = FakeActions::new();
+    actions.state().upstream = Some(upstream("refs/remotes/origin/feature", 1, 0));
+    let sync = cx.new(|_| {
+        SyncModel::new(
+            Arc::new(actions.clone()),
+            Arc::new(MemoryCredentialStore::new()),
+            Arc::new(MemoryHostKeyStore::new()),
+        )
+    });
+    let (_, status) = attached(cx, &repo).await;
+    status.update(cx, |model, cx| model.set_sync(sync.clone(), cx));
+    enable(cx, &status).await;
+    sync.update(cx, SyncModel::refresh_status).await;
+    wait_until(cx, |cx| cx.read(|cx| status.read(cx).upstream().is_some()));
+    let upstream = cx.read(|cx| status.read(cx).upstream().cloned()).unwrap();
+    assert_eq!(upstream.short_name, "origin/feature");
+    assert_eq!(upstream.counts.ahead, 1);
+    assert!(calls(&repo).contains(&(
+        oid(HEAD_COMMIT),
+        oid(FEATURE_TIP),
+        LIST_LIMIT,
+        AHEAD_BEHIND_SCAN
+    )));
 }

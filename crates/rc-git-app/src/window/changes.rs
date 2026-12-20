@@ -16,6 +16,7 @@ use rc_git_kit::repository_actions::RepositoryActions;
 use crate::app::OpenedRepository;
 use crate::changes::list::{ChangeListEvent, ChangeListView, Sources};
 use crate::changes::pane::WorktreeDiffPane;
+use crate::changes::status_page::StatusPage;
 use crate::sheets::OpenSheet;
 use crate::window::RepoWindow;
 use crate::window::guarded::alert;
@@ -48,6 +49,7 @@ pub struct ChangesParts {
     pub(crate) author: Option<Entity<CommitAuthorModel>>,
     pub(crate) list: Entity<ChangeListView>,
     pub(crate) pane: Entity<WorktreeDiffPane>,
+    pub(crate) status_page: Entity<StatusPage>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -86,12 +88,15 @@ impl RepoWindow {
         let pane = cx.new(|cx| WorktreeDiffPane::new(model.clone(), cx));
         let expanded = self.diff_expanded(cx);
         pane.update(cx, |pane, cx| pane.set_expanded(expanded, cx));
+        let status = self.sidebar.read(cx).worktree_model().clone();
+        let status_page = cx.new(|cx| StatusPage::new(status, cx));
         let subscriptions = Self::changes_subscriptions(&model, &list, &pane, window, cx);
         self.changes = Some(ChangesParts {
             model: model.clone(),
             author: author.clone(),
             list: list.clone(),
             pane,
+            status_page,
             _subscriptions: subscriptions,
         });
         self.sidebar

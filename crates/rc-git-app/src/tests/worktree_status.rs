@@ -7,15 +7,17 @@ use std::sync::Arc;
 use gpui::{Entity, TestAppContext};
 use rc_git_core::{AheadBehind, DefaultBranch, Head, RefKind};
 use rc_git_kit::back_forward::ContentMode;
-use rc_git_kit::fake::{FakeRepository, branch, oid};
+use rc_git_kit::fake::{FakeActions, FakeRepository, branch, commit_summary, oid};
+use rc_git_kit::guard_actions::UpstreamStatus;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::ForkLayoutPreference;
-use rc_git_kit::worktree_status::{AHEAD_BEHIND_SCAN, StatusRow, WorktreeStatus};
+use rc_git_kit::worktree_status::{AHEAD_BEHIND_SCAN, LIST_LIMIT, StatusRow, WorktreeStatus};
 
 use crate::app::Shell;
 use crate::sidebar::SidebarEvent;
 use crate::tests::support::{
-    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness_with_worktrees, repo, wait_until,
+    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness_with_actions, harness_with_worktrees, repo,
+    wait_until,
 };
 use crate::window::RepoWindow;
 
@@ -46,7 +48,7 @@ fn forked_repo() -> FakeRepository {
                 complete: true,
                 scanned: 4,
                 ahead_commits: Vec::new(),
-                behind_commits: Vec::new(),
+                behind_commits: vec![commit_summary(oid(MAIN_COMMIT), &[], "Land the fix")],
             },
         );
     }
@@ -104,8 +106,33 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
     );
     assert_eq!(
         repo.state().ahead_behind_calls,
-        [(oid(FEATURE_COMMIT), oid(MAIN_COMMIT), 0, AHEAD_BEHIND_SCAN)]
+        [(
+            oid(FEATURE_COMMIT),
+            oid(MAIN_COMMIT),
+            LIST_LIMIT,
+            AHEAD_BEHIND_SCAN
+        )]
     );
+
+    let page = cx.read(|cx| {
+        let parts = window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.status_page.clone());
+        parts.unwrap()
+    });
+    let [not_pushed, from_upstream, not_pulled] = cx.read(|cx| page.read(cx).sections(cx));
+    assert_eq!(not_pushed, None, "no upstream, so nothing to push to");
+    assert_eq!(from_upstream, None);
+    let not_pulled = not_pulled.unwrap();
+    assert_eq!(not_pulled.title, "Not pulled from origin/main (1)");
+    let titles: Vec<_> = not_pulled
+        .commits
+        .iter()
+        .map(|line| line.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Land the fix"]);
+    assert_eq!(not_pulled.more, None);
 
     let sidebar = cx.read(|cx| window.read(cx).sidebar().clone());
     sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::LocalChangesClicked));
@@ -128,4 +155,82 @@ fn with_the_fork_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(block(&window, cx), None);
     assert!(repo.state().ahead_behind_calls.is_empty());
+}
+
+#[gpui::test]
+fn on_the_mainline_branch_the_commits_not_pulled_from_its_upstream_are_listed(
+    cx: &mut TestAppContext,
+) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let repo = repo();
+    let origin_tip = oid(0x60);
+    {
+        let mut state = repo.state();
+        state.work_dir = Some(PathBuf::from("/repo/main"));
+        state
+            .listing
+            .refs
+            .push(branch("origin/main", origin_tip, RefKind::RemoteBranch));
+        state.default_branch = Some(DefaultBranch {
+            name: "main".to_owned(),
+            exact_name: true,
+        });
+        state.ahead_behinds.insert(
+            (oid(MAIN_COMMIT), origin_tip),
+            AheadBehind {
+                ahead: 0,
+                behind: 2,
+                complete: true,
+                scanned: 2,
+                ahead_commits: Vec::new(),
+                behind_commits: vec![
+                    commit_summary(origin_tip, &[], "Ship the release"),
+                    commit_summary(oid(0x61), &[], "Bump the version"),
+                ],
+            },
+        );
+    }
+    let actions = FakeActions::new();
+    actions.state().upstream = Some(UpstreamStatus {
+        branch: "main".to_owned(),
+        remote: "origin".to_owned(),
+        upstream_ref: "refs/remotes/origin/main".to_owned(),
+        url: "https://example.com/repo.git".to_owned(),
+        host: "example.com".to_owned(),
+        ahead: 0,
+        behind: 2,
+        has_upstream: true,
+        published: true,
+        uses_ssh: false,
+    });
+    let harness = harness_with_actions(cx, &[("/repo/main", repo)], &settings, &actions);
+    let window = open(&harness, cx, "/repo/main");
+    let page = cx.read(|cx| {
+        window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.status_page.clone())
+    });
+    let page = page.unwrap();
+    let not_pulled = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            page.read(cx)
+                .sections(cx)
+                .into_iter()
+                .flatten()
+                .find(|section| section.title.starts_with("Not pulled"))
+        })
+    };
+    wait_until(cx, |cx| not_pulled(cx).is_some());
+    let section = not_pulled(cx).unwrap();
+    assert_eq!(section.title, "Not pulled from origin/main (2)");
+    let titles: Vec<_> = section
+        .commits
+        .iter()
+        .map(|line| line.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Ship the release", "Bump the version"]);
 }

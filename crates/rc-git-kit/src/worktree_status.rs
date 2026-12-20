@@ -2,26 +2,33 @@
 //! which branch, how far the branch is from its upstream and from the remote's mainline, and
 //! how many files changed on disk.
 //!
-//! [`WorktreeStatusModel`] keeps the one comparison no other model reads: `HEAD` against the
-//! remote-tracking ref of the mainline branch. It reads only while the Fork layout is on, and
-//! only when one of the two commits moved. [`WorktreeStatus`] turns that, the sync model's
-//! upstream status and the change list's last count into the text the block shows.
+//! [`WorktreeStatusModel`] keeps the comparisons the Local Changes page lists: `HEAD` against
+//! its upstream, and against the remote-tracking ref of the mainline branch. It reads only
+//! while the Fork layout is on, and only when one of the two commits moved. [`WorktreeStatus`]
+//! turns that, the sync model's upstream status and the change list's last count into the text
+//! the block shows.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, Subscription, Task};
-use rc_git_core::{AheadBehind, Head, Oid, RefEntry, RefKind};
+use rc_git_core::{AheadBehind, CommitSummary, Head, Oid, RefEntry, RefKind};
 use rc_git_guard::actions::UpstreamStatus;
 
 use crate::blocking::blocking;
 use crate::branch_banner::{BranchBanner, Symbol};
 use crate::browser::{BrowserEvent, BrowserModel};
+use crate::dates::format_list_date_time;
+use crate::history_text::short_hash;
 use crate::repository::RepositoryReading;
+use crate::sync::{SyncEvent, SyncModel};
 
 /// Commits one ahead/behind count reads at most. Past it the count shows as a floor (`999+`)
 /// rather than walking a long history for a number nobody reads exactly.
 pub const AHEAD_BEHIND_SCAN: usize = 10_000;
+
+/// Commits each comparison lists for the Local Changes page, newest first.
+pub const LIST_LIMIT: usize = 50;
 
 /// What a count reads as when nothing is known yet.
 pub const UNKNOWN_COUNT: &str = "-";
@@ -196,10 +203,101 @@ fn short_ref(full_name: &str) -> &str {
         .unwrap_or(full_name)
 }
 
-/// The mainline comparison of one window, re-read when `HEAD` or the mainline's tracking ref
-/// moves, and only while the Fork layout is on.
+/// A Local Changes section's heading: `Not pushed (2)`.
+#[must_use]
+pub fn not_pushed_title(count: usize, complete: bool) -> String {
+    format!("Not pushed ({})", count_text(count, complete))
+}
+
+/// A Local Changes section's heading: `Not pulled from origin/main (1)`.
+#[must_use]
+pub fn not_pulled_title(short_name: &str, count: usize, complete: bool) -> String {
+    format!(
+        "Not pulled from {short_name} ({})",
+        count_text(count, complete)
+    )
+}
+
+/// The comparisons whose unpulled commits the Local Changes page lists, in order: the
+/// upstream's, then the mainline's. The upstream's is left out when it is the mainline's ref,
+/// so no commit is listed twice.
+#[must_use]
+pub fn not_pulled_from<'a>(
+    upstream: Option<&'a Comparison>,
+    mainline: Option<&'a Comparison>,
+) -> [Option<&'a Comparison>; 2] {
+    let upstream = upstream.filter(|upstream| {
+        mainline.is_none_or(|mainline| mainline.full_name != upstream.full_name)
+    });
+    [upstream, mainline]
+}
+
+/// The line under a section that lists `shown` of `total` commits: `and 12 more`, or
+/// `12+ more` when the walk stopped before the end; `None` when every commit is listed.
+#[must_use]
+pub fn more_label(shown: usize, total: usize, complete: bool) -> Option<String> {
+    let more = total.saturating_sub(shown);
+    match (more, complete) {
+        (0, true) => None,
+        (more, true) => Some(format!("and {more} more")),
+        (more, false) => Some(format!("{more}+ more")),
+    }
+}
+
+/// One commit row of a Local Changes section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitLine {
+    /// The subject.
+    pub title: String,
+    /// The author's name.
+    pub author: String,
+    /// The short hash.
+    pub short_hash: String,
+    /// The author date as the history list shows it.
+    pub date: String,
+}
+
+impl CommitLine {
+    /// The row of `commit`, its date shown at the UTC offset `offset_at` gives for it.
+    #[must_use]
+    pub fn new(commit: &CommitSummary, offset_at: impl Fn(i64) -> i32) -> Self {
+        Self {
+            title: commit.title.clone(),
+            author: commit.author_name.clone(),
+            short_hash: short_hash(&commit.oid),
+            date: format_list_date_time(commit.author_time, offset_at(commit.author_time)),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    /// The `(head, tip)` of the read in flight or landed: when neither moved, nothing reads.
+    wanted: Option<(Oid, Oid)>,
+    comparison: Option<Comparison>,
+    generation: u64,
+}
+
+impl Slot {
+    fn clear(&mut self) -> bool {
+        self.generation += 1;
+        self.wanted = None;
+        self.comparison.take().is_some()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Upstream,
+    Mainline,
+}
+
+/// The comparisons of one window's `HEAD` with its upstream and with the mainline's
+/// tracking ref, each re-read when one of its two commits moves, and only while the Fork
+/// layout is on. One walk per comparison serves both the counts and the commit lists.
 pub struct WorktreeStatusModel {
     browser: Entity<BrowserModel>,
+    sync: Option<Entity<SyncModel>>,
     enabled: bool,
     /// The repository the cached answers below belong to; another one resets them.
     repository: Option<Arc<dyn RepositoryReading>>,
@@ -207,12 +305,11 @@ pub struct WorktreeStatusModel {
     /// Whether `mainline_name` holds an answer, so a repository that names no mainline is not
     /// re-read on every refresh.
     default_branch_read: bool,
-    /// The `(head, tip)` of the read in flight or landed: when neither moved, nothing reads.
-    wanted: Option<(Oid, Oid)>,
-    mainline: Option<Comparison>,
+    default_branch_generation: u64,
+    upstream: Slot,
+    mainline: Slot,
     error: Option<String>,
-    generation: u64,
-    _browser_events: Subscription,
+    subscriptions: Vec<Subscription>,
 }
 
 impl WorktreeStatusModel {
@@ -226,23 +323,43 @@ impl WorktreeStatusModel {
         });
         Self {
             browser,
+            sync: None,
             enabled: false,
             repository: None,
             mainline_name: None,
             default_branch_read: false,
-            wanted: None,
-            mainline: None,
+            default_branch_generation: 0,
+            upstream: Slot::default(),
+            mainline: Slot::default(),
             error: None,
-            generation: 0,
-            _browser_events: subscription,
+            subscriptions: vec![subscription],
         }
+    }
+
+    /// Takes the upstream from `sync`'s status reads, and refreshes when one lands.
+    pub fn set_sync(&mut self, sync: Entity<SyncModel>, cx: &mut Context<Self>) {
+        self.subscriptions
+            .push(cx.subscribe(&sync, |model, _, event: &SyncEvent, cx| {
+                if *event == SyncEvent::StatusChanged {
+                    model.refresh(cx).detach();
+                }
+            }));
+        self.sync = Some(sync);
+        self.refresh(cx).detach();
     }
 
     /// The last mainline comparison; `None` while off, before the first read, and when the
     /// repository has no mainline to compare with.
     #[must_use]
     pub fn mainline(&self) -> Option<&Comparison> {
-        self.mainline.as_ref()
+        self.mainline.comparison.as_ref()
+    }
+
+    /// The last upstream comparison; `None` while off, before the first read, and without a
+    /// published upstream.
+    #[must_use]
+    pub fn upstream(&self) -> Option<&Comparison> {
+        self.upstream.comparison.as_ref()
     }
 
     /// Why the last read failed, `None` after a successful one.
@@ -267,16 +384,16 @@ impl WorktreeStatusModel {
         if enabled {
             return self.refresh(cx);
         }
-        self.generation += 1;
-        self.wanted = None;
-        self.mainline = None;
+        self.default_branch_generation += 1;
+        self.upstream.clear();
+        self.mainline.clear();
         self.error = None;
         cx.notify();
         Task::ready(())
     }
 
-    /// Re-reads the comparison when `HEAD` or the mainline's tracking ref moved since the last
-    /// read. Reads nothing while off.
+    /// Re-reads each comparison whose `HEAD` or other tip moved since its last read. Reads
+    /// nothing while off.
     pub fn refresh(&mut self, cx: &mut Context<Self>) -> Task<()> {
         if !self.enabled {
             return Task::ready(());
@@ -292,59 +409,85 @@ impl WorktreeStatusModel {
             self.repository = Some(Arc::clone(&repository));
             self.mainline_name = None;
             self.default_branch_read = false;
-            self.wanted = None;
-            self.mainline = None;
+            self.upstream.clear();
+            self.mainline.clear();
         }
         if !self.default_branch_read {
             return self.read_default_branch(repository, cx);
         }
-        let Some((head, tip)) = self.target(cx) else {
-            self.generation += 1;
-            self.wanted = None;
-            if self.mainline.take().is_some() {
+        let upstream = self.read(Side::Upstream, Arc::clone(&repository), cx);
+        let mainline = self.read(Side::Mainline, repository, cx);
+        cx.spawn(async move |_, _| {
+            upstream.await;
+            mainline.await;
+        })
+    }
+
+    fn slot(&mut self, side: Side) -> &mut Slot {
+        match side {
+            Side::Upstream => &mut self.upstream,
+            Side::Mainline => &mut self.mainline,
+        }
+    }
+
+    fn read(
+        &mut self,
+        side: Side,
+        repository: Arc<dyn RepositoryReading>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let target = match side {
+            Side::Upstream => self.upstream_target(cx),
+            Side::Mainline => self.mainline_target(cx),
+        };
+        let Some((head, tip)) = target else {
+            if self.slot(side).clear() {
                 cx.notify();
             }
             return Task::ready(());
         };
         let key = (head, tip.target);
-        if self.wanted == Some(key) {
+        let slot = self.slot(side);
+        if slot.wanted == Some(key) {
             return Task::ready(());
         }
-        self.wanted = Some(key);
-        self.generation += 1;
-        let generation = self.generation;
+        slot.wanted = Some(key);
+        slot.generation += 1;
+        let generation = slot.generation;
         let read = blocking(cx.background_executor(), move || {
-            repository.ahead_behind(head, tip.target, 0, AHEAD_BEHIND_SCAN)
+            repository.ahead_behind(head, tip.target, LIST_LIMIT, AHEAD_BEHIND_SCAN)
         });
         cx.spawn(async move |this, cx| {
             let counts = read.await;
             let _ = this.update(cx, |model, cx| {
-                if generation != model.generation {
+                let slot = model.slot(side);
+                if generation != slot.generation {
                     return;
                 }
-                match counts {
+                let error = match counts {
                     Ok(counts) => {
-                        model.mainline = Some(Comparison {
+                        slot.comparison = Some(Comparison {
                             full_name: tip.full_name,
                             short_name: tip.short_name,
                             head,
                             tip: tip.target,
                             counts,
                         });
-                        model.error = None;
+                        None
                     }
                     Err(error) => {
-                        model.wanted = None;
-                        model.mainline = None;
-                        model.error = Some(error.to_string());
+                        slot.wanted = None;
+                        slot.comparison = None;
+                        Some(error.to_string())
                     }
-                }
+                };
+                model.error = error;
                 cx.notify();
             });
         })
     }
 
-    fn target(&self, cx: &gpui::App) -> Option<(Oid, RefEntry)> {
+    fn mainline_target(&self, cx: &gpui::App) -> Option<(Oid, RefEntry)> {
         let name = self.mainline_name.as_deref()?;
         let browser = self.browser.read(cx);
         let head = browser.head()?;
@@ -355,20 +498,34 @@ impl WorktreeStatusModel {
         Some((head.target?, tip.clone()))
     }
 
+    fn upstream_target(&self, cx: &gpui::App) -> Option<(Oid, RefEntry)> {
+        let status = self.sync.as_ref()?.read(cx).remote_status()?;
+        if !status.has_upstream || !status.published || status.upstream_ref.is_empty() {
+            return None;
+        }
+        let browser = self.browser.read(cx);
+        let tip = browser
+            .refs()
+            .refs
+            .iter()
+            .find(|entry| entry.full_name == status.upstream_ref)?;
+        Some((browser.head()?.target?, tip.clone()))
+    }
+
     fn read_default_branch(
         &mut self,
         repository: Arc<dyn RepositoryReading>,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        self.generation += 1;
-        let generation = self.generation;
+        self.default_branch_generation += 1;
+        let generation = self.default_branch_generation;
         let read = blocking(cx.background_executor(), move || {
             repository.default_branch()
         });
         cx.spawn(async move |this, cx| {
             let branch = read.await;
             let next = this.update(cx, |model, cx| {
-                if generation != model.generation {
+                if generation != model.default_branch_generation {
                     return Task::ready(());
                 }
                 match branch {

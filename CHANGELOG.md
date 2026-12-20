@@ -15,6 +15,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   (tagged "worktree" for a linked worktree), the branch, how many commits it is ahead of and
   behind its upstream and the remote's main branch, and how many files changed. Click Local
   Changes to open Changes.
+- With View ▸ Fork Layout on, Changes lists above the diff the commits not pushed to the
+  upstream and the commits on the upstream and on the remote's main branch you have not
+  pulled yet, with title, author, short hash and date, the newest 50 of each. Click a
+  heading to fold its list.
 
 ### Fixed
 

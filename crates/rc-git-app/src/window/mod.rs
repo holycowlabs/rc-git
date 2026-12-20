@@ -945,7 +945,16 @@ impl RepoWindow {
         if self.mode == ContentMode::Changes
             && let Some(parts) = &self.changes
         {
-            return parts.pane.clone().into_any_element();
+            if !crate::style::ForkLayout::on(cx) {
+                return parts.pane.clone().into_any_element();
+            }
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_none().child(parts.status_page.clone()))
+                .child(div().flex_1().min_h_0().child(parts.pane.clone()))
+                .into_any_element();
         }
         match self.mode {
             ContentMode::Files => self.pane.clone().into_any_element(),
