@@ -1405,6 +1405,39 @@ async fn the_grouping_is_remembered_and_shapes_the_rows(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_new_default_grouping_applies_until_the_user_saves_one(cx: &mut TestAppContext) {
+    let shared = settings();
+    let reading = Arc::new(FakeRepository::new());
+    let model = cx.new(|_| {
+        ChangesModel::new(
+            reading,
+            ChangeGroupingStore::worktree(Arc::clone(&shared)),
+            false,
+        )
+    });
+    let grouping = |cx: &mut TestAppContext| model.read_with(cx, |m, _| m.grouping());
+    model.update(cx, |m, cx| {
+        m.set_default_grouping(ChangeGrouping::Folders, cx);
+    });
+    assert_eq!(grouping(cx), ChangeGrouping::Folders);
+    model.update(cx, |m, cx| {
+        m.set_default_grouping(ChangeGrouping::Flat, cx);
+    });
+    assert_eq!(grouping(cx), ChangeGrouping::Flat);
+    model
+        .update(cx, |m, cx| m.set_grouping(ChangeGrouping::Folders, cx))
+        .unwrap();
+    model.update(cx, |m, cx| {
+        m.set_default_grouping(ChangeGrouping::Flat, cx);
+    });
+    assert_eq!(
+        grouping(cx),
+        ChangeGrouping::Folders,
+        "the saved choice wins"
+    );
+}
+
+#[gpui::test]
 async fn a_rescans_older_diff_read_never_lands_over_a_newer_selection(cx: &mut TestAppContext) {
     let f = fixture(cx);
     set_diff(&f.repo, "a.txt", text(vec![first_hunk()]));

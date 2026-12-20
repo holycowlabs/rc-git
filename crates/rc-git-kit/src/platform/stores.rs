@@ -446,6 +446,17 @@ pub struct ChangeGroupingStore {
     fallback: ChangeGrouping,
 }
 
+/// The working tree's Changes list's default grouping: folders in the Fork layout, as Fork
+/// groups its changes, flat otherwise.
+#[must_use]
+pub const fn worktree_default_grouping(fork_layout: bool) -> ChangeGrouping {
+    if fork_layout {
+        ChangeGrouping::Folders
+    } else {
+        ChangeGrouping::Flat
+    }
+}
+
 impl ChangeGroupingStore {
     /// The working tree's Changes list: flat until the user picks folders.
     #[must_use]
@@ -465,6 +476,12 @@ impl ChangeGroupingStore {
             key: keys::COMMIT_CHANGES_GROUPING,
             fallback: ChangeGrouping::Folders,
         }
+    }
+
+    /// Makes `fallback` this list's default: what [`Self::grouping`] reads while the user has
+    /// saved no grouping.
+    pub fn set_fallback(&mut self, fallback: ChangeGrouping) {
+        self.fallback = fallback;
     }
 
     /// The stored grouping, or this list's default when none or an unknown one is stored.
@@ -1317,6 +1334,8 @@ mod tests {
     #[test]
     fn grouping_persists_and_each_list_keeps_its_own_default() {
         let settings = scratch();
+        assert_eq!(worktree_default_grouping(false), ChangeGrouping::Flat);
+        assert_eq!(worktree_default_grouping(true), ChangeGrouping::Folders);
         let worktree = ChangeGroupingStore::worktree(settings.clone());
         assert_eq!(worktree.grouping(), ChangeGrouping::Flat);
         let commit = ChangeGroupingStore::commit(settings.clone());

@@ -33,6 +33,7 @@ use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
 use rc_git_kit::platform::stores::{
     AllBranchesStore, DefaultScreenPreference, RefTreeStore, SharedSettings, WorktreeStateStore,
+    worktree_default_grouping,
 };
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
@@ -254,6 +255,11 @@ impl RepoWindow {
     pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_fork_layout(on, cx));
+        if let Some(changes) = &self.changes {
+            changes.model.update(cx, |model, cx| {
+                model.set_default_grouping(worktree_default_grouping(on), cx);
+            });
+        }
     }
 
     /// Whether `window` is on screen now, as the visibility observer reports it later.

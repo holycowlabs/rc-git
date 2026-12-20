@@ -46,6 +46,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, the changed files in History, Changes and a pull request's
   Changes show their status letter in a small colored square: green for added or untracked,
   orange for modified, red for deleted, blue for renamed.
+- With View ▸ Fork Layout on, Changes groups the changed files in folders, as History's
+  commit files already do, until you pick List or Tree yourself.
 
 ### Fixed
 

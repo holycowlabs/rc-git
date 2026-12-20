@@ -8,7 +8,9 @@ use gpui::{AppContext, Context, Entity, PromptLevel, Subscription, Window};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::changes::{ChangesEvent, ChangesModel, CommitAuthorModel};
 use rc_git_kit::guard_bridge::READ_FAILURE_TITLE;
-use rc_git_kit::platform::stores::{ChangeGroupingStore, CommitIdentityStore};
+use rc_git_kit::platform::stores::{
+    ChangeGroupingStore, CommitIdentityStore, worktree_default_grouping,
+};
 use rc_git_kit::platform::watch::{WatcherFactory, WatcherStartError, WorktreeDirs};
 use rc_git_kit::repository::RepositoryReading;
 use rc_git_kit::repository_actions::RepositoryActions;
@@ -18,6 +20,7 @@ use crate::changes::list::{ChangeListEvent, ChangeListView, Sources};
 use crate::changes::pane::WorktreeDiffPane;
 use crate::changes::status_page::StatusPage;
 use crate::sheets::OpenSheet;
+use crate::style;
 use crate::window::RepoWindow;
 use crate::window::guarded::alert;
 
@@ -71,7 +74,8 @@ impl RepoWindow {
             .work_dir()
             .map(|dir| dir.to_string_lossy().into_owned());
         let shows_hidden = self.model.read(cx).shows_hidden_files();
-        let grouping = ChangeGroupingStore::worktree(Arc::clone(&self.settings));
+        let mut grouping = ChangeGroupingStore::worktree(Arc::clone(&self.settings));
+        grouping.set_fallback(worktree_default_grouping(style::ForkLayout::on(cx)));
         let reading = Arc::clone(&repository.reading);
         let model = cx.new(|_| ChangesModel::new(reading, grouping, shows_hidden));
         let author = repository.actions.clone().map(|actions| {

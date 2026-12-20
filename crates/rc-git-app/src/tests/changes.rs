@@ -15,6 +15,7 @@ use rc_git_core::{
     StatusReport, WorktreeStatus,
 };
 use rc_git_kit::background_tasks::{BackgroundTask, TaskKind};
+use rc_git_kit::change_tree::ChangeGrouping;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
 use rc_git_kit::fake::{ActionCall, ActionKind, CallGate, FakeActions, FakeRepository, oid};
 use rc_git_kit::guard_actions::{
@@ -343,6 +344,41 @@ fn a_commit_sends_exactly_the_ticked_selections(cx: &mut TestAppContext) {
     assert_eq!(commit.kind, TaskKind::Guarded);
     assert_eq!(commit.failure(), None);
     assert!(!commit.was_stopped());
+}
+
+#[gpui::test]
+fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = cx.read(|cx| {
+        opened
+            .window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.model.clone())
+    });
+    let model = model.unwrap_or_else(|| panic!("no Changes"));
+    let grouping = |cx: &mut TestAppContext| cx.read(|cx| model.read(cx).grouping());
+    assert_eq!(grouping(cx), ChangeGrouping::Flat);
+    let set_fork = |on: bool, cx: &mut TestAppContext| {
+        cx.update(|cx| cx.set_global(crate::style::ForkLayout(on)));
+        opened
+            .window
+            .update(cx, |window, cx| window.set_fork_layout(on, cx));
+    };
+    set_fork(true, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Folders);
+    set_fork(false, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Flat, "off: as before");
+    model
+        .update(cx, |model, cx| {
+            model.set_grouping(ChangeGrouping::Folders, cx)
+        })
+        .unwrap();
+    model
+        .update(cx, |model, cx| model.set_grouping(ChangeGrouping::Flat, cx))
+        .unwrap();
+    set_fork(true, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Flat, "the saved choice wins");
 }
 
 #[gpui::test]
