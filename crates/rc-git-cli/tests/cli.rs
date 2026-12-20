@@ -525,6 +525,31 @@ fn merge_base_prints_where_two_histories_meet_or_fails_without_guessing() {
 }
 
 #[test]
+fn ahead_behind_counts_both_sides_and_marks_a_floor() {
+    let fx = Fixture::standard();
+    let path = fx.path().to_str().unwrap();
+    let base = fx.rev_parse("HEAD~1");
+    fx.git(&["checkout", "-q", "-b", "side", &base]);
+    fx.write("side.txt", b"side\n");
+    fx.commit("side work", "2024-05-01T00:00:00+0000");
+    let out = rc_git(&["ahead-behind", path, "main", "side"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let expected = fx.git_output(&["rev-list", "--left-right", "--count", "main...side"]);
+    assert_eq!(stdout(&out), format!("{expected}\n"));
+    assert_eq!(expected, "1\t1");
+
+    let short = rc_git(&["ahead-behind", path, "main", "side", "--max-scan", "1"]);
+    assert!(short.status.success(), "{}", stderr(&short));
+    assert!(
+        stdout(&short).trim_end().ends_with('+'),
+        "{}",
+        stdout(&short)
+    );
+    let zero = rc_git(&["ahead-behind", path, "main", "side", "--max-scan", "0"]);
+    assert_eq!(zero.status.code(), Some(2));
+}
+
+#[test]
 fn usage_and_open_errors_have_distinct_exit_codes() {
     let no_args = rc_git(&[]);
     assert_eq!(no_args.status.code(), Some(2));

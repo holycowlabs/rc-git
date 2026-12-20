@@ -76,3 +76,4 @@ pub mod tree_store;
 pub mod update;
 pub mod update_copy;
 pub mod window_geometry;
+pub mod worktree_status;

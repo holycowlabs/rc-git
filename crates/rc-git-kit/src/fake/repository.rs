@@ -7,10 +7,10 @@ use std::thread;
 use std::time::Duration;
 
 use rc_git_core::{
-    Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage, CommitSummary,
-    ContentQuery, DefaultBranch, FileSearch, Head, MergeBase, Oid, RefListing, SearchBatch,
-    SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry, WorktreeFileList,
-    WorktreeListing,
+    AheadBehind, Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage,
+    CommitSummary, ContentQuery, DefaultBranch, FileSearch, Head, MergeBase, Oid, RefListing,
+    SearchBatch, SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry,
+    WorktreeFileList, WorktreeListing,
 };
 
 use super::CallGate;
@@ -80,6 +80,10 @@ pub struct FakeState {
     pub merge_bases: HashMap<(Oid, Oid), MergeBase>,
     /// The `(one, two, max_scan)` of every `merge_base` call, in call order.
     pub merge_base_calls: Vec<(Oid, Oid, usize)>,
+    /// What `ahead_behind` answers per `(one, two)`; any other pair fails as a missing commit.
+    pub ahead_behinds: HashMap<(Oid, Oid), AheadBehind>,
+    /// The `(one, two, list, max_scan)` of every `ahead_behind` call, in call order.
+    pub ahead_behind_calls: Vec<(Oid, Oid, usize, usize)>,
     /// Blob diffs per (old, new).
     pub blob_diffs: HashMap<(Option<Oid>, Option<Oid>), BlobDiff>,
     /// `diff_blobs` calls.
@@ -204,6 +208,8 @@ impl Default for FakeState {
             objects: HashSet::new(),
             merge_bases: HashMap::new(),
             merge_base_calls: Vec::new(),
+            ahead_behinds: HashMap::new(),
+            ahead_behind_calls: Vec::new(),
             blob_diffs: HashMap::new(),
             diff_blobs_calls: 0,
             blames: HashMap::new(),
@@ -673,6 +679,21 @@ impl RepositoryReading for FakeRepository {
             let mut state = self.state();
             state.merge_base_calls.push((one, two, max_scan));
             state.merge_bases.get(&(one, two)).copied()
+        };
+        found.ok_or_else(|| RepositoryError::new(format!("read commit: object {two}: missing")))
+    }
+
+    fn ahead_behind(
+        &self,
+        one: Oid,
+        two: Oid,
+        list: usize,
+        max_scan: usize,
+    ) -> ReadResult<AheadBehind> {
+        let found = {
+            let mut state = self.state();
+            state.ahead_behind_calls.push((one, two, list, max_scan));
+            state.ahead_behinds.get(&(one, two)).cloned()
         };
         found.ok_or_else(|| RepositoryError::new(format!("read commit: object {two}: missing")))
     }

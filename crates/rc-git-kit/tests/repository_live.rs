@@ -387,3 +387,14 @@ fn discover_opens_the_repository_from_a_folder_inside_it() {
         "{error}"
     );
 }
+
+#[test]
+fn counts_how_far_two_commits_are_apart() {
+    let fixture = Fixture::standard();
+    let repository = open(&fixture);
+    let (head, older) = (rev(&fixture, "HEAD"), rev(&fixture, "HEAD~1"));
+    let counted = repository.ahead_behind(head, older, 5, 1000).unwrap();
+    assert_eq!((counted.ahead, counted.behind), (1, 0));
+    assert!(counted.complete);
+    assert_eq!(counted.ahead_commits[0].oid, head);
+}

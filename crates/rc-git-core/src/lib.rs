@@ -32,7 +32,7 @@ pub use error::{BoxError, Error, ObjectKind, Result};
 pub use gix::bstr;
 pub use history::{CommitFilter, CommitPage, HistoryWalk};
 pub use log::{CommitDetail, CommitSummary, LogCursor};
-pub use merge_base::MergeBase;
+pub use merge_base::{AheadBehind, MergeBase};
 pub use oid::Oid;
 pub use refs::{BrokenRef, DefaultBranch, Head, RefEntry, RefKind, RefListing};
 pub use repo::{Repository, require_files_ref_storage, require_work_tree_at};

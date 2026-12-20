@@ -4,6 +4,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ## 2026-12-20
 
+### Added
+
+- `rc-git ahead-behind <repo> <rev> <rev>` prints how many commits each side has that the other
+  lacks, like `git rev-list --left-right --count`. It reads at most 10 000 commits
+  (`--max-scan`) and marks a count it could not finish with a trailing `+`.
+
 ### Fixed
 
 - In History's Changes tab, the diff opens at its usual share of the tab beside the file list

@@ -2,7 +2,9 @@
 
 use std::sync::OnceLock;
 
-use rc_git_core::{CommitFilter, CommitPage, Error, MergeBase, ObjectKind, Oid, Repository};
+use rc_git_core::{
+    AheadBehind, CommitFilter, CommitPage, Error, MergeBase, ObjectKind, Oid, Repository,
+};
 use rc_git_testkit::Fixture;
 
 /// How much of a walk one page takes: at most `limit` matches from `max_scan` commits.
@@ -1139,4 +1141,150 @@ fn history_walk_from_finds_a_path_only_the_second_tip_reaches() {
         .unwrap();
     assert_eq!(titles(&page), ["b2", "b1"]);
     assert!(page.complete);
+}
+
+// --- ahead / behind ---
+
+/// `git rev-list --left-right --count <one>...<two>`: `ahead<TAB>behind`.
+fn git_ahead_behind(fx: &Fixture, one: &str, two: &str) -> String {
+    let range = format!("{one}...{two}");
+    fx.git_output(&["rev-list", "--left-right", "--count", &range])
+}
+
+/// The counts as `git_ahead_behind` prints them.
+fn counts(counted: &AheadBehind) -> String {
+    format!("{}\t{}", counted.ahead, counted.behind)
+}
+
+#[test]
+fn ahead_behind_counts_both_sides_as_git_does() {
+    let fx = merge_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    for (one, two) in [
+        ("main", "hack"),
+        ("hack", "main"),
+        ("main~1", "topic"),
+        ("topic", "main"),
+        ("main", "main"),
+    ] {
+        let (a, b) = (repo.resolve(one).unwrap(), repo.resolve(two).unwrap());
+        let counted = repo.ahead_behind(a, b, 0, 1000).unwrap();
+        assert!(counted.complete, "{one}...{two}");
+        assert_eq!(
+            counts(&counted),
+            git_ahead_behind(&fx, one, two),
+            "{one}...{two}"
+        );
+    }
+}
+
+#[test]
+fn ahead_behind_lists_the_newest_commits_of_each_side_as_git_does() {
+    let fx = merge_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let (main, topic) = (
+        repo.resolve("main").unwrap(),
+        repo.resolve("topic").unwrap(),
+    );
+    let counted = repo.ahead_behind(main, topic, 2, 1000).unwrap();
+    let ids = |commits: &[rc_git_core::CommitSummary]| {
+        commits
+            .iter()
+            .map(|c| c.oid.to_string())
+            .collect::<Vec<_>>()
+    };
+    let git = fx.git_output(&["rev-list", "-n", "2", "main", "^topic"]);
+    assert_eq!(ids(&counted.ahead_commits), git.lines().collect::<Vec<_>>());
+    assert!(counted.behind_commits.is_empty());
+    assert!(counted.ahead > 2, "the list stops at 2, the count does not");
+}
+
+#[test]
+fn ahead_behind_of_a_commit_and_itself_reads_nothing() {
+    let fx = merge_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tip = repo.resolve("main").unwrap();
+    assert_eq!(
+        repo.ahead_behind(tip, tip, 0, 0).unwrap(),
+        AheadBehind {
+            ahead: 0,
+            behind: 0,
+            complete: true,
+            scanned: 0,
+            ahead_commits: Vec::new(),
+            behind_commits: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn ahead_behind_of_unrelated_histories_counts_each_whole_side() {
+    let fx = merge_fixture();
+    fx.git(&["checkout", "-q", "--orphan", "island"]);
+    fx.write("island.txt", b"alone\n");
+    fx.commit("island", "2024-02-01T00:00:00+0000");
+    let repo = Repository::open(fx.path()).unwrap();
+    let (main, island) = (
+        repo.resolve("main").unwrap(),
+        repo.resolve("island").unwrap(),
+    );
+    let counted = repo.ahead_behind(main, island, 0, 1000).unwrap();
+    assert!(counted.complete);
+    assert_eq!(counts(&counted), git_ahead_behind(&fx, "main", "island"));
+}
+
+#[test]
+fn ahead_behind_stops_at_max_scan_with_a_floor() {
+    let fx = merge_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let main = repo.resolve("main").unwrap();
+    let hack = repo.resolve("hack").unwrap();
+    let counted = repo.ahead_behind(main, hack, 0, 2).unwrap();
+    let full = repo.ahead_behind(main, hack, 0, 1000).unwrap();
+    assert_eq!(counts(&full), git_ahead_behind(&fx, "main", "hack"));
+    assert!(!counted.complete);
+    assert_eq!(counted.scanned, 2);
+    assert!(
+        counted.ahead <= full.ahead && counted.behind <= full.behind,
+        "{counted:?}"
+    );
+}
+
+#[test]
+fn ahead_behind_is_incomplete_at_a_shallow_edge_it_needed() {
+    let fx = merge_fixture();
+    fx.git(&["checkout", "-q", "-b", "early", "main~3"]);
+    fx.write("early.txt", b"early\n");
+    fx.commit("early change", "2024-01-07T00:00:00+0000");
+    fx.git(&["checkout", "-q", "main"]);
+    let clone = Fixture::empty_dir();
+    let url = format!("file://{}", fx.path().display());
+    clone.git(&[
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        "--no-single-branch",
+        &url,
+        ".",
+    ]);
+    let repo = Repository::open(clone.path()).unwrap();
+    let main = repo.resolve("origin/main").unwrap();
+    let early = repo.resolve("origin/early").unwrap();
+    let counted = repo.ahead_behind(main, early, 0, 1000).unwrap();
+    assert!(
+        !counted.complete,
+        "the split lies past the shallow edge: {counted:?}"
+    );
+    assert!(counted.ahead >= 1 && counted.behind >= 1, "{counted:?}");
+}
+
+#[test]
+fn ahead_behind_reports_a_missing_commit_by_id() {
+    let fx = merge_fixture();
+    let repo = Repository::open(fx.path()).unwrap();
+    let tip = repo.resolve("main").unwrap();
+    let missing = Oid::from_hex(&"ab".repeat(20)).unwrap();
+    let error = repo.ahead_behind(tip, missing, 0, 1000).unwrap_err();
+    assert!(error.to_string().contains(&missing.to_string()), "{error}");
 }
