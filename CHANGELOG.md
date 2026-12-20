@@ -43,6 +43,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   initials square and adds the date, as "15 Dec 2026 at 01:41". A title ending in a pull
   request number such as "(#61)" makes that number a link that opens the pull request, when
   the sidebar lists the repository's pull requests.
+- With View ▸ Fork Layout on, the changed files in History, Changes and a pull request's
+  Changes show their status letter in a small colored square: green for added or untracked,
+  orange for modified, red for deleted, blue for renamed.
 
 ### Fixed
 

@@ -224,6 +224,8 @@ pub const BADGE_RADIUS: Pixels = px(4.);
 pub const BADGE_TINT: f32 = 0.18;
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
+/// The side of a status letter's colored square in the Fork layout.
+pub const STATUS_SQUARE_SIZE: Rems = zoomed(13.);
 /// The width a dialog's fields take.
 pub const SHEET_FIELD_WIDTH: Pixels = px(300.);
 /// Markdown preview: the body and code text sizes (`MarkdownRenderer.Theme`).

@@ -32,7 +32,7 @@ use rc_git_kit::models::FileDiffState;
 use super::list::initials_square;
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
 use crate::icons::{Glyph, entry_glyph, icon, listing_icon};
-use crate::status::change_color;
+use crate::status::{change_color, status_mark};
 use crate::style::{self, points};
 
 /// What the header shows for one detail state.
@@ -572,17 +572,18 @@ impl HistoryPane {
                 .items_center()
                 .gap(style::ROW_GAP)
                 .overflow_hidden()
-                .child(
+                .child(status_mark(
                     div()
                         .w(style::ICON_SIZE)
                         .flex_none()
                         .flex()
                         .justify_center()
                         .text_size(style::TEXT_STATUS_MARK)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(change_color(change.kind, cx))
-                        .child(change_letter(change.kind)),
-                )
+                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                    change_letter(change.kind),
+                    change_color(change.kind, cx),
+                    cx,
+                ))
                 .child(listing_icon(
                     entry_glyph(change.entry, last_component(&row.name)),
                     cx,

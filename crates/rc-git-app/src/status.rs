@@ -1,10 +1,34 @@
-//! The one place a change kind becomes a color (`StatusPalette.swift`): the History file list
-//! reads it now, and the Changes list will. Resolved from the active theme at render, so a
-//! light/dark switch recolors on the next frame.
+//! The one place a change kind becomes a color (`StatusPalette.swift`), and the mark a status
+//! letter is drawn in: the History, Changes and pull request file lists read them. Resolved
+//! from the active theme at render, so a light/dark switch recolors on the next frame.
 
-use gpui::{App, Hsla};
+use gpui::{App, Div, Hsla, InteractiveElement, ParentElement, Styled, div};
 use gpui_component::ActiveTheme;
 use rc_git_core::{ChangeKind, WorktreeStatus};
+
+use crate::style;
+
+/// Puts a status `letter` in `cell`: drawn in `color`, or in the Fork layout as a small square
+/// of `color` with the letter cut out in the background color. A blank letter stays blank.
+#[must_use]
+pub fn status_mark(cell: Div, letter: &'static str, color: Hsla, cx: &App) -> Div {
+    if !style::ForkLayout::on(cx) || letter.trim().is_empty() {
+        return cell.text_color(color).child(letter);
+    }
+    cell.child(
+        div()
+            .debug_selector(|| "status-square".to_owned())
+            .flex_none()
+            .size(style::STATUS_SQUARE_SIZE)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(style::BADGE_RADIUS)
+            .bg(color)
+            .text_color(cx.theme().background)
+            .child(letter),
+    )
+}
 
 /// The color of a change kind's letter: added green, deleted red, modified orange (the
 /// theme's yellow), renamed blue.

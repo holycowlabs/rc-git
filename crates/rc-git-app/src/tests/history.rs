@@ -852,6 +852,40 @@ fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut 
     );
 }
 
+#[gpui::test]
+fn fork_layout_draws_change_letters_in_colored_squares(cx: &mut TestAppContext) {
+    let (harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("status-square").is_none(),
+        "off: plain letters"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let square = visual.debug_bounds("status-square").unwrap();
+    assert_eq!(square.size.width, square.size.height);
+}
+
+#[gpui::test]
+fn change_kinds_take_the_theme_green_yellow_red_and_blue(cx: &mut TestAppContext) {
+    let _harness = harness(cx, &[]);
+    cx.update(|cx| {
+        use gpui_component::ActiveTheme;
+        let theme = cx.theme().clone();
+        let color = |kind| crate::status::change_color(kind, cx);
+        assert_eq!(color(ChangeKind::Added), theme.green);
+        assert_eq!(color(ChangeKind::Modified), theme.yellow);
+        assert_eq!(color(ChangeKind::Deleted), theme.red);
+        assert_eq!(color(ChangeKind::Renamed), theme.blue);
+    });
+}
+
 fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         model
