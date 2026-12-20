@@ -15,11 +15,13 @@ use rc_git_kit::back_forward::{ContentMode, HistoryScope};
 use rc_git_kit::browser::{BrowserModel, FileState, HISTORY_PAGE_SIZE};
 use rc_git_kit::fake::{FakeRepository, commit_summary, oid};
 use rc_git_kit::layout_policy::{
-    HISTORY_AUTHOR_WIDTH, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE, HISTORY_DIFF_SHARE,
+    HISTORY_AUTHOR_WIDTH, HISTORY_COMMIT_FILES_SHARE, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE,
+    HISTORY_DIFF_SHARE,
 };
 use rc_git_kit::models::FileDiffState;
 use rc_git_kit::platform::keys::{
-    HISTORY_AUTHOR_COLUMN, HISTORY_COLUMN_SPLIT, HISTORY_DATE_COLUMN, HISTORY_SPLIT,
+    HISTORY_AUTHOR_COLUMN, HISTORY_COLUMN_SPLIT, HISTORY_COMMIT_SPLIT, HISTORY_DATE_COLUMN,
+    HISTORY_SPLIT,
 };
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::settings::SettingsStore;
@@ -311,6 +313,28 @@ fn an_unsized_commit_detail_opens_at_its_share_of_the_pane(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn an_unsized_commit_tab_opens_its_files_at_their_share(cx: &mut TestAppContext) {
+    let (_harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
+    let visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.run_until_parked();
+    let commit = visual.read(|cx| pane.read(cx).commit_split().clone());
+    let (container, files) = visual.read(|cx| {
+        let state = commit.read(cx);
+        (
+            f32::from(state.container_size()),
+            f32::from(state.sizes()[1]),
+        )
+    });
+    #[expect(clippy::cast_possible_truncation, reason = "a share near 0.45")]
+    let share = HISTORY_COMMIT_FILES_SHARE as f32;
+    let opened = files / container;
+    assert!(
+        (opened - share).abs() < 0.02,
+        "the files opened at {opened} of the tab, not {share}"
+    );
+}
+
+#[gpui::test]
 fn a_row_prefix_is_built_for_each_row_drawn(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let calls = Rc::new(Cell::new(0usize));
@@ -552,6 +576,12 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
     .unwrap();
     SubviewFrame::save_split(
         &*settings,
+        HISTORY_COMMIT_SPLIT,
+        &split_frames(SplitAxis::SideBySide, 400.0, 300.0, 700.0),
+    )
+    .unwrap();
+    SubviewFrame::save_split(
+        &*settings,
         HISTORY_COLUMN_SPLIT,
         &split_frames(SplitAxis::Stacked, 300.0, 250.0, 500.0),
     )
@@ -562,7 +592,7 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
     let pane = cx.read(|cx| window.read(cx).history().clone());
     assert_eq!(
         cx.read(|cx| pane.read(cx).saved_splits()),
-        (Some(360.0), Some(250.0))
+        (Some(360.0), Some(300.0), Some(250.0))
     );
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
@@ -574,6 +604,26 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
         model.load_commit_changes(first, cx).detach();
     });
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.run_until_parked();
+    let commit_split = visual.read(|cx| pane.read(cx).commit_split().clone());
+    let opened = visual.read(|cx| f32::from(commit_split.read(cx).sizes()[1]));
+    assert_eq!(
+        opened.to_bits(),
+        300.0_f32.to_bits(),
+        "the Commit tab's files open at the saved width"
+    );
+    commit_split.update_in(&mut visual, |state, window, cx| {
+        state.resize_panel(0, gpui::px(420.), window, cx);
+    });
+    visual.run_until_parked();
+    let saved = SubviewFrame::load_split(&*settings, HISTORY_COMMIT_SPLIT).unwrap();
+    let dragged = visual.read(|cx| pane.read(cx).saved_splits().1);
+    assert_eq!(
+        dragged.map(f64::to_bits),
+        Some(saved[1].frame.width.to_bits()),
+        "the drag is saved under rc-git.history-commit.v1"
+    );
+    assert_eq!(saved[0].frame.width.to_bits(), 420.0_f64.to_bits());
     pane.update(&mut visual, |pane, cx| {
         pane.set_detail_tab(DetailTab::Changes, cx);
     });

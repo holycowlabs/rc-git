@@ -1,6 +1,7 @@
-//! History's two splits: the commit list over the open commit's detail
-//! (`rc-git.history-column.v2`) and, in the detail's Changes tab, the changed-file list beside
-//! the diff (`rc-git.history.v6`). The second pane of each opens at the size saved under those
+//! History's three splits: the commit list over the open commit's detail
+//! (`rc-git.history-column.v2`), in the detail's Commit tab the header beside the changed-file
+//! list (`rc-git.history-commit.v1`) and, in the Changes tab, the changed-file list beside the
+//! diff (`rc-git.history.v6`). The second pane of each opens at the size saved under those
 //! keys, through `LayoutPolicy`, which keeps a saved size only while both floors fit and opens
 //! a never-sized pane at its share; a drag saves the new size. Floors bound a drag through each
 //! panel's size range.
@@ -10,10 +11,11 @@ use std::ops::Range;
 use gpui::{App, AppContext, Context, Entity, Pixels, Subscription, Window};
 use gpui_component::resizable::{ResizablePanelEvent, ResizableState};
 use rc_git_kit::layout_policy::{
-    HISTORY_COMMITS_FLOOR, HISTORY_DETAIL_FLOOR, HISTORY_DIFF_MIN_WIDTH, HISTORY_FILES_MIN_WIDTH,
-    HistoryDiffWidth, history_commits_height, history_diff_width,
+    HISTORY_COMMIT_INFO_MIN_WIDTH, HISTORY_COMMITS_FLOOR, HISTORY_DETAIL_FLOOR,
+    HISTORY_DIFF_MIN_WIDTH, HISTORY_FILES_MIN_WIDTH, HistoryDiffWidth, history_commit_files_width,
+    history_commits_height, history_diff_width,
 };
-use rc_git_kit::platform::keys::{HISTORY_COLUMN_SPLIT, HISTORY_SPLIT};
+use rc_git_kit::platform::keys::{HISTORY_COLUMN_SPLIT, HISTORY_COMMIT_SPLIT, HISTORY_SPLIT};
 use rc_git_kit::platform::stores::{SharedSettings, SubviewFrame};
 use rc_git_kit::window_geometry::{SplitAxis, THIN_DIVIDER, saved_second_pane, split_frames};
 
@@ -66,10 +68,11 @@ impl Split {
     }
 }
 
-/// Both History splits of one pane.
+/// The History splits of one pane.
 pub struct HistorySplits {
     settings: SharedSettings,
     diff: Split,
+    commit: Split,
     column: Split,
 }
 
@@ -77,10 +80,12 @@ impl HistorySplits {
     /// The splits as last saved.
     pub fn load(settings: SharedSettings, cx: &mut App) -> Self {
         let diff = Split::load(HISTORY_SPLIT, SplitAxis::SideBySide, &settings, cx);
+        let commit = Split::load(HISTORY_COMMIT_SPLIT, SplitAxis::SideBySide, &settings, cx);
         let column = Split::load(HISTORY_COLUMN_SPLIT, SplitAxis::Stacked, &settings, cx);
         Self {
             settings,
             diff,
+            commit,
             column,
         }
     }
@@ -92,12 +97,20 @@ impl HistorySplits {
         cx: &mut Context<T>,
     ) -> Vec<Subscription> {
         let diff = splits.clone();
+        let commit = splits.clone();
         vec![
             cx.subscribe(
                 &self.diff.state,
                 move |this, _, _: &ResizablePanelEvent, cx| {
                     let splits = diff(this);
                     splits.diff.resized(&splits.settings, cx);
+                },
+            ),
+            cx.subscribe(
+                &self.commit.state,
+                move |this, _, _: &ResizablePanelEvent, cx| {
+                    let splits = commit(this);
+                    splits.commit.resized(&splits.settings, cx);
                 },
             ),
             cx.subscribe(
@@ -110,15 +123,21 @@ impl HistorySplits {
         ]
     }
 
-    /// The second pane sizes as last saved or dragged: the diff's width, the detail's height.
+    /// The second pane sizes as last saved or dragged: the diff's width, the Commit tab file
+    /// list's width, the detail's height.
     #[cfg(test)]
-    pub(crate) fn saved(&self) -> (Option<f64>, Option<f64>) {
-        (self.diff.second, self.column.second)
+    pub(crate) fn saved(&self) -> (Option<f64>, Option<f64>, Option<f64>) {
+        (self.diff.second, self.commit.second, self.column.second)
     }
 
     /// The file list | diff split's state.
     pub fn diff(&self) -> &Entity<ResizableState> {
         &self.diff.state
+    }
+
+    /// The Commit tab header | file list split's state.
+    pub fn commit(&self) -> &Entity<ResizableState> {
+        &self.commit.state
     }
 
     /// The list over detail split's state.
@@ -130,6 +149,14 @@ impl HistorySplits {
     pub fn diff_width(&self, window: &Window, cx: &App) -> HistoryDiffWidth {
         let available = self.diff.available(window.viewport_size().width, cx);
         history_diff_width(available, self.diff.second)
+    }
+
+    /// The width the Commit tab's file list opens at, out of the tab's; `None` opens it at its
+    /// share.
+    pub fn commit_files_width(&self, window: &Window, cx: &App) -> Option<Pixels> {
+        let available = self.commit.available(window.viewport_size().width, cx);
+        let files = self.commit.second.unwrap_or(0.0);
+        history_commit_files_width(available, files).map(points)
     }
 
     /// The height the detail opens at, out of the pane's.
@@ -144,6 +171,12 @@ impl HistorySplits {
 #[must_use]
 pub fn files_range() -> Range<Pixels> {
     points(HISTORY_FILES_MIN_WIDTH)..Pixels::MAX
+}
+
+/// The range a drag may move the Commit tab header's width through.
+#[must_use]
+pub fn commit_info_range() -> Range<Pixels> {
+    points(HISTORY_COMMIT_INFO_MIN_WIDTH)..Pixels::MAX
 }
 
 /// The range a drag may move the diff's width through.

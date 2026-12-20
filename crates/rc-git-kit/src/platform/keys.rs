@@ -65,6 +65,8 @@ pub const SETTINGS_WINDOW_FRAME: &str = "rc-git.settings.v1";
 pub const MAIN_SPLIT: &str = "rc-git.main.v3";
 /// History's Changes tab file list | diff split's autosave name; rc-git's own key.
 pub const HISTORY_SPLIT: &str = "rc-git.history.v6";
+/// History's Commit tab header | file list split's autosave name; rc-git's own key.
+pub const HISTORY_COMMIT_SPLIT: &str = "rc-git.history-commit.v1";
 /// History's commit list over commit detail split's autosave name; rc-git's own key.
 pub const HISTORY_COLUMN_SPLIT: &str = "rc-git.history-column.v2";
 /// The History commit list's dragged author column width; rc-git's own key.
@@ -170,6 +172,10 @@ mod tests {
         assert_eq!(
             split_view_key(HISTORY_COLUMN_SPLIT),
             "NSSplitView Subview Frames rc-git.history-column.v2"
+        );
+        assert_eq!(
+            split_view_key(HISTORY_COMMIT_SPLIT),
+            "NSSplitView Subview Frames rc-git.history-commit.v1"
         );
     }
 }

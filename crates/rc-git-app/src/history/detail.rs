@@ -24,9 +24,7 @@ use rc_git_kit::history_text::{
     change_path_label, changes_count, commit_line, committer_differs, identity_line, parents_label,
     short_hash, title_pull_request,
 };
-use rc_git_kit::layout_policy::{
-    HISTORY_COMMIT_FILES_SHARE, HISTORY_FILES_MIN_WIDTH, HistoryDiffWidth,
-};
+use rc_git_kit::layout_policy::{HISTORY_COMMIT_FILES_SHARE, HistoryDiffWidth};
 use rc_git_kit::models::FileDiffState;
 
 use super::list::initials_square;
@@ -93,7 +91,7 @@ impl HistoryPane {
         let border = cx.theme().border;
         let bar = self.render_tab_bar(cx);
         let content = match self.detail_tab {
-            DetailTab::Commit => self.render_commit_tab(&header, cx),
+            DetailTab::Commit => self.render_commit_tab(&header, window, cx),
             DetailTab::Changes => self.render_changes_tab(&header, window, cx),
         };
         div()
@@ -167,33 +165,40 @@ impl HistoryPane {
             .on_click(cx.listener(move |this, _, _, cx| this.set_detail_tab(tab, cx)))
     }
 
-    /// The header on the left, scrolling when the body is long, and the files on the right.
-    fn render_commit_tab(&self, header: &Header, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
+    /// The header on the left, scrolling when the body is long, beside the files, split as last
+    /// dragged.
+    fn render_commit_tab(
+        &self,
+        header: &Header,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let info = self.render_header(header, cx);
         let files = self.render_file_column(&header.count, cx);
-        div()
+        let files_width = self.splits.commit_files_width(window, cx);
+        let info = div()
+            .id("commit-info")
             .size_full()
-            .flex()
-            .child(
-                div()
-                    .id("commit-info")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(info),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .flex_none()
-                    .w(relative(HISTORY_COMMIT_FILES_SHARE))
-                    .min_w(points(HISTORY_FILES_MIN_WIDTH))
-                    .border_l(style::HAIRLINE)
-                    .border_color(border)
-                    .child(files),
-            )
+            .overflow_y_scroll()
+            .child(info);
+        let info = resizable_panel()
+            .size_range(splits::commit_info_range())
+            .when(files_width.is_none(), |panel| panel.flex_basis(px(0.)))
+            .child(info);
+        let files = resizable_panel()
+            .size_range(splits::files_range())
+            .map(|panel| match files_width {
+                Some(width) => panel.size(width),
+                #[expect(clippy::cast_possible_truncation, reason = "a share near 0.45")]
+                None => panel
+                    .flex_grow_0()
+                    .flex_basis(relative(HISTORY_COMMIT_FILES_SHARE as f32)),
+            })
+            .child(files);
+        h_resizable("history-commit-split")
+            .with_state(self.splits.commit())
+            .child(info)
+            .child(files)
             .into_any_element()
     }
 

@@ -31,6 +31,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   Pick it with the Unified / Side by side buttons above the diff, View ▸ Side-by-Side Diff or
   ⇧⌘D, in History and in Changes; the app remembers the choice. Selecting and copying text,
   and wrapping long lines, still need the unified view.
+- In History's Commit tab, drag the line between the commit details and its changed files to
+  resize them; the app remembers the width.
 
 ### Changed
 

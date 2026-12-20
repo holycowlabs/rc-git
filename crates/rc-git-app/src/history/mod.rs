@@ -11,7 +11,7 @@
 //!
 //! `list` draws the commit list and its bars, `columns` the list's header and column widths,
 //! `detail` the commit's tabs, header, files and diff, `graph` the lane cells, `search` holds the
-//! search controls, `splits` the two saved splits.
+//! search controls, `splits` the three saved splits.
 
 mod columns;
 mod detail;
@@ -312,6 +312,12 @@ impl HistoryPane {
         self.splits.diff()
     }
 
+    /// The Commit tab's header | file list split state, for tests.
+    #[cfg(test)]
+    pub(crate) fn commit_split(&self) -> &Entity<gpui_component::resizable::ResizableState> {
+        self.splits.commit()
+    }
+
     /// The commit list over detail split's state, for tests.
     #[cfg(test)]
     pub(crate) fn column_split(&self) -> &Entity<gpui_component::resizable::ResizableState> {
@@ -336,7 +342,7 @@ impl HistoryPane {
 
     /// The split sizes as saved, for tests.
     #[cfg(test)]
-    pub(crate) fn saved_splits(&self) -> (Option<f64>, Option<f64>) {
+    pub(crate) fn saved_splits(&self) -> (Option<f64>, Option<f64>, Option<f64>) {
         self.splits.saved()
     }
 
