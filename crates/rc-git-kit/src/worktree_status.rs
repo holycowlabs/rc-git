@@ -236,7 +236,7 @@ pub fn mode_shortcuts(status: Option<&WorktreeStatus>, active: ContentMode) -> V
         .collect()
 }
 
-fn branch_line(head: Option<&Head>) -> String {
+pub(crate) fn branch_line(head: Option<&Head>) -> String {
     let banner = BranchBanner::checked_out(head);
     match (banner.symbol, banner.detail) {
         (Symbol::Detached, Some(short)) => format!("detached at {short}"),

@@ -16,8 +16,22 @@ use rc_git_kit::file_icons::{FileIcon, FileTint, file_icon};
 icon_assets!(
     ExtraIcons,
     [
-        GitBranch, Cloud, Tag, Circle, CircleDot, FolderCog, Link, TextWrap, Maximize2, Minimize2,
-        FolderGit2
+        GitBranch,
+        Cloud,
+        Tag,
+        Circle,
+        CircleDot,
+        FolderCog,
+        Link,
+        TextWrap,
+        Maximize2,
+        Minimize2,
+        FolderGit2,
+        CloudDownload,
+        ArrowDownToLine,
+        ArrowUpFromLine,
+        Archive,
+        GitBranchPlus
     ]
 );
 
@@ -217,6 +231,16 @@ pub enum Glyph {
     BackToDefault,
     /// Toolbar: sync.
     Sync,
+    /// Fork toolbar: fetch.
+    Fetch,
+    /// Fork toolbar: pull.
+    Pull,
+    /// Fork toolbar: push.
+    Push,
+    /// Fork toolbar: stash.
+    Stash,
+    /// Fork toolbar: new branch.
+    NewBranch,
     /// A spinner while a sync runs.
     Busy,
     /// A collapsed folder's disclosure.
@@ -331,6 +355,11 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::Sidebar => IconName::PanelLeft,
         Glyph::BackToDefault => IconName::Undo2,
         Glyph::Sync => IconName::RefreshCw,
+        Glyph::Fetch => IconName::CloudDownload,
+        Glyph::Pull => IconName::ArrowDownToLine,
+        Glyph::Push => IconName::ArrowUpFromLine,
+        Glyph::Stash => IconName::Archive,
+        Glyph::NewBranch => IconName::GitBranchPlus,
         Glyph::Busy | Glyph::CheckPending => IconName::LoaderCircle,
         Glyph::Disclosure => IconName::ChevronsUpDown,
         Glyph::TickOn => IconName::Check,
@@ -442,6 +471,11 @@ pub fn is_accented(glyph: Glyph) -> bool {
         | Glyph::Sidebar
         | Glyph::BackToDefault
         | Glyph::Sync
+        | Glyph::Fetch
+        | Glyph::Pull
+        | Glyph::Push
+        | Glyph::Stash
+        | Glyph::NewBranch
         | Glyph::Busy
         | Glyph::Collapsed
         | Glyph::Expanded
@@ -501,7 +535,7 @@ impl AssetSource for Assets {
 mod tests {
     use super::*;
 
-    const EVERY: [Glyph; 31] = [
+    const EVERY: [Glyph; 36] = [
         Glyph::File(FileIcon {
             name: "rust",
             tint: FileTint::Muted,
@@ -536,6 +570,11 @@ mod tests {
         Glyph::RestoreDiff,
         Glyph::Shown,
         Glyph::Hidden,
+        Glyph::Fetch,
+        Glyph::Pull,
+        Glyph::Push,
+        Glyph::Stash,
+        Glyph::NewBranch,
     ];
 
     /// An icon the asset source cannot load draws nothing, so a missing one would ship as a

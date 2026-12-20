@@ -215,7 +215,8 @@ impl ChangeListView {
         Self::request(ChangesRequest::Commit(message), cx);
     }
 
-    fn stash(&mut self, cx: &mut Context<Self>) {
+    /// Stash the ticked changes, from the commit box's button or the Fork toolbar's.
+    pub(crate) fn stash(&mut self, cx: &mut Context<Self>) {
         let message = stash_message(&self.message(cx));
         Self::request(ChangesRequest::StashPush(message), cx);
     }
@@ -296,11 +297,16 @@ impl ChangeListView {
             .child(toggle)
     }
 
+    /// Whether Commit and Stash run: something is ticked and the list is current.
+    pub(crate) fn can_commit(&self, cx: &gpui::App) -> bool {
+        self.notice.is_current && self.model.read(cx).tick_summary().has_selection
+    }
+
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let enabled = self.can_commit(cx);
         let model = self.model.read(cx);
         let summary = model.tick_summary();
         let current = self.notice.is_current;
-        let enabled = current && summary.has_selection;
         let author = self
             .author
             .as_ref()

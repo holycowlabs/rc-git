@@ -33,6 +33,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
   01:41".
 - With View ▸ Fork Layout on, the window tab strip always shows, even with one tab open.
+- With View ▸ Fork Layout on, the toolbar reads like Fork's: labeled Fetch, Pull, Push and
+  Stash buttons on the left, the repository and current branch in the middle (click it to go
+  to a branch, as ⌘B does), and Branch, Back to Default and Sync on the right. Branch creates
+  a new branch from the current one. The Files / History / Changes switch, back and forward
+  and All Branches leave the toolbar; the sidebar rows, the menus and their shortcuts still
+  work.
 
 ### Fixed
 

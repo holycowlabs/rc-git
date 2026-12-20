@@ -414,12 +414,7 @@ impl RepoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let name = repository
-            .tab_path
-            .rsplit('/')
-            .find(|part| !part.is_empty())
-            .unwrap_or(&repository.tab_path)
-            .to_owned();
+        let name = rc_git_kit::fork_bar::repository_name(&repository.tab_path).to_owned();
         window.set_window_title(&name);
         SystemWindowTabController::update_tab_title(
             cx,

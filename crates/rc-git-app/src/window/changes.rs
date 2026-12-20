@@ -137,6 +137,11 @@ impl RepoWindow {
                     .detach();
                 }
             }),
+            cx.observe(model, |_, _, cx| {
+                if crate::style::ForkLayout::on(cx) {
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(
                 list,
                 window,
