@@ -41,7 +41,7 @@ pub const HISTORY_COMMIT_FILES_SHARE: f32 = 0.45;
 /// The width the diff of the picked file in History's Changes tab keeps.
 pub const HISTORY_DIFF_MIN_WIDTH: f64 = 340.0;
 /// The share of the Changes tab's width the diff opens at when it has no width of its own.
-pub const HISTORY_DIFF_SHARE: f64 = 0.7;
+pub const HISTORY_DIFF_SHARE: f32 = 0.7;
 /// The narrowest a drag leaves the History commit list's author column.
 pub const HISTORY_AUTHOR_MIN_WIDTH: f64 = 48.0;
 /// The History author column's width until a drag sizes it: names are short, so it gives way
@@ -134,26 +134,37 @@ pub fn history_commits_height(available: f64, detail_height: f64) -> f64 {
     )
 }
 
-/// The changed-file list's width in History's Changes tab, out of the `available` width it
-/// shares with the diff beside it.
+/// How the diff in History's Changes tab opens beside the changed-file list.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HistoryDiffWidth {
+    /// This many points: a width a drag saved.
+    Points(f64),
+    /// This share of the tab, laid out by the tab itself: the first frame has no measured
+    /// width to take a share of in points.
+    Share(f32),
+}
+
+/// The diff's width in History's Changes tab, out of the `available` width it shares with the
+/// changed-file list.
 ///
-/// `diff_width` is the diff pane's width now, kept whenever both floors allow it, so a window
-/// resize moves the file list's edge and leaves the diff alone. A diff below its floor has
-/// never been sized, so it opens at [`HISTORY_DIFF_SHARE`] of the width instead of squeezed
-/// onto the floor.
+/// A `saved` width at or above the diff's floor is kept whenever both floors allow it, so a
+/// window resize moves the file list's edge and leaves the diff alone. A diff with no such
+/// width has never been sized, so it opens at [`HISTORY_DIFF_SHARE`] of the tab instead of
+/// squeezed onto the floor.
 #[must_use]
-pub fn history_files_width(available: f64, diff_width: f64) -> f64 {
-    let diff = if diff_width >= HISTORY_DIFF_MIN_WIDTH {
-        diff_width
-    } else {
-        available * HISTORY_DIFF_SHARE
-    };
-    split_pane(
-        available,
-        available - diff,
-        HISTORY_FILES_MIN_WIDTH,
-        HISTORY_DIFF_MIN_WIDTH,
-    )
+pub fn history_diff_width(available: f64, saved: Option<f64>) -> HistoryDiffWidth {
+    match saved {
+        Some(diff) if diff >= HISTORY_DIFF_MIN_WIDTH => {
+            let files = split_pane(
+                available,
+                available - diff,
+                HISTORY_FILES_MIN_WIDTH,
+                HISTORY_DIFF_MIN_WIDTH,
+            );
+            HistoryDiffWidth::Points(available - files)
+        }
+        _ => HistoryDiffWidth::Share(HISTORY_DIFF_SHARE),
+    }
 }
 
 /// A History commit list column a drag can size. The message column takes what they leave.

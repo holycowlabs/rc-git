@@ -11,7 +11,7 @@ use gpui::{App, AppContext, Context, Entity, Pixels, Subscription, Window};
 use gpui_component::resizable::{ResizablePanelEvent, ResizableState};
 use rc_git_kit::layout_policy::{
     HISTORY_COMMITS_FLOOR, HISTORY_DETAIL_FLOOR, HISTORY_DIFF_MIN_WIDTH, HISTORY_FILES_MIN_WIDTH,
-    history_commits_height, history_files_width,
+    HistoryDiffWidth, history_commits_height, history_diff_width,
 };
 use rc_git_kit::platform::keys::{HISTORY_COLUMN_SPLIT, HISTORY_SPLIT};
 use rc_git_kit::platform::stores::{SharedSettings, SubviewFrame};
@@ -126,11 +126,10 @@ impl HistorySplits {
         &self.column.state
     }
 
-    /// The width the diff opens at, out of the Changes tab's.
-    pub fn diff_width(&self, window: &Window, cx: &App) -> Pixels {
+    /// How the diff opens, out of the Changes tab's width.
+    pub fn diff_width(&self, window: &Window, cx: &App) -> HistoryDiffWidth {
         let available = self.diff.available(window.viewport_size().width, cx);
-        let diff = self.diff.second.unwrap_or(0.0);
-        points(available - history_files_width(available, diff))
+        history_diff_width(available, self.diff.second)
     }
 
     /// The height the detail opens at, out of the pane's.

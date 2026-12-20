@@ -15,7 +15,7 @@ use rc_git_kit::back_forward::{ContentMode, HistoryScope};
 use rc_git_kit::browser::{BrowserModel, FileState, HISTORY_PAGE_SIZE};
 use rc_git_kit::fake::{FakeRepository, commit_summary, oid};
 use rc_git_kit::layout_policy::{
-    HISTORY_AUTHOR_WIDTH, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE,
+    HISTORY_AUTHOR_WIDTH, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE, HISTORY_DIFF_SHARE,
 };
 use rc_git_kit::models::FileDiffState;
 use rc_git_kit::platform::keys::{
@@ -592,6 +592,40 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
     );
     let column = visual.read(|cx| f64::from(f32::from(diff_split.read(cx).sizes()[0])));
     assert_eq!(saved[0].frame.width.to_bits(), column.to_bits());
+}
+
+#[gpui::test]
+fn an_unsized_changes_tab_opens_its_diff_at_its_share_of_the_tab(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let pane = cx.read(|cx| window.read(cx).history().clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let model = model(&window, cx);
+    wait_until(cx, |cx| cx.read(|cx| model.read(cx).history_complete()));
+    let first = cx.read(|cx| model.read(cx).history()[0].clone());
+    model.update(cx, |model, cx| {
+        model.load_commit_changes(first, cx).detach();
+    });
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+    });
+    visual.run_until_parked();
+    let tab_width = width_of(&mut visual, "history-changes-split");
+    let window_width =
+        visual.update(|window, _| f64::from(f32::from(window.viewport_size().width)));
+    assert!(
+        tab_width < window_width,
+        "the sidebar takes part of the window"
+    );
+    let diff = width_of(&mut visual, "history-diff");
+    assert!(
+        (diff - tab_width * f64::from(HISTORY_DIFF_SHARE)).abs() < 1.0,
+        "diff {diff} of a {tab_width} wide tab"
+    );
 }
 
 fn width_of(visual: &mut VisualTestContext, selector: &'static str) -> f64 {

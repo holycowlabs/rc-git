@@ -6,6 +6,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Fixed
 
+- In History's Changes tab, the diff opens at its usual share of the tab beside the file list
+  until you drag the divider. Before, it took its share of the whole window, so the file list
+  opened squeezed to its narrowest.
 - View ▸ Show Hidden Files (⇧⌘.) and View ▸ Wrap Lines switch back and forth every time, even
   when rc-git cannot save the choice. Before, the second press after a failed save seemed to
   do nothing.

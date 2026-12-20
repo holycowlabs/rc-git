@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, relative,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative,
     uniform_list,
 };
 use gpui_base::SelectableText;
@@ -23,7 +23,9 @@ use rc_git_kit::history_text::{
     change_path_label, changes_count, commit_line, committer_differs, identity_line, parents_label,
     short_hash,
 };
-use rc_git_kit::layout_policy::{HISTORY_COMMIT_FILES_SHARE, HISTORY_FILES_MIN_WIDTH};
+use rc_git_kit::layout_policy::{
+    HISTORY_COMMIT_FILES_SHARE, HISTORY_FILES_MIN_WIDTH, HistoryDiffWidth,
+};
 use rc_git_kit::models::FileDiffState;
 
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
@@ -203,28 +205,39 @@ impl HistoryPane {
         let summary_line = Self::render_summary_line(&header.summary, cx);
         let files = self.render_file_column(&header.count, cx);
         let diff = self.render_diff(cx);
-        let diff_width = self.splits.diff_width(window, cx);
+        let (saved, share) = match self.splits.diff_width(window, cx) {
+            HistoryDiffWidth::Points(width) => (Some(width), None),
+            HistoryDiffWidth::Share(share) => (None, Some(share)),
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(summary_line)
             .child(
-                div().flex_1().min_h_0().child(
-                    h_resizable("history-split")
-                        .with_state(self.splits.diff())
-                        .child(
-                            resizable_panel()
-                                .size_range(splits::files_range())
-                                .child(files),
-                        )
-                        .child(
-                            resizable_panel()
-                                .size(diff_width)
-                                .size_range(splits::diff_range())
-                                .child(diff),
-                        ),
-                ),
+                div()
+                    .debug_selector(|| "history-changes-split".to_owned())
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        h_resizable("history-split")
+                            .with_state(self.splits.diff())
+                            .child(
+                                resizable_panel()
+                                    .size_range(splits::files_range())
+                                    .when(share.is_some(), |panel| panel.flex_basis(px(0.)))
+                                    .child(files),
+                            )
+                            .child(
+                                resizable_panel()
+                                    .when_some(saved, |panel, width| panel.size(points(width)))
+                                    .when_some(share, |panel, share| {
+                                        panel.flex_grow_0().flex_basis(relative(share))
+                                    })
+                                    .size_range(splits::diff_range())
+                                    .child(diff),
+                            ),
+                    ),
             )
             .into_any_element()
     }
@@ -588,6 +601,7 @@ impl HistoryPane {
             .map(SharedString::from);
         let bar = self.diff.read(cx).path_bar(path, self.diff_expanded, cx);
         div()
+            .debug_selector(|| "history-diff".to_owned())
             .size_full()
             .flex()
             .flex_col()
