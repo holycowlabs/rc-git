@@ -141,6 +141,10 @@ pub const GRAPH_DOT: Pixels = px(3.);
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
 /// The History list's short-hash column.
 pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
+/// The side of a History author's initials square in the Fork layout.
+pub const INITIALS_SIZE: Rems = zoomed(14.);
+/// The letters in an initials square.
+pub const TEXT_INITIALS: Rems = zoomed(8.);
 /// The grab band straddling a History column edge.
 pub const COLUMN_HANDLE_WIDTH: Pixels = px(6.);
 /// Added to the widest date's shaped width so rounding never clips it.

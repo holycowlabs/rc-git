@@ -24,6 +24,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, rows are denser, 20 points tall at Actual Size: the sidebar's
   branches, tags and tasks, the History commit list, the changed files and the Files tree.
+- With View ▸ Fork Layout on, the History list reads like Fork: the message first, then the
+  author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
+  01:41".
 
 ### Fixed
 

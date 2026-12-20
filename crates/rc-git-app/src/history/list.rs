@@ -17,11 +17,11 @@ use gpui_component::{ActiveTheme, Selectable, Sizable};
 use rc_git_core::{CommitSummary, Oid};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::BrowserModel;
-use rc_git_kit::dates::format_list_date_time;
+use rc_git_kit::dates::{format_fork_date_time, format_list_date_time};
 use rc_git_kit::history_refs::{BadgeKind, RefBadge};
 use rc_git_kit::history_text::{
-    ListSource, history_error_label, list_placeholder, scope_label, search_progress, short_hash,
-    skipped_branches_label,
+    ListSource, author_color_index, author_initials, history_error_label, list_placeholder,
+    scope_label, search_progress, short_hash, skipped_branches_label,
 };
 use rc_git_kit::layout_policy::HistoryColumns;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
@@ -436,9 +436,21 @@ impl HistoryPane {
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let time = listed_time(&commit, model.search_filter());
-        let date = format_list_date_time(time, (self.offset_at)(time));
+        let fork = style::ForkLayout::on(cx);
+        let date = if fork {
+            format_fork_date_time(time, (self.offset_at)(time))
+        } else {
+            format_list_date_time(time, (self.offset_at)(time))
+        };
+        let hash = div()
+            .w(style::HASH_COLUMN_WIDTH)
+            .flex_none()
+            .font_family(style::MONOSPACE_FONT)
+            .child(SharedString::from(short_hash(&commit.oid)));
+        let author = author_cell(&commit.author_name, columns.author, fork, cx);
         let theme = cx.theme();
         let badges = model.row_badges(commit.oid);
+        let subject = subject_cell(badges, &commit.title, theme);
         let width = graph::width(lanes);
         let weak = cx.entity().downgrade();
         let menu_commit = commit.clone();
@@ -464,22 +476,13 @@ impl HistoryPane {
                 None => row.child(graph::empty(width)),
             })
             .when(!graphed, |row| row.pl(style::MARGIN))
-            .child(
-                div()
-                    .w(style::HASH_COLUMN_WIDTH)
-                    .flex_none()
-                    .font_family(style::MONOSPACE_FONT)
-                    .child(SharedString::from(short_hash(&commit.oid))),
-            )
-            .child(subject_cell(badges, &commit.title, theme))
-            .child(
-                div()
-                    .w(style::points(columns.author))
-                    .flex_none()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(SharedString::from(commit.author_name.clone())),
-            )
+            .map(|row| {
+                if fork {
+                    row.child(subject).child(author).child(hash)
+                } else {
+                    row.child(hash).child(subject).child(author)
+                }
+            })
             .child(
                 div()
                     .w(style::points(columns.date))
@@ -534,6 +537,41 @@ fn ref_badge(badge: &RefBadge, theme: &gpui_component::Theme) -> impl IntoElemen
         .bg(color.opacity(style::BADGE_TINT))
         .text_color(color)
         .child(SharedString::from(badge.label.clone()))
+}
+
+fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoElement + use<> {
+    div()
+        .w(style::points(width))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(style::ROW_GAP)
+        .overflow_hidden()
+        .when(fork, |cell| cell.child(initials_square(name, cx)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(SharedString::from(name.to_owned())),
+        )
+}
+
+fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + use<> {
+    let color = graph::lane_color(author_color_index(name), cx);
+    div()
+        .flex_none()
+        .size(style::INITIALS_SIZE)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(style::BADGE_RADIUS)
+        .bg(color)
+        .text_size(style::TEXT_INITIALS)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(cx.theme().background)
+        .child(SharedString::from(author_initials(name)))
 }
 
 fn subject_cell(

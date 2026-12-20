@@ -769,6 +769,40 @@ fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppConte
     assert_eq!(height(&mut visual).to_bits(), 56.0_f32.to_bits());
 }
 
+#[gpui::test]
+fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let between = |visual: &mut VisualTestContext| {
+        let author = visual.debug_bounds("author-column").unwrap();
+        let date = visual.debug_bounds("date-column").unwrap();
+        f32::from(date.left() - author.right())
+    };
+    let gap = f32::from(crate::style::ROW_GAP);
+    assert_eq!(
+        between(&mut visual).to_bits(),
+        gap.to_bits(),
+        "off: date follows author"
+    );
+    let date = width_of(&mut visual, "date-column");
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(
+        between(&mut visual) > 72.0,
+        "the commit column sits between author and date"
+    );
+    assert!(
+        width_of(&mut visual, "date-column") > date,
+        "refitted to the longer Fork date"
+    );
+}
+
 fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         model

@@ -141,6 +141,34 @@ pub fn short_hash(oid: &Oid) -> String {
     hex
 }
 
+/// The two letters of an author's initials square in the Fork layout: the first letters of the
+/// first and last words of `name` (`Ada Lovelace` => `AL`), or the first two letters of a
+/// one-word name (`octocat` => `OC`), upper case. `?` for a name with no letter or digit.
+#[must_use]
+pub fn author_initials(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let letters: Vec<char> = match words.as_slice() {
+        [] => return "?".to_owned(),
+        [only] => only.chars().take(2).collect(),
+        [first, .., last] => first.chars().take(1).chain(last.chars().take(1)).collect(),
+    };
+    letters.into_iter().flat_map(char::to_uppercase).collect()
+}
+
+/// Which palette color an author's initials square takes: a hash of `name` (FNV-1a), so one
+/// author keeps one color across commits, repositories and launches. The view takes it modulo
+/// its palette's length.
+#[must_use]
+pub fn author_color_index(name: &str) -> usize {
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    usize::try_from(hash % 0x1_0000).unwrap_or(0)
+}
+
 /// The detail header's full-hash line: `Commit: <40 hex digits>`.
 #[must_use]
 pub fn commit_line(oid: &Oid) -> String {
@@ -226,6 +254,29 @@ mod tests {
     use rc_git_core::{ChangeKind, CommitSummary, EntryKind};
 
     use super::*;
+
+    #[test]
+    fn author_initials_take_the_first_and_last_words_or_two_letters_of_one() {
+        assert_eq!(author_initials("Ada Lovelace"), "AL");
+        assert_eq!(author_initials("Grace Brewster Hopper"), "GH");
+        assert_eq!(author_initials("octocat"), "OC");
+        assert_eq!(author_initials("x"), "X");
+        assert_eq!(author_initials("jean-luc picard"), "JP");
+        assert_eq!(author_initials("  émile zola "), "ÉZ");
+        assert_eq!(author_initials(""), "?");
+        assert_eq!(author_initials("--"), "?");
+    }
+
+    #[test]
+    fn an_author_keeps_one_color_and_authors_spread_over_the_palette() {
+        assert_eq!(author_color_index("Ada"), author_color_index("Ada"));
+        assert_eq!(author_color_index("Ada"), 50_331, "stable across releases");
+        let colors: std::collections::HashSet<usize> = ["Ada", "Grace", "Linus", "Margaret", "Ken"]
+            .iter()
+            .map(|name| author_color_index(name) % 8)
+            .collect();
+        assert!(colors.len() > 1, "{colors:?}");
+    }
 
     fn oid(seed: u8) -> Oid {
         Oid::from_bytes(&[seed; 20]).unwrap()
