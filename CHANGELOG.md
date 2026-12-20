@@ -11,6 +11,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   (`--max-scan`) and marks a count it could not finish with a trailing `+`.
 - View ▸ Fork Layout switches on a layout closer to the Fork git client, and View ▸ Fork Layout
   again switches it off. It is off by default, and the app remembers the choice.
+- With View ▸ Fork Layout on, the top of the sidebar shows the worktree you are in: its folder
+  (tagged "worktree" for a linked worktree), the branch, how many commits it is ahead of and
+  behind its upstream and the remote's main branch, and how many files changed. Click Local
+  Changes to open Changes.
 
 ### Fixed
 

@@ -654,6 +654,9 @@ impl Shell {
             log::error(&error.to_string());
         }
         cx.set_global(style::ForkLayout(on));
+        for tab in &self.windows {
+            tab.view.update(cx, |view, cx| view.set_fork_layout(on, cx));
+        }
         cx.refresh_windows();
         self.rebuild_menus(cx);
     }

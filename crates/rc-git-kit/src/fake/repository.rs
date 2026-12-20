@@ -84,6 +84,8 @@ pub struct FakeState {
     pub ahead_behinds: HashMap<(Oid, Oid), AheadBehind>,
     /// The `(one, two, list, max_scan)` of every `ahead_behind` call, in call order.
     pub ahead_behind_calls: Vec<(Oid, Oid, usize, usize)>,
+    /// Holds the next `ahead_behind` call at the gate, when set; later calls pass.
+    pub ahead_behind_gate: Option<Arc<CallGate>>,
     /// Blob diffs per (old, new).
     pub blob_diffs: HashMap<(Option<Oid>, Option<Oid>), BlobDiff>,
     /// `diff_blobs` calls.
@@ -210,6 +212,7 @@ impl Default for FakeState {
             merge_base_calls: Vec::new(),
             ahead_behinds: HashMap::new(),
             ahead_behind_calls: Vec::new(),
+            ahead_behind_gate: None,
             blob_diffs: HashMap::new(),
             diff_blobs_calls: 0,
             blames: HashMap::new(),
@@ -690,11 +693,15 @@ impl RepositoryReading for FakeRepository {
         list: usize,
         max_scan: usize,
     ) -> ReadResult<AheadBehind> {
-        let found = {
+        let (found, gate) = {
             let mut state = self.state();
             state.ahead_behind_calls.push((one, two, list, max_scan));
-            state.ahead_behinds.get(&(one, two)).cloned()
+            (
+                state.ahead_behinds.get(&(one, two)).cloned(),
+                state.ahead_behind_gate.take(),
+            )
         };
+        pass(gate);
         found.ok_or_else(|| RepositoryError::new(format!("read commit: object {two}: missing")))
     }
 

@@ -1,0 +1,131 @@
+//! The Fork layout's worktree status block over the fakes: what it says, that it reads nothing
+//! while the layout is off, and that its Local Changes row opens Changes.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::{Entity, TestAppContext};
+use rc_git_core::{AheadBehind, DefaultBranch, Head, RefKind};
+use rc_git_kit::back_forward::ContentMode;
+use rc_git_kit::fake::{FakeRepository, branch, oid};
+use rc_git_kit::platform::settings::MemorySettings;
+use rc_git_kit::platform::stores::ForkLayoutPreference;
+use rc_git_kit::worktree_status::{AHEAD_BEHIND_SCAN, StatusRow, WorktreeStatus};
+
+use crate::app::Shell;
+use crate::sidebar::SidebarEvent;
+use crate::tests::support::{
+    FEATURE_COMMIT, Harness, MAIN_COMMIT, harness_with_worktrees, repo, wait_until,
+};
+use crate::window::RepoWindow;
+
+fn forked_repo() -> FakeRepository {
+    let repo = repo();
+    {
+        let mut state = repo.state();
+        state.work_dir = Some(PathBuf::from("/repo/tree"));
+        state.head = Head {
+            ref_name: Some("refs/heads/feature".to_owned()),
+            target: Some(oid(FEATURE_COMMIT)),
+            exact_ref_name: true,
+        };
+        state.listing.refs.push(branch(
+            "origin/main",
+            oid(MAIN_COMMIT),
+            RefKind::RemoteBranch,
+        ));
+        state.default_branch = Some(DefaultBranch {
+            name: "main".to_owned(),
+            exact_name: true,
+        });
+        state.ahead_behinds.insert(
+            (oid(FEATURE_COMMIT), oid(MAIN_COMMIT)),
+            AheadBehind {
+                ahead: 3,
+                behind: 1,
+                complete: true,
+                scanned: 4,
+                ahead_commits: Vec::new(),
+                behind_commits: Vec::new(),
+            },
+        );
+    }
+    repo
+}
+
+fn open(harness: &Harness, cx: &mut TestAppContext, path: &str) -> Entity<RepoWindow> {
+    let id = harness.shell.update(cx, |shell, cx| shell.open(path, cx));
+    assert!(id.is_some(), "{path} opens");
+    let window = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].view.clone());
+    wait_until(cx, |cx| {
+        cx.read(|cx| window.read(cx).model().read(cx).head().is_some())
+    });
+    window
+}
+
+fn block(window: &Entity<RepoWindow>, cx: &TestAppContext) -> Option<WorktreeStatus> {
+    cx.read(|cx| window.read(cx).sidebar().read(cx).worktree_status(cx))
+}
+
+#[gpui::test]
+fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let repo = forked_repo();
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/main", repo.clone())],
+        &[("/repo/tree", "/repo/main")],
+        &settings,
+    );
+    let window = open(&harness, cx, "/repo/tree");
+    wait_until(cx, |cx| {
+        block(&window, cx).is_some_and(|status| status.mainline.is_some())
+    });
+    assert_eq!(
+        block(&window, cx),
+        Some(WorktreeStatus {
+            folder: "tree".to_owned(),
+            linked: true,
+            branch: "feature".to_owned(),
+            upstream: None,
+            mainline: Some(StatusRow {
+                label: "vs origin/main".to_owned(),
+                ahead: "3".to_owned(),
+                behind: "1".to_owned(),
+            }),
+            changes: "-".to_owned(),
+            changes_current: false,
+        })
+    );
+    assert_eq!(
+        repo.state().ahead_behind_calls,
+        [(oid(FEATURE_COMMIT), oid(MAIN_COMMIT), 0, AHEAD_BEHIND_SCAN)]
+    );
+
+    let sidebar = cx.read(|cx| window.read(cx).sidebar().clone());
+    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::LocalChangesClicked));
+    assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::Changes);
+
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(block(&window, cx), None);
+}
+
+#[gpui::test]
+fn with_the_fork_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContext) {
+    let repo = forked_repo();
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/main", repo.clone())],
+        &[],
+        &Arc::new(MemorySettings::new()),
+    );
+    let window = open(&harness, cx, "/repo/main");
+    cx.run_until_parked();
+    assert_eq!(block(&window, cx), None);
+    assert!(repo.state().ahead_behind_calls.is_empty());
+}

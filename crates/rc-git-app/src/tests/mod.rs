@@ -20,3 +20,4 @@ mod update_ink;
 mod viewer;
 mod viewer_wrap_ink;
 mod window_tabs;
+mod worktree_status;

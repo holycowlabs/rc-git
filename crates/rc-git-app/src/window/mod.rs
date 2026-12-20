@@ -56,6 +56,7 @@ use crate::pull_requests::page::PullRequestPage;
 use crate::pull_requests::section::{PullRequestSection, SectionEvent};
 use crate::sheets::OpenSheet;
 use crate::sidebar::refs::{RefListEvent, RefListView};
+use crate::sidebar::worktree::WorktreeSources;
 use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
 use rc_git_kit::pull_requests::PullRequestService;
@@ -178,6 +179,7 @@ impl RepoWindow {
                 window,
                 |this, _, event: &SidebarEvent, window, cx| match event {
                     SidebarEvent::BannerClicked => this.toggle_picker(window, cx),
+                    SidebarEvent::LocalChangesClicked => this.switch_mode(ContentMode::Changes, cx),
                 },
             ),
             cx.subscribe(&refs, |this, _, event: &RefListEvent, cx| {
@@ -245,6 +247,12 @@ impl RepoWindow {
             pull_request_page,
             tasks,
         }
+    }
+
+    /// Turns the Fork layout's reads on or off; the shell has set the global already.
+    pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_fork_layout(on, cx));
     }
 
     /// Whether `window` is on screen now, as the visibility observer reports it later.
@@ -463,6 +471,17 @@ impl RepoWindow {
             .detach();
         }
         self.show_changes(changes_source, watchers, window, cx);
+        let sources = WorktreeSources {
+            work_dir: repository.reading.work_dir(),
+            linked: repository
+                .dirs
+                .as_ref()
+                .is_some_and(|(git_dir, common_dir)| git_dir != common_dir),
+            sync: self.sync.clone(),
+            changes: self.changes.as_ref().map(|parts| parts.model.clone()),
+        };
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_worktree(sources, cx));
         let saved =
             WorktreeStateStore::new(Arc::clone(&self.settings), &repository.tab_path).screen();
         let default = DefaultScreenPreference::new(Arc::clone(&self.settings)).screen();
