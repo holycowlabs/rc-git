@@ -558,7 +558,7 @@ fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoE
         )
 }
 
-fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + use<> {
+pub(super) fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + use<> {
     let color = graph::lane_color(author_color_index(name), cx);
     div()
         .flex_none()

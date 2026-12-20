@@ -39,6 +39,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   a new branch from the current one. The Files / History / Changes switch, back and forward
   and All Branches leave the toolbar; the sidebar rows, the menus and their shortcuts still
   work.
+- With View ▸ Fork Layout on, the line over a commit's Changes tab starts with the author's
+  initials square and adds the date, as "15 Dec 2026 at 01:41". A title ending in a pull
+  request number such as "(#61)" makes that number a link that opens the pull request, when
+  the sidebar lists the repository's pull requests.
 
 ### Fixed
 

@@ -18,16 +18,18 @@ use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::{CommitDetail, CommitSummary, EntryKind, Oid, RefEntry, TreeChange};
 use rc_git_kit::browser::{BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, last_component};
+use rc_git_kit::dates::format_fork_date_time;
 use rc_git_kit::diff_text::change_letter;
 use rc_git_kit::history_text::{
     change_path_label, changes_count, commit_line, committer_differs, identity_line, parents_label,
-    short_hash,
+    short_hash, title_pull_request,
 };
 use rc_git_kit::layout_policy::{
     HISTORY_COMMIT_FILES_SHARE, HISTORY_FILES_MIN_WIDTH, HistoryDiffWidth,
 };
 use rc_git_kit::models::FileDiffState;
 
+use super::list::initials_square;
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
 use crate::icons::{Glyph, entry_glyph, icon, listing_icon};
 use crate::status::change_color;
@@ -202,7 +204,7 @@ impl HistoryPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let summary_line = Self::render_summary_line(&header.summary, cx);
+        let summary_line = self.render_summary_line(&header.summary, cx);
         let files = self.render_file_column(&header.count, cx);
         let diff = self.render_diff(cx);
         let (saved, share) = match self.splits.diff_width(window, cx) {
@@ -242,13 +244,32 @@ impl HistoryPane {
             .into_any_element()
     }
 
-    /// The commit's short hash, author and title, so the Changes tab says what it shows.
+    /// The commit's short hash, author and title, so the Changes tab says what it shows. The
+    /// Fork layout leads with the author's initials square, adds the date, and makes a
+    /// title's trailing `(#61)` a link to that pull request when the window reads them.
     fn render_summary_line(
+        &self,
         summary: &CommitSummary,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let fork = style::ForkLayout::on(cx);
+        let pull_request = if fork && self.pull_requests_linked {
+            title_pull_request(&summary.title)
+        } else {
+            None
+        };
+        let title = pull_request.map_or(summary.title.as_str(), |(title, _)| title);
+        let date = fork.then(|| {
+            format_fork_date_time(summary.author_time, (self.offset_at)(summary.author_time))
+        });
+        let square = fork.then(|| initials_square(&summary.author_name, cx));
         let theme = cx.theme();
-        let (border, muted, foreground) = (theme.border, theme.muted_foreground, theme.foreground);
+        let (border, muted, foreground, link) = (
+            theme.border,
+            theme.muted_foreground,
+            theme.foreground,
+            theme.link,
+        );
         div()
             .flex()
             .flex_none()
@@ -261,6 +282,7 @@ impl HistoryPane {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_size(style::TEXT_CAPTION)
+            .children(square)
             .child(
                 div()
                     .flex_none()
@@ -280,19 +302,41 @@ impl HistoryPane {
                         short_hash(&summary.oid),
                     )),
             )
+            .children(date.map(|date| {
+                div()
+                    .debug_selector(|| "summary-date".to_owned())
+                    .flex_none()
+                    .text_color(muted)
+                    .child(SelectableText::new(
+                        selectable_id("summary-date", &summary.oid),
+                        date,
+                    ))
+            }))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(foreground)
+                    .when(pull_request.is_none(), Styled::flex_1)
                     .child(SelectableText::new(
                         selectable_id("summary-title", &summary.oid),
-                        summary.title.clone(),
+                        title.to_owned(),
                     )),
             )
+            .children(pull_request.map(|(_, number)| {
+                div()
+                    .id("summary-pull-request")
+                    .debug_selector(|| "summary-pull-request".to_owned())
+                    .flex_none()
+                    .text_color(link)
+                    .cursor_pointer()
+                    .child(SharedString::from(format!("(#{number})")))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(HistoryEvent::OpenPullRequest(number));
+                    }))
+            }))
     }
 
     /// The changed-file count and the List/Tree choice over the files.

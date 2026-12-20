@@ -169,6 +169,21 @@ pub fn author_color_index(name: &str) -> usize {
     usize::try_from(hash % 0x1_0000).unwrap_or(0)
 }
 
+/// The pull request a squash-merge title names at its end, as GitHub writes it:
+/// `Fix the thing (#61)` => (`Fix the thing`, 61). `None` when the title does not end in
+/// `(#<digits>)`.
+#[must_use]
+pub fn title_pull_request(title: &str) -> Option<(&str, u64)> {
+    let open = title.trim_end().strip_suffix(')')?;
+    let start = open.rfind("(#")?;
+    let digits = &open[start + 2..];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let number = digits.parse().ok()?;
+    Some((title[..start].trim_end(), number))
+}
+
 /// The detail header's full-hash line: `Commit: <40 hex digits>`.
 #[must_use]
 pub fn commit_line(oid: &Oid) -> String {
@@ -265,6 +280,22 @@ mod tests {
         assert_eq!(author_initials("  émile zola "), "ÉZ");
         assert_eq!(author_initials(""), "?");
         assert_eq!(author_initials("--"), "?");
+    }
+
+    #[test]
+    fn a_title_ending_in_a_pull_request_number_splits_off_the_number() {
+        assert_eq!(
+            title_pull_request("feat(app): list tasks (#61)"),
+            Some(("feat(app): list tasks", 61))
+        );
+        assert_eq!(title_pull_request("Fix (#7) "), Some(("Fix", 7)));
+        assert_eq!(title_pull_request("(#3)"), Some(("", 3)));
+        assert_eq!(title_pull_request("Fix (#61) again"), None);
+        assert_eq!(title_pull_request("Fix (#)"), None);
+        assert_eq!(title_pull_request("Fix (#6a)"), None);
+        assert_eq!(title_pull_request("Fix (61)"), None);
+        assert_eq!(title_pull_request("Fix (#99999999999999999999999)"), None);
+        assert_eq!(title_pull_request(""), None);
     }
 
     #[test]

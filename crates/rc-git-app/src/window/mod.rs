@@ -60,6 +60,7 @@ use crate::sidebar::worktree::WorktreeSources;
 use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
 use rc_git_kit::pull_requests::PullRequestService;
+use rc_git_kit::pull_requests::link::RepositoryLink;
 use rc_git_kit::pull_requests::model::{FlowEvent, PullRequestsModel};
 use rc_git_kit::repository_actions::RepositoryActions;
 
@@ -297,7 +298,14 @@ impl RepoWindow {
             },
         )
         .detach();
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&model, |this, model, cx| {
+            let linked = matches!(model.read(cx).link(), Some(RepositoryLink::Linked(_)));
+            this.history.update(cx, |history, cx| {
+                history.set_pull_requests_linked(linked, cx);
+            });
+            cx.notify();
+        })
+        .detach();
         (model, section, page)
     }
 
@@ -789,6 +797,7 @@ impl RepoWindow {
                 Self::record_stop_after(browse, cx);
             }
             HistoryEvent::DetailBack => cx.emit(WindowEvent::Navigate(Direction::Back)),
+            HistoryEvent::OpenPullRequest(number) => self.open_pull_request(*number, cx),
         }
     }
 

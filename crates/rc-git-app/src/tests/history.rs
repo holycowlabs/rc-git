@@ -803,6 +803,55 @@ fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut Te
     );
 }
 
+#[gpui::test]
+fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
+    let fake = two_file_commit_repo();
+    {
+        let mut state = fake.state();
+        let commits = state.commits.get_mut(&oid(MAIN_COMMIT)).unwrap();
+        commits[0].title = "commit 0 (#61)".to_owned();
+    }
+    let (harness, window, tab, pane) = open_newest_commit(cx, fake);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+        pane.set_pull_requests_linked(true, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("summary-date").is_none(),
+        "off: no date"
+    );
+    assert!(visual.debug_bounds("summary-pull-request").is_none());
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("summary-date").is_some());
+    let link = visual.debug_bounds("summary-pull-request").unwrap();
+    visual.simulate_click(link.center(), gpui::Modifiers::none());
+    visual.run_until_parked();
+    let opened: Vec<u64> = visual.read(|cx| {
+        window
+            .read(cx)
+            .pull_requests()
+            .read(cx)
+            .tabs()
+            .iter()
+            .map(rc_git_kit::pull_requests::state::DetailState::number)
+            .collect()
+    });
+    assert_eq!(opened, [61]);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_pull_requests_linked(false, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("summary-pull-request").is_none(),
+        "no link without pull requests to open"
+    );
+}
+
 fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         model

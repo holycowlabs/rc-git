@@ -60,6 +60,8 @@ pub enum HistoryEvent {
     BrowseCommit(CommitSummary),
     /// The detail's Back button: step back through the app-wide list.
     DetailBack,
+    /// A pull request number in the Fork layout's commit header line was clicked.
+    OpenPullRequest(u64),
 }
 
 /// The tab an open commit's detail shows.
@@ -163,6 +165,8 @@ pub struct HistoryPane {
     /// Whether the diff fills the pane, the commit list and detail out of the way.
     diff_expanded: bool,
     detail_can_go_back: bool,
+    /// Whether the window reads this repository's pull requests, so a title's `(#61)` opens one.
+    pull_requests_linked: bool,
     /// Commit rows handed to the list since creation: the "build only what is on screen"
     /// budget.
     built_rows: Rc<Cell<usize>>,
@@ -215,6 +219,7 @@ impl HistoryPane {
             detail_tab: DetailTab::Commit,
             diff_expanded: false,
             detail_can_go_back: false,
+            pull_requests_linked: false,
             built_rows: Rc::default(),
             _subscriptions: subscriptions,
         };
@@ -246,6 +251,14 @@ impl HistoryPane {
     pub fn set_detail_can_go_back(&mut self, can: bool, cx: &mut Context<Self>) {
         if self.detail_can_go_back != can {
             self.detail_can_go_back = can;
+            cx.notify();
+        }
+    }
+
+    /// Whether a commit title's pull request number shows as a link that opens it.
+    pub fn set_pull_requests_linked(&mut self, linked: bool, cx: &mut Context<Self>) {
+        if self.pull_requests_linked != linked {
+            self.pull_requests_linked = linked;
             cx.notify();
         }
     }
