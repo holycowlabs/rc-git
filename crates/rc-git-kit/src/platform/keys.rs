@@ -28,6 +28,8 @@ pub const COMMIT_CHANGES_GROUPING: &str = "rc-git.commitChangesGrouping";
 pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
 /// The text zoom level in percent, one for the whole app; rc-git's own key.
 pub const TEXT_ZOOM: &str = "rc-git.textZoom";
+/// Whether View ▸ Fork Layout is on; rc-git's own key.
+pub const FORK_LAYOUT: &str = "rc-git.forkLayout";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
 /// in the keychain). rc-git's own key.
@@ -81,7 +83,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 20] = [
+pub const ALL: [&str; 21] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -102,6 +104,7 @@ pub const ALL: [&str; 20] = [
     WORKTREE_STATE,
     DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
+    FORK_LAYOUT,
 ];
 
 #[cfg(test)]
@@ -133,6 +136,7 @@ mod tests {
                 "rc-git.worktreeState",
                 "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
+                "rc-git.forkLayout",
             ]
         );
     }

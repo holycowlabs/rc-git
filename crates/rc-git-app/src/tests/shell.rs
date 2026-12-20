@@ -15,8 +15,8 @@ use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{
-    DefaultScreenPreference, SettingsTabStore, SharedSettings, SubviewFrame, TextZoomPreference,
-    WorktreeStateStore, WrapLinesPreference,
+    DefaultScreenPreference, ForkLayoutPreference, SettingsTabStore, SharedSettings, SubviewFrame,
+    TextZoomPreference, WorktreeStateStore, WrapLinesPreference,
 };
 use rc_git_kit::tabs::OpenTabs;
 use rc_git_kit::text_zoom::TextZoom;
@@ -26,6 +26,7 @@ use crate::app::{Shell, Tab};
 use crate::list_rows::WrapLines;
 use crate::menus::{ShowHistory, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
+use crate::style::ForkLayout;
 use crate::tests::support::{
     FEATURE_COMMIT, Harness, harness, harness_identified, harness_with, open_settled, repo,
     wait_until,
@@ -333,6 +334,47 @@ fn the_wrap_lines_toggle_starts_from_the_saved_choice_and_flips_every_diff(
     assert!(WrapLinesPreference::new(settings.clone()).wraps(), "saved");
     harness.shell.update(cx, Shell::toggle_wrap_lines);
     assert_eq!(wraps(cx), (false, false));
+}
+
+#[gpui::test]
+fn the_fork_layout_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    settings.fail_writes(true);
+    let on = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            (
+                ForkLayout::on(cx),
+                harness.shell.read(cx).menu_state(cx).fork_layout,
+            )
+        })
+    };
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(on(cx), (true, true));
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(on(cx), (false, false));
+}
+
+#[gpui::test]
+fn the_fork_layout_toggle_starts_off_and_flips_the_checkmark_and_the_saved_choice(
+    cx: &mut TestAppContext,
+) {
+    let settings = Arc::new(MemorySettings::new());
+    let harness = harness_with(cx, &[], &settings);
+    let on = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            (
+                ForkLayout::on(cx),
+                harness.shell.read(cx).menu_state(cx).fork_layout,
+            )
+        })
+    };
+    assert_eq!(on(cx), (false, false));
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(on(cx), (true, true));
+    assert!(ForkLayoutPreference::new(settings.clone()).on(), "saved");
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(on(cx), (false, false));
 }
 
 #[gpui::test]

@@ -53,7 +53,8 @@ use crate::app::{Services, Shell, ShellGlobal, live_opener};
 use crate::inbox::Inbox;
 use crate::menus::{
     BringAllToFront, ClearRecents, CloseWindow, GoBack, GoForward, HideApp, HideOthers, NewTab,
-    OpenRecent, OpenRepository, Quit, ReopenClosedTab, ShowAll, ToggleHiddenFiles, ToggleWrapLines,
+    OpenRecent, OpenRepository, Quit, ReopenClosedTab, ShowAll, ToggleForkLayout,
+    ToggleHiddenFiles, ToggleWrapLines,
 };
 
 /// The live services: the app's own preferences domain, or the `--config-path` folder's
@@ -136,6 +137,9 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     });
     on_shell(shell, cx, |shell, _: &ToggleWrapLines, cx| {
         shell.toggle_wrap_lines(cx);
+    });
+    on_shell(shell, cx, |shell, _: &ToggleForkLayout, cx| {
+        shell.toggle_fork_layout(cx);
     });
     on_shell(shell, cx, |shell, _: &menus::ZoomIn, cx| {
         shell.zoom_in(cx);

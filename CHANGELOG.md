@@ -9,6 +9,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - `rc-git ahead-behind <repo> <rev> <rev>` prints how many commits each side has that the other
   lacks, like `git rev-list --left-right --count`. It reads at most 10 000 commits
   (`--max-scan`) and marks a count it could not finish with a trailing `+`.
+- View ▸ Fork Layout switches on a layout closer to the Fork git client, and View ▸ Fork Layout
+  again switches it off. It is off by default, and the app remembers the choice.
 
 ### Fixed
 

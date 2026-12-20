@@ -79,6 +79,8 @@ actions!(
         ToggleAllBranches,
         /// Wraps long diff and file lines, or lets them scroll sideways, in every tab.
         ToggleWrapLines,
+        /// Turns the layout closer to the Fork git client on or off, in every tab.
+        ToggleForkLayout,
         /// Makes the text in every window one step larger.
         ZoomIn,
         /// Makes the text in every window one step smaller.
@@ -246,6 +248,8 @@ pub struct MenuState {
     pub shows_hidden_files: bool,
     /// Whether long lines wrap, for the checkmark.
     pub wraps_lines: bool,
+    /// Whether the Fork layout is on, for the checkmark.
+    pub fork_layout: bool,
     /// Whether the front tab shows its diff across the whole window, for the checkmark.
     pub diff_expanded: bool,
     /// Whether the front tab's History lists every branch, for the checkmark.
@@ -277,6 +281,8 @@ fn item(id: &str) -> Option<MenuItem> {
 
 /// View > Wrap Lines, which has no shortcut row.
 pub const WRAP_LINES_TITLE: &str = "Wrap Lines";
+/// View > Fork Layout, which has no shortcut row.
+pub const FORK_LAYOUT_TITLE: &str = "Fork Layout";
 /// View > Expand Diff, which has no shortcut row.
 pub const EXPAND_DIFF_TITLE: &str = "Expand Diff";
 
@@ -400,6 +406,7 @@ fn edit_menu() -> Menu {
 fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
+    let fork = titled(FORK_LAYOUT_TITLE, ToggleForkLayout).checked(state.fork_layout);
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
     let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
     Menu::new("View").items(
@@ -413,6 +420,7 @@ fn view_menu(state: &MenuState) -> Menu {
             Some(MenuItem::separator()),
             hidden,
             Some(wrap),
+            Some(fork),
             Some(expand),
             all_branches,
             Some(MenuItem::separator()),
@@ -541,6 +549,7 @@ mod tests {
             home: "/Users/me".to_owned(),
             shows_hidden_files: false,
             wraps_lines: false,
+            fork_layout: false,
             diff_expanded: false,
             all_branches: false,
             mode: ContentMode::Files,
@@ -571,6 +580,7 @@ mod tests {
             home: "/Users/me".to_owned(),
             shows_hidden_files: false,
             wraps_lines: false,
+            fork_layout: false,
             diff_expanded: false,
             all_branches: false,
             mode: ContentMode::Files,

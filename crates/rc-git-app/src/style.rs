@@ -2,7 +2,7 @@
 //! and no view carries a layout number of its own. Colors are not here: every view resolves
 //! them from the active theme at render, so the window follows the system appearance.
 
-use gpui::{App, Pixels, Rems, px, rems};
+use gpui::{App, Global, Pixels, Rems, px, rems};
 use gpui_component::{ActiveTheme as _, Theme};
 use rc_git_kit::text_zoom::TextZoom;
 
@@ -25,6 +25,21 @@ pub fn pixels(size: Rems, cx: &App) -> Pixels {
 /// Sets every window's rem to `zoom` of [`REM`] and redraws them.
 pub fn apply_text_zoom(zoom: TextZoom, cx: &mut App) {
     Theme::update(cx, |theme| theme.font_size = REM * zoom.scale());
+}
+
+/// Whether View ▸ Fork Layout is on. The shell sets it from the saved preference; absent reads
+/// as off, the preference's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForkLayout(pub bool);
+
+impl Global for ForkLayout {}
+
+impl ForkLayout {
+    /// Whether the Fork layout is on now.
+    #[must_use]
+    pub fn on(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|fork| fork.0)
+    }
 }
 
 /// The horizontal margin inside the sidebar and in the bars across the top of a pane; a
