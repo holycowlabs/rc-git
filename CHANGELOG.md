@@ -13,8 +13,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   again switches it off. It is off by default, and the app remembers the choice.
 - With View ▸ Fork Layout on, the top of the sidebar shows the worktree you are in: its folder
   (tagged "worktree" for a linked worktree), the branch, how many commits it is ahead of and
-  behind its upstream and the remote's main branch, and how many files changed. Click Local
-  Changes to open Changes.
+  behind its upstream and the remote's main branch.
+- With View ▸ Fork Layout on, three rows under the worktree switch the window like Fork's
+  sidebar: Local Changes, with how many files changed, opens Changes, All Commits opens
+  History, and Files opens Files. The row of the view showing is highlighted.
 - With View ▸ Fork Layout on, Changes lists above the diff the commits not pushed to the
   upstream and the commits on the upstream and on the remote's main branch you have not
   pulled yet, with title, author, short hash and date, the newest 50 of each. Click a

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Entity, TestAppContext};
 use rc_git_core::{AheadBehind, DefaultBranch, Head, Oid, RefKind, RefListing};
 use rc_git_guard::actions::UpstreamStatus;
+use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::blocking::blocking;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::fake::{CallGate, FakeRepository, branch, oid};
@@ -17,9 +18,10 @@ use rc_git_kit::platform::host_keys::MemoryHostKeyStore;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
-    AHEAD_BEHIND_SCAN, CommitLine, Comparison, LIST_LIMIT, LocalChanges, StatusRow, UNKNOWN_COUNT,
-    WorktreeInputs, WorktreeStatus, WorktreeStatusModel, count_text, mainline_ref, more_label,
-    not_pulled_from, not_pulled_title, not_pushed_title,
+    AHEAD_BEHIND_SCAN, ALL_COMMITS, CommitLine, Comparison, FILES, LIST_LIMIT, LOCAL_CHANGES,
+    LocalChanges, ModeShortcut, StatusRow, UNKNOWN_COUNT, WorktreeInputs, WorktreeStatus,
+    WorktreeStatusModel, count_text, mainline_ref, mode_shortcuts, more_label, not_pulled_from,
+    not_pulled_title, not_pushed_title,
 };
 
 const HEAD_COMMIT: u8 = 0x11;
@@ -233,6 +235,51 @@ fn a_detached_head_an_incomplete_walk_and_an_unscanned_list_read_as_such() {
         (status.changes.as_str(), status.changes_current),
         (UNKNOWN_COUNT, false)
     );
+}
+
+#[test]
+fn the_shortcuts_carry_the_change_count_and_light_the_mode_shown() {
+    let head = on_branch("feature", oid(HEAD_COMMIT));
+    let status = WorktreeStatus::new(&WorktreeInputs {
+        changes: LocalChanges::Counted {
+            count: 4,
+            complete: true,
+            current: false,
+        },
+        ..inputs(&head, None, None)
+    });
+    let rows = mode_shortcuts(status.as_ref(), ContentMode::History);
+    assert_eq!(
+        rows,
+        [
+            ModeShortcut {
+                mode: ContentMode::Changes,
+                label: LOCAL_CHANGES,
+                count: Some("4".to_owned()),
+                count_current: false,
+                active: false,
+            },
+            ModeShortcut {
+                mode: ContentMode::History,
+                label: ALL_COMMITS,
+                count: None,
+                count_current: false,
+                active: true,
+            },
+            ModeShortcut {
+                mode: ContentMode::Files,
+                label: FILES,
+                count: None,
+                count_current: false,
+                active: false,
+            },
+        ]
+    );
+    let bare: Vec<_> = mode_shortcuts(None, ContentMode::Files)
+        .into_iter()
+        .map(|row| row.mode)
+        .collect();
+    assert_eq!(bare, [ContentMode::History, ContentMode::Files]);
 }
 
 fn repo(head: Head) -> FakeRepository {

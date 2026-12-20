@@ -1,5 +1,5 @@
 //! The Fork layout's worktree status block over the fakes: what it says, that it reads nothing
-//! while the layout is off, and that its Local Changes row opens Changes.
+//! while the layout is off, and that the mode shortcuts under it switch the mode.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,7 +11,9 @@ use rc_git_kit::fake::{FakeActions, FakeRepository, branch, commit_summary, oid}
 use rc_git_kit::guard_actions::UpstreamStatus;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::ForkLayoutPreference;
-use rc_git_kit::worktree_status::{AHEAD_BEHIND_SCAN, LIST_LIMIT, StatusRow, WorktreeStatus};
+use rc_git_kit::worktree_status::{
+    AHEAD_BEHIND_SCAN, ALL_COMMITS, FILES, LIST_LIMIT, LOCAL_CHANGES, StatusRow, WorktreeStatus,
+};
 
 use crate::app::Shell;
 use crate::sidebar::SidebarEvent;
@@ -135,11 +137,39 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
     assert_eq!(not_pulled.more, None);
 
     let sidebar = cx.read(|cx| window.read(cx).sidebar().clone());
-    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::LocalChangesClicked));
-    assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::Changes);
+    let labels = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            sidebar.read(cx).mode_shortcuts(cx).map(|rows| {
+                rows.iter()
+                    .map(|row| (row.label, row.active))
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    assert_eq!(
+        labels(cx),
+        Some(vec![
+            (LOCAL_CHANGES, false),
+            (ALL_COMMITS, false),
+            (FILES, true)
+        ])
+    );
+    for mode in [ContentMode::Changes, ContentMode::History] {
+        sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::ModeClicked(mode)));
+        assert_eq!(cx.read(|cx| window.read(cx).mode()), mode);
+    }
+    assert_eq!(
+        labels(cx),
+        Some(vec![
+            (LOCAL_CHANGES, false),
+            (ALL_COMMITS, true),
+            (FILES, false)
+        ])
+    );
 
     harness.shell.update(cx, Shell::toggle_fork_layout);
     assert_eq!(block(&window, cx), None);
+    assert_eq!(labels(cx), None);
 }
 
 #[gpui::test]

@@ -179,7 +179,7 @@ impl RepoWindow {
                 window,
                 |this, _, event: &SidebarEvent, window, cx| match event {
                     SidebarEvent::BannerClicked => this.toggle_picker(window, cx),
-                    SidebarEvent::LocalChangesClicked => this.switch_mode(ContentMode::Changes, cx),
+                    SidebarEvent::ModeClicked(mode) => this.switch_mode(*mode, cx),
                 },
             ),
             cx.subscribe(&refs, |this, _, event: &RefListEvent, cx| {

@@ -1,6 +1,7 @@
 //! The worktree status block the Fork layout puts at the top of the sidebar in every mode:
-//! the folder, the branch, the upstream and mainline counts, and the changed-file count. What
-//! it says is [`WorktreeStatus`]; this module only draws it.
+//! the folder, the branch, the upstream and mainline counts. Under it sit the mode shortcuts:
+//! Local Changes with the changed-file count, All Commits and Files. What they say is
+//! [`WorktreeStatus`] and [`ModeShortcut`]; this module only draws them.
 
 use std::path::PathBuf;
 
@@ -9,19 +10,18 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 use gpui_component::ActiveTheme;
+use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
 use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
-    LocalChanges, StatusRow, WorktreeInputs, WorktreeStatus, WorktreeStatusModel,
+    LocalChanges, ModeShortcut, StatusRow, WorktreeInputs, WorktreeStatus, WorktreeStatusModel,
 };
 
 use crate::style;
 
 /// The tag beside the folder of a linked worktree.
 pub const LINKED_TAG: &str = "worktree";
-/// The label of the changed-file row.
-pub const LOCAL_CHANGES: &str = "Local Changes";
 
 /// What the block reads besides the browser: set when a repository opens.
 #[derive(Clone, Default)]
@@ -72,16 +72,11 @@ pub fn status(
     })
 }
 
-/// The block for `status`; `on_changes` runs when the changed-file row is clicked.
-pub fn render(
-    status: WorktreeStatus,
-    on_changes: impl Fn(&mut gpui::Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
+/// The block for `status`.
+pub fn render(status: WorktreeStatus, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let foreground = theme.foreground;
-    let hover = theme.list_hover;
     let folder = row()
         .child(
             div()
@@ -107,19 +102,6 @@ pub fn render(
             )
         });
     let branch = row().child(caption(status.branch, foreground));
-    let changes_color = if status.changes_current {
-        foreground
-    } else {
-        muted
-    };
-    let changes = row()
-        .id("worktree-local-changes")
-        .cursor_pointer()
-        .rounded(style::RADIUS)
-        .hover(move |style| style.bg(hover))
-        .child(caption(LOCAL_CHANGES.to_owned(), muted))
-        .child(count(status.changes, changes_color))
-        .on_click(move |_, window, cx| on_changes(window, cx));
     div()
         .id("worktree-status")
         .flex_none()
@@ -137,7 +119,60 @@ pub fn render(
         .when_some(status.mainline, |block, mainline| {
             block.child(comparison(mainline, muted, foreground))
         })
-        .child(changes)
+        .into_any_element()
+}
+
+/// The mode shortcut rows; `on_click` runs with the mode of the row clicked.
+pub fn render_shortcuts(
+    shortcuts: Vec<ModeShortcut>,
+    on_click: impl Fn(ContentMode, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (muted, foreground) = (theme.muted_foreground, theme.foreground);
+    let (hover, active) = (theme.list_hover, theme.list_active);
+    let rows = shortcuts.into_iter().map(|shortcut| {
+        let on_click = on_click.clone();
+        let mode = shortcut.mode;
+        let count_color = if shortcut.count_current {
+            foreground
+        } else {
+            muted
+        };
+        row()
+            .id(SharedString::from(format!(
+                "mode-shortcut-{}",
+                mode.as_str()
+            )))
+            .px(style::ROW_GAP)
+            .cursor_pointer()
+            .rounded(style::RADIUS)
+            .hover(move |style| style.bg(hover))
+            .when(shortcut.active, |row| row.bg(active))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(style::TEXT_BODY)
+                    .text_color(foreground)
+                    .child(shortcut.label),
+            )
+            .when_some(shortcut.count, |row, text| {
+                row.child(count(text, count_color))
+            })
+            .on_click(move |_, _, cx| on_click(mode, cx))
+    });
+    div()
+        .id("mode-shortcuts")
+        .flex_none()
+        .flex()
+        .flex_col()
+        .px(style::MARGIN)
+        .py(style::BAR_PADDING)
+        .border_b(style::HAIRLINE)
+        .border_color(theme.border)
+        .children(rows)
         .into_any_element()
 }
 

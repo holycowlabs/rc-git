@@ -15,6 +15,7 @@ use gpui::{Context, Entity, Subscription, Task};
 use rc_git_core::{AheadBehind, CommitSummary, Head, Oid, RefEntry, RefKind};
 use rc_git_guard::actions::UpstreamStatus;
 
+use crate::back_forward::ContentMode;
 use crate::blocking::blocking;
 use crate::branch_banner::{BranchBanner, Symbol};
 use crate::browser::{BrowserEvent, BrowserModel};
@@ -186,6 +187,53 @@ impl WorktreeStatus {
             changes_current,
         })
     }
+}
+
+/// The label of the shortcut row that opens Changes.
+pub const LOCAL_CHANGES: &str = "Local Changes";
+/// The label of the shortcut row that opens History.
+pub const ALL_COMMITS: &str = "All Commits";
+/// The label of the shortcut row that opens Files.
+pub const FILES: &str = "Files";
+
+/// One of the rows under the worktree status block that switch the window's mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModeShortcut {
+    /// The mode a click shows.
+    pub mode: ContentMode,
+    /// What the row says.
+    pub label: &'static str,
+    /// The changed-file count beside Local Changes, `None` on the other rows.
+    pub count: Option<String>,
+    /// Whether the count is the current state of disk; a stale one shows muted.
+    pub count_current: bool,
+    /// Whether the window shows this row's mode now.
+    pub active: bool,
+}
+
+/// The shortcut rows, top to bottom, with `active` the window's mode. `status` is the
+/// worktree status block; without one (a bare repository) there is no Local Changes row.
+#[must_use]
+pub fn mode_shortcuts(status: Option<&WorktreeStatus>, active: ContentMode) -> Vec<ModeShortcut> {
+    let row = |mode, label| ModeShortcut {
+        mode,
+        label,
+        count: None,
+        count_current: false,
+        active: mode == active,
+    };
+    let changes = status.map(|status| ModeShortcut {
+        count: Some(status.changes.clone()),
+        count_current: status.changes_current,
+        ..row(ContentMode::Changes, LOCAL_CHANGES)
+    });
+    changes
+        .into_iter()
+        .chain([
+            row(ContentMode::History, ALL_COMMITS),
+            row(ContentMode::Files, FILES),
+        ])
+        .collect()
 }
 
 fn branch_line(head: Option<&Head>) -> String {
