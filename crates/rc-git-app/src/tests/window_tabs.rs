@@ -281,6 +281,26 @@ fn fork_layout_tabs_fill_the_strip_with_centered_titles(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn fork_layout_lays_the_content_flat_to_the_window_edges(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    let tabs = windows(&harness, cx);
+    let gaps = |cx: &mut TestAppContext| {
+        let mut visual = drawn(&tabs[0], cx);
+        let card = visual.debug_bounds("content-card").unwrap();
+        let window = visual.update(|window, _| window.viewport_size());
+        (
+            f32::from(window.width - card.right()),
+            f32::from(window.height - card.bottom()),
+        )
+    };
+    let inset = f32::from(style::CARD_INSET);
+    assert_eq!(gaps(cx), (inset, inset), "off: a card inside a margin");
+    cx.update(|cx| cx.set_global(style::ForkLayout(true)));
+    assert_eq!(gaps(cx), (0., 0.));
+}
+
+#[gpui::test]
 fn a_lone_window_draws_its_one_tab_with_the_fork_layout_on(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", repo())]);
     open_settled(&harness, cx, "/repo/a");

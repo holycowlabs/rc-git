@@ -60,6 +60,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, window tabs share the whole width of a slimmer tab strip with
   their titles centered, as in Fork and Safari, instead of sitting in narrow boxes on the left.
+
+- With View ▸ Fork Layout on, the content area runs flat to the window's right and bottom edges
+  instead of floating as a rounded card, with one thin line between it and the sidebar, as in
+  Finder and Fork.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
