@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Runs scripts/notary-audit.sh with fake xcrun and gh on PATH: a history whose submissions all
-# match a release tag passes, and any other submission fails the audit.
+# Runs scripts/notary-audit.sh with fake xcrun and gh on PATH: accepted submissions whose ids
+# some release's notes name pass, any other accepted one fails the audit whatever its name, and
+# rejected ones are only listed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 base="$ROOT/build/tests/notary-audit"
 mkdir -p "$base"
 sandbox="$(mktemp -d "$base/run.XXXXXX")"
-trap 'rm -r "$sandbox"' EXIT
+trap 'rm -rf "$sandbox"' EXIT
 
 failures=0
 fail() {
@@ -23,37 +24,43 @@ cat "$sandbox/history.json"
 EOF
 cat >"$bin/gh" <<'EOF'
 #!/usr/bin/env bash
-printf 'v0.1.5\nv0.1.9\n'
+printf 'Notes.\nSigned with Developer ID team `AB12CD34EF` and notarized by Apple\n(notarization `sub-1`).\n'
+printf 'Other notes.\n(notarization `sub-2`).\n'
 EOF
 chmod +x "$bin/xcrun" "$bin/gh"
 
-audit() {
-  NOTARY_KEY_PATH=/dev/null NOTARY_KEY_ID=k NOTARY_ISSUER_ID=i PATH="$bin:$PATH" \
-    /bin/bash "$ROOT/scripts/notary-audit.sh"
+audit() { PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh"; }
+entry() {
+  printf '{"name":"%s","id":"%s","status":"%s","createdDate":"2026-12-01"}' "$1" "$2" "${3:-Accepted}"
 }
-entry() { printf '{"name":"%s","id":"%s","status":"Accepted","createdDate":"2026-12-01"}' "$1" "$2"; }
+history() {
+  local IFS=,
+  printf '{"history":[%s]}' "$*" >"$sandbox/history.json"
+}
 
-printf '{"history":[%s,%s]}' "$(entry RCGit-0.1.5.zip a)" "$(entry RCGit-0.1.9.zip b)" \
-  >"$sandbox/history.json"
+history "$(entry RCGit-0.1.5.zip sub-1)" "$(entry RCGit-0.1.9.zip sub-2)" \
+  "$(entry RCGit-0.1.9.zip sub-0 Invalid)"
 if ! out="$(audit 2>&1)"; then fail "known submissions failed the audit: $out"; fi
-[[ $out == *"2 submission(s), 0 no release tag accounts for"* ]] || fail "clean audit said: $out"
+[[ $out == *"3 submission(s); 0 accepted one(s)"* ]] || fail "clean audit said: $out"
+[[ $out == *"rejected  "*"(sub-0)"* ]] || fail "a rejected submission not listed: $out"
 
-for stranger in RCGit-0.1.7.zip submit.zip RCGit-0.1.5.zip.evil; do
-  printf '{"history":[%s,%s]}' "$(entry RCGit-0.1.5.zip a)" "$(entry "$stranger" c)" \
-    >"$sandbox/history.json"
-  if out="$(audit 2>&1)"; then fail "stranger $stranger passed the audit: $out"; fi
-  [[ $out == *"STRANGER"*"$stranger (c)"* ]] || fail "stranger $stranger not named: $out"
-done
+# A thief names the upload after a real release; only the id counts.
+history "$(entry RCGit-0.1.5.zip sub-1)" "$(entry RCGit-0.1.5.zip sub-evil)"
+if out="$(audit 2>&1)"; then fail "a stranger named like a release passed: $out"; fi
+[[ $out == *"STRANGER  "*"(sub-evil)"* ]] || fail "stranger not named: $out"
 
-printf '{"history":[]}' >"$sandbox/history.json"
+# An id that only appears inside another id does not count as named.
+history "$(entry x.zip sub)"
+if out="$(audit 2>&1)"; then fail "a prefix of a recorded id passed: $out"; fi
+
+history
 if ! out="$(audit 2>&1)"; then fail "an empty history failed: $out"; fi
 
 printf '{"error":"unauthorized"}' >"$sandbox/history.json"
 if out="$(audit 2>&1)"; then fail "a history with no list passed: $out"; fi
 
-if NOTARY_KEY_ID=k NOTARY_ISSUER_ID=i PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh" \
-  >/dev/null 2>&1; then
-  fail "a missing NOTARY_KEY_PATH passed"
+if PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh" extra >/dev/null 2>&1; then
+  fail "an argument was accepted"
 fi
 
 if [[ $failures -gt 0 ]]; then

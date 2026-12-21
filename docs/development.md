@@ -62,7 +62,8 @@ dev app.
 `--release` refuses a checkout with any change, untracked files included, and stamps no
 checkout, so a released bundle never offers Rebuild and Relaunch. It signs with the identity
 `RCGIT_SIGN_IDENTITY` names and refuses to start without one, unless `--unsigned` leaves the
-bundle for a later signing step (the release workflow signs in a job that builds nothing).
+bundle for a later signing step: the release workflow builds unsigned, and
+`scripts/sign-release.sh` signs on the maintainer's Mac.
 `scripts/tests/build-app.test.sh` checks both channels with a fake `cargo` and `codesign`. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
@@ -284,10 +285,11 @@ RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
 
 ## Releases
 
-A release is the tagged commit built by `.github/workflows/release.yml`, signed, notarized and
-published as `RCGit-<version>.zip` on GitHub Releases. Released copies update themselves from
-there; a dev bundle never does (it rebuilds from its checkout). `docs/safety.md`, "Release
-signing", has the threat model and the incident runbook.
+A release is the tagged commit, built and attested by `.github/workflows/release.yml`, then
+signed, notarized and published from the maintainer's Mac by `scripts/sign-release.sh`. No
+Apple key is ever on GitHub. Released copies update themselves from GitHub releases; a dev
+bundle never does (it rebuilds from its checkout). `docs/safety.md`, "Release signing", has the
+threat model and the incident runbook.
 
 ### One-time setup
 
@@ -296,29 +298,23 @@ In this order, by the maintainer:
 1. Enroll in the Apple Developer Program with a dedicated Apple Account: Individual puts your
    legal name on the certificate, Organization the company name (needs a D-U-N-S number). Give
    the account a unique password and two hardware security keys, one kept offline.
-2. Create a Developer ID Application certificate for CI only, from a CSR made on your Mac.
-   Export it as a `.p12` with a long random password, store both in your password manager,
-   and delete the file.
-3. In App Store Connect, create a Team API key with the Developer role for releases, and a
-   second one for the weekly audit. Store each `.p8` and delete the downloads.
-4. Run `scripts/secure-repo.sh --apply` as a repository admin, then `--check`: tag rulesets,
-   immutable releases, the `release` and `notary-audit` environments, secret scanning and push
-   protection, private vulnerability reporting, a read-only workflow token.
-5. Add the secrets, scoped to each environment and never to the repository:
+2. Create a Developer ID Application certificate from a CSR made in Keychain Access on this
+   Mac, so its private key is made in your login keychain. Export a backup `.p12` with a long
+   random password into your password manager, then delete the file.
+3. In App Store Connect, create a Team API key with the Developer role, and store it as a
+   notarytool profile; delete the downloaded `.p8` after keeping a copy in your password
+   manager:
 
    ```sh
-   gh secret set DEVELOPER_ID_P12 --env release < <(base64 -i id.p12)
-   gh secret set DEVELOPER_ID_P12_PASSWORD --env release
-   gh secret set NOTARY_KEY_P8 --env release < AuthKey_RELEASE.p8
-   gh secret set NOTARY_KEY_ID --env release
-   gh secret set NOTARY_ISSUER_ID --env release
-   gh variable set APPLE_TEAM_ID --env release --body <TEAMID>
-   gh secret set NOTARY_AUDIT_KEY_P8 --env notary-audit < AuthKey_AUDIT.p8
-   gh secret set NOTARY_AUDIT_KEY_ID --env notary-audit
-   gh secret set NOTARY_ISSUER_ID --env notary-audit
+   xcrun notarytool store-credentials rc-git-notary \
+     --key AuthKey_XXXXXXXXXX.p8 --key-id XXXXXXXXXX --issuer <issuer-uuid>
    ```
 
-   A command without input prompts for the value, so it never lands in shell history.
+4. Set `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` to your team id, through a
+   pull request like any other change.
+5. Run `scripts/secure-repo.sh --apply` as a repository admin, then `--check`: tag rulesets,
+   immutable releases, secret scanning and push protection, private vulnerability reporting, a
+   read-only workflow token, and no Apple key among the Actions secrets.
 
 ### Cutting a release
 
@@ -327,9 +323,12 @@ git fetch origin
 scripts/release-version.sh origin/master    # e.g. 0.1.912
 git tag -s v0.1.912 origin/master -m "rc-git 0.1.912"
 git push origin v0.1.912
+# wait for the "Release build" run to pass, then:
+scripts/sign-release.sh v0.1.912
 ```
 
-The tag must be `v` plus that version, on a commit on `master`, or the build job stops. The
-publish job then waits for your approval under the run's **Review deployments**. The notes are
-the `CHANGELOG.md` entries the previous release lacked (`scripts/release-notes.sh`), followed by
-how to verify the zip.
+The tag must be `v` plus that version, on a commit on `master`, or the build stops.
+`sign-release.sh` leaves a draft release with notes from `CHANGELOG.md` (the entries the
+previous release lacked, `scripts/release-notes.sh`) and how to verify the zip; review it on
+GitHub and publish it with the command it prints, or pass `--publish`. Run
+`scripts/notary-audit.sh` now and then: it fails on a notarization you did not make.

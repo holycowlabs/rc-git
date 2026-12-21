@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Lists the team's notarization submissions and fails on any that no release tag accounts for.
-# A submission rc-git's own pipeline makes is named RCGit-<version>.zip (scripts/sign-release.sh)
-# and has a v<version> tag; anything else was submitted with the team's notary access by
-# someone or something else, which is the first sign of a leaked key (docs/safety.md, "Release
-# signing", incident runbook).
+# Lists the team's notarization submissions and fails on any accepted one that no release
+# accounts for. scripts/sign-release.sh writes each accepted submission's id into its release's
+# notes ("notarization `<id>`"); an accepted submission whose id is in no release's notes was
+# made with the team's notary access by someone or something else, the first sign of a leaked
+# key (docs/safety.md, "Release signing", incident runbook). A submission's name is chosen by
+# whoever submits, so it proves nothing and is only shown.
 #
-#   scripts/notary-audit.sh [owner/repo]
+#   scripts/notary-audit.sh
 #
-# Needs NOTARY_KEY_PATH, NOTARY_KEY_ID and NOTARY_ISSUER_ID, like sign-release.sh, and gh
-# signed in or GH_TOKEN set to read the repository's tags.
+# Runs on the maintainer's Mac, with the notarytool keychain profile sign-release.sh uses
+# (default rc-git-notary, or RCGIT_NOTARY_PROFILE) and gh signed in.
 set -euo pipefail
 
-repo="${1:-holycowlabs/rc-git}"
-for name in NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID; do
-  if [ -z "${!name:-}" ]; then
-    echo "error: $name is unset" >&2
-    exit 2
-  fi
-done
+REPO="${RCGIT_RELEASE_REPO:-holycowlabs/rc-git}"
+PROFILE="${RCGIT_NOTARY_PROFILE:-rc-git-notary}"
+if [ $# -ne 0 ]; then
+  echo "usage: notary-audit.sh" >&2
+  exit 2
+fi
 
 work="$(mktemp -d)"
-trap 'rm -r "$work"' EXIT
-xcrun notarytool history --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" \
-  --issuer "$NOTARY_ISSUER_ID" --output-format json >"$work/history.json"
-gh api "repos/$repo/tags" --paginate --jq '.[].name' >"$work/tags"
+trap 'rm -rf "$work"' EXIT
+xcrun notarytool history --keychain-profile "$PROFILE" --output-format json >"$work/history.json"
+gh api "repos/$REPO/releases" --paginate --jq '.[].body' >"$work/bodies"
 
 count="$(plutil -extract history raw "$work/history.json")" || {
   echo "error: notarytool history returned no history list" >&2
@@ -32,14 +31,15 @@ count="$(plutil -extract history raw "$work/history.json")" || {
 }
 strangers=0
 for ((i = 0; i < count; i++)); do
-  field() { plutil -extract "history.$i.$1" raw "$work/history.json" 2>/dev/null || echo "?"; }
-  name="$(field name)"
-  line="$(field createdDate) $(field status) $name ($(field id))"
-  version=""
-  if [[ $name =~ ^RCGit-([0-9]+\.[0-9]+\.[0-9]+)\.zip$ ]]; then
-    version="${BASH_REMATCH[1]}"
-  fi
-  if [ -n "$version" ] && grep -Fx "v$version" "$work/tags" >/dev/null; then
+  id="$(plutil -extract "history.$i.id" raw "$work/history.json" 2>/dev/null)" || id=""
+  status="$(plutil -extract "history.$i.status" raw "$work/history.json" 2>/dev/null)" || status="?"
+  name="$(plutil -extract "history.$i.name" raw "$work/history.json" 2>/dev/null)" || name="?"
+  created="$(plutil -extract "history.$i.createdDate" raw "$work/history.json" 2>/dev/null)" ||
+    created="?"
+  line="$created $status $name (${id:-no id})"
+  if [ "$status" != Accepted ]; then
+    echo "rejected  $line"
+  elif [ -n "$id" ] && grep -F "notarization \`$id\`" "$work/bodies" >/dev/null; then
     echo "ok        $line"
   else
     echo "STRANGER  $line"
@@ -47,9 +47,9 @@ for ((i = 0; i < count; i++)); do
   fi
 done
 
-echo "$count submission(s), $strangers no release tag accounts for"
+echo "$count submission(s); $strangers accepted one(s) no release accounts for"
 if [ "$strangers" -gt 0 ]; then
-  echo "error: unexplained notarization submissions; follow the incident runbook in" \
-    "docs/safety.md, \"Release signing\"" >&2
+  echo "error: unexplained notarization; follow the incident runbook in docs/safety.md," \
+    "\"Release signing\"" >&2
   exit 1
 fi
