@@ -123,13 +123,15 @@ impl ChangeListView {
         Self::request(ChangesRequest::Discard(paths), cx);
     }
 
-    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_row(&self, index: usize, focused: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(row) = self.rows.get(index) else {
             return div().into_any_element();
         };
+        let fork = style::ForkLayout::on(cx);
         let theme = cx.theme();
         let tick = self.model.read(cx).row_tick(&row.node);
         let selected = self.selected.contains(&row.key);
+        let lit = fork && selected && focused;
         let depth = f32::from(u16::try_from(row.depth).unwrap_or(u16::MAX));
         let indent = style::MARGIN + style::FOLDER_INDENT * depth;
         let disclosure = row.node.is_folder().then(|| {
@@ -176,10 +178,7 @@ impl ChangeListView {
             .pr(style::ROW_GAP)
             .rounded(style::RADIUS)
             .text_size(style::TEXT_CAPTION)
-            .when(selected, |row| row.bg(theme.list_active))
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(theme.list_hover))
-            })
+            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
             .children(disclosure)
             .child(
                 div()
@@ -201,7 +200,7 @@ impl ChangeListView {
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_color(name_color)
+                    .when(!lit, |name| name.text_color(name_color))
                     .child(SharedString::from(row.node.name.clone())),
             )
             .on_mouse_down(
@@ -232,6 +231,7 @@ impl ChangeListView {
         let theme = cx.theme();
         div()
             .id("change-list")
+            .debug_selector(|| "change-list".to_owned())
             .track_focus(&self.focus)
             .relative()
             .flex_1()
@@ -243,10 +243,11 @@ impl ChangeListView {
                 uniform_list(
                     "change-rows",
                     self.rows.len(),
-                    cx.processor(|this, range: Range<usize>, _window, cx| {
+                    cx.processor(|this, range: Range<usize>, window, cx| {
+                        let focused = this.focus.is_focused(window);
                         let mut rows = Vec::with_capacity(range.len());
                         for index in range {
-                            rows.push(this.render_row(index, cx));
+                            rows.push(this.render_row(index, focused, cx));
                         }
                         rows
                     }),

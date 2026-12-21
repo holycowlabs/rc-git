@@ -23,7 +23,6 @@ use rc_git_kit::history_text::{
     ListSource, author_color_index, author_initials, history_error_label, list_placeholder,
     scope_label, search_progress, short_hash, skipped_branches_label,
 };
-use rc_git_kit::layout_policy::HistoryColumns;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
 use rc_git_kit::uncommitted_row;
 
@@ -345,20 +344,20 @@ impl HistoryPane {
                 uniform_list(
                     "commits",
                     count,
-                    cx.processor(|this, range: Range<usize>, _window, cx| {
+                    cx.processor(|this, range: Range<usize>, window, cx| {
                         this.built_rows.set(this.built_rows.get() + range.len());
+                        let focused = this.list_focus.is_focused(window);
                         let uncommitted = this.uncommitted_count(cx);
                         let extra = usize::from(uncommitted.is_some());
                         this.page_if_near_end(range.end.saturating_sub(extra), cx);
-                        let columns = this.columns.current();
                         let mut rows = Vec::with_capacity(range.len());
                         for index in range {
                             match (index.checked_sub(extra), &uncommitted) {
                                 (Some(commit), _) => {
-                                    rows.push(this.render_row(commit, extra > 0, columns, cx));
+                                    rows.push(this.render_row(commit, extra > 0, focused, cx));
                                 }
                                 (None, Some(_)) => {
-                                    rows.push(this.render_uncommitted_row(cx));
+                                    rows.push(this.render_uncommitted_row(focused, cx));
                                 }
                                 (None, None) => {}
                             }
@@ -449,7 +448,8 @@ impl HistoryPane {
 
     /// The Uncommitted Changes row over `HEAD`'s commit: a ring in `HEAD`'s lane and the
     /// label, its other columns empty. A click opens the working tree's files in the detail.
-    fn render_uncommitted_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// `focused`: whether the list has focus, so a selected row draws the selection fill.
+    fn render_uncommitted_row(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let graph_row = model
             .graph_rows()
@@ -457,8 +457,10 @@ impl HistoryPane {
             .map(|head| uncommitted_row::graph_rows(head).0);
         let width = graph::width(model.graph_max_lane_count());
         let selected = self.worktree_open();
+        let lit = selected && focused && style::ForkLayout::on(cx);
         let types = self.uncommitted_types(cx);
         let theme = cx.theme();
+        let title = if lit { gpui::white() } else { theme.foreground };
         let label = div()
             .flex_1()
             .min_w_0()
@@ -470,17 +472,17 @@ impl HistoryPane {
                 div()
                     .flex_none()
                     .text_size(style::TEXT_BODY)
-                    .text_color(theme.foreground)
+                    .text_color(title)
                     .child(uncommitted_row::TITLE),
             )
             .children(
                 types
                     .chips
                     .into_iter()
-                    .map(|(kind, files)| type_chip(format!("{kind} {files}"), theme)),
+                    .map(|(kind, files)| type_chip(format!("{kind} {files}"), lit, theme)),
             )
             .when(types.more > 0, |label| {
-                label.child(type_chip(format!("+{} more", types.more), theme))
+                label.child(type_chip(format!("+{} more", types.more), lit, theme))
             });
         div()
             .id("uncommitted-row")
@@ -492,10 +494,7 @@ impl HistoryPane {
             .pr(style::MARGIN)
             .overflow_hidden()
             .whitespace_nowrap()
-            .when(selected, |row| row.bg(theme.list_active))
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(theme.list_hover))
-            })
+            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
             .map(|row| match graph_row {
                 Some(graph_row) => row.child(graph::hollow_cell(graph_row, width)),
                 None => row.pl(style::MARGIN),
@@ -508,17 +507,19 @@ impl HistoryPane {
             .into_any_element()
     }
 
-    /// Commit `index`'s row; `joined` draws the line up to the Uncommitted Changes row above.
+    /// Commit `index`'s row; `joined` draws the line up to the Uncommitted Changes row above,
+    /// `focused` says the list has focus, so a selected row draws the selection fill.
     fn render_row(
         &self,
         index: usize,
         joined: bool,
-        columns: HistoryColumns,
+        focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(commit) = self.displayed(cx).get(index).cloned() else {
             return div().into_any_element();
         };
+        let columns = self.columns.current();
         let model = self.model.read(cx);
         let selected = model.diff_commit().map(|open| open.oid) == Some(commit.oid);
         let graph_row = model.graph_rows().get(index).map(|row| {
@@ -543,9 +544,10 @@ impl HistoryPane {
             .font_family(style::MONOSPACE_FONT)
             .child(SharedString::from(short_hash(&commit.oid)));
         let author = author_cell(&commit.author_name, columns.author, fork, cx);
+        let lit = fork && selected && focused;
         let theme = cx.theme();
         let badges = model.row_badges(commit.oid);
-        let subject = subject_cell(badges, &commit.title, fork, theme);
+        let subject = subject_cell(badges, &commit.title, fork, lit, theme);
         let width = graph::width(lanes);
         let weak = cx.entity().downgrade();
         let menu_commit = commit.clone();
@@ -562,10 +564,7 @@ impl HistoryPane {
             .whitespace_nowrap()
             .text_size(style::TEXT_CAPTION)
             .text_color(theme.muted_foreground)
-            .when(selected, |row| row.bg(theme.list_active))
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(theme.list_hover))
-            })
+            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
             .when(graphed, |row| match graph_row {
                 Some(graph_row) => row.child(graph::cell(graph_row, width)),
                 None => row.child(graph::empty(width)),
@@ -618,7 +617,14 @@ pub fn now() -> i64 {
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
 }
 
-fn type_chip(text: String, theme: &gpui_component::Theme) -> gpui::Div {
+/// A badge on a selected, focused row: white text on a faint white fill.
+fn lit_badge(badge: gpui::Div) -> gpui::Div {
+    badge
+        .bg(gpui::white().opacity(crate::theme::SELECTED_BADGE_FILL))
+        .text_color(gpui::white())
+}
+
+fn type_chip(text: String, lit: bool, theme: &gpui_component::Theme) -> gpui::Div {
     div()
         .debug_selector(|| "type-chip".to_owned())
         .flex_none()
@@ -627,15 +633,21 @@ fn type_chip(text: String, theme: &gpui_component::Theme) -> gpui::Div {
         .h(style::FORK_BADGE_HEIGHT)
         .px(style::FORK_BADGE_INSET)
         .rounded(style::FORK_BADGE_RADIUS)
-        .bg(theme.muted)
         .text_size(style::TEXT_FORK_BADGE)
-        .text_color(theme.muted_foreground)
+        .map(|chip| {
+            if lit {
+                lit_badge(chip)
+            } else {
+                chip.bg(theme.muted).text_color(theme.muted_foreground)
+            }
+        })
         .child(SharedString::from(text))
 }
 
 fn ref_badge(
     badge: &RefBadge,
     fork: bool,
+    lit: bool,
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
     let color = match badge.kind {
@@ -662,8 +674,13 @@ fn ref_badge(
                     .rounded(style::BADGE_RADIUS)
             }
         })
-        .bg(color.opacity(style::BADGE_TINT))
-        .text_color(color)
+        .map(|badge| {
+            if lit {
+                lit_badge(badge)
+            } else {
+                badge.bg(color.opacity(style::BADGE_TINT)).text_color(color)
+            }
+        })
         .child(SharedString::from(badge.label.clone()))
 }
 
@@ -706,6 +723,7 @@ fn subject_cell(
     badges: &[RefBadge],
     title: &str,
     fork: bool,
+    lit: bool,
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
     let badged = fork && !badges.is_empty();
@@ -720,7 +738,11 @@ fn subject_cell(
         } else {
             style::SEGMENT_INSET * 2.
         })
-        .children(badges.iter().map(|badge| ref_badge(badge, fork, theme)))
+        .children(
+            badges
+                .iter()
+                .map(|badge| ref_badge(badge, fork, lit, theme)),
+        )
         .child(
             div()
                 .when(badged, |title| {
@@ -731,7 +753,7 @@ fn subject_cell(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(style::TEXT_BODY)
-                .text_color(theme.foreground)
+                .text_color(if lit { gpui::white() } else { theme.foreground })
                 .child(SharedString::from(title.to_owned())),
         )
 }

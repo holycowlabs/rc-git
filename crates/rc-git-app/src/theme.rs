@@ -1,7 +1,7 @@
 //! The app's own light and dark themes, embedded from `assets/theme.json` and installed over
 //! gpui-component's defaults at launch. Views still read every color from `cx.theme()`; this
-//! module only decides which colors the theme holds, plus the one text tone the theme has no
-//! field of its own for.
+//! module only decides which colors the theme holds, plus the text tone and the selection fill
+//! the theme has no field of its own for.
 
 use std::rc::Rc;
 
@@ -94,6 +94,40 @@ pub fn tertiary(cx: &App) -> Hsla {
 pub fn tertiary_of(theme: &Theme) -> Hsla {
     theme.table_head_foreground
 }
+
+/// A selected row's fill in a focused list while View ▸ Fork Layout is on: macOS's
+/// `selectedContentBackgroundColor` with the default blue accent. Text on it is white.
+#[must_use]
+pub fn selection_fill(theme: &Theme) -> Hsla {
+    if theme.mode.is_dark() {
+        gpui::rgb(0x00_58_d0).into()
+    } else {
+        gpui::rgb(0x00_63_e1).into()
+    }
+}
+
+/// A list row's background: [`selection_fill`] with white text when `lit` (selected in a
+/// focused list, Fork layout), the grey selection when only `selected`, else the hover tint.
+pub fn row_fill(
+    row: gpui::Stateful<gpui::Div>,
+    selected: bool,
+    lit: bool,
+    theme: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    use gpui::{InteractiveElement as _, Styled as _};
+    if lit {
+        row.debug_selector(|| "selection-fill".to_owned())
+            .bg(selection_fill(theme))
+            .text_color(gpui::white())
+    } else if selected {
+        row.bg(theme.list_active)
+    } else {
+        row.hover(|style| style.bg(theme.list_hover))
+    }
+}
+
+/// A badge's fill on [`selection_fill`]: white, faint enough that the row's blue shows through.
+pub const SELECTED_BADGE_FILL: f32 = 0.22;
 
 #[cfg(test)]
 mod tests {

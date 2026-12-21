@@ -894,6 +894,44 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
+    cx: &mut TestAppContext,
+) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let click_first_row = |visual: &mut VisualTestContext| {
+        let header = visual.debug_bounds("commit-header").unwrap();
+        let row = header.center() + gpui::point(gpui::px(0.), header.size.height);
+        visual.simulate_click(row, gpui::Modifiers::none());
+        visual.run_until_parked();
+    };
+    click_first_row(&mut visual);
+    assert!(
+        visual.debug_bounds("selection-fill").is_none(),
+        "off: the selection stays grey"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    click_first_row(&mut visual);
+    assert!(
+        visual.debug_bounds("selection-fill").is_some(),
+        "the clicked row is selected in the focused list"
+    );
+    visual.dispatch_action(SearchCommits);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("selection-fill").is_none(),
+        "the search field took focus, so the selection turns grey"
+    );
+}
+
+#[gpui::test]
 fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
     let fake = two_file_commit_repo();
     {
