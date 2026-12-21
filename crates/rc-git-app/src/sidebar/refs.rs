@@ -502,8 +502,8 @@ impl RefListView {
                 .text_color(theme.foreground);
         }
         if look.clickable() {
-            element = element
-                .hover(|style| style.bg(theme.list_hover))
+            let fork = style::ForkLayout::on(cx) && !self.picker;
+            element = crate::theme::row_hover(element, fork, theme.list_hover)
                 .on_click(cx.listener(move |this, event, _, cx| this.clicked(index, event, cx)))
                 .on_mouse_down(
                     MouseButton::Right,

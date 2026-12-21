@@ -148,7 +148,7 @@ impl PullRequestSection {
             .px(style::MARGIN)
             .py(px(4.))
             .cursor_pointer()
-            .hover(|style| style.bg(theme.list_hover))
+            .map(|row| crate::theme::row_hover(row, style::ForkLayout::on(cx), theme.list_hover))
             .child(
                 div()
                     .w(style::ICON_SIZE)

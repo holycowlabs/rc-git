@@ -111,7 +111,7 @@ impl StatusPage {
             .h(style::FORK_ROW_HEIGHT)
             .px(style::MARGIN)
             .cursor_pointer()
-            .hover(move |style| style.bg(hover))
+            .map(|row| crate::theme::row_hover(row, true, hover))
             .child(
                 Icon::new(icon(glyph))
                     .size(style::ICON_SIZE)

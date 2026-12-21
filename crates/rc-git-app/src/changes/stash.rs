@@ -49,6 +49,7 @@ impl ChangeListView {
             return placeholder(SharedString::from(message.clone()), cx).into_any_element();
         }
         let picked = model.selected_stash_index();
+        let fork = style::ForkLayout::on(cx);
         let theme = cx.theme();
         let mut rows = div().flex().flex_col();
         for (index, entry) in model.stashes().iter().enumerate() {
@@ -63,7 +64,7 @@ impl ChangeListView {
                     .whitespace_nowrap()
                     .text_size(style::TEXT_CAPTION)
                     .when(picked == Some(index), |row| row.bg(theme.list_active))
-                    .hover(|style| style.bg(theme.list_hover))
+                    .map(|row| crate::theme::row_hover(row, fork, theme.list_hover))
                     .child(SharedString::from(stash_label(entry)))
                     .tooltip(move |window, cx| Tooltip::new(oid.clone()).build(window, cx))
                     .on_mouse_down(

@@ -972,6 +972,25 @@ fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn fork_layout_drops_the_row_hover_tint(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    rows_shown(&window, &mut visual, cx);
+    assert!(
+        visual.debug_bounds("row-hover").is_some(),
+        "off: rows tint under the pointer"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("row-hover").is_none());
+}
+
+#[gpui::test]
 fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {

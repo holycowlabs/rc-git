@@ -178,7 +178,7 @@ impl ChangeListView {
             .pr(style::ROW_GAP)
             .rounded(style::RADIUS)
             .text_size(style::TEXT_CAPTION)
-            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
+            .map(|row| crate::theme::row_fill(row, selected, lit, fork, theme))
             .children(disclosure)
             .child(
                 div()

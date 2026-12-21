@@ -221,7 +221,7 @@ impl TaskSection {
             .px(style::MARGIN)
             .h(style::row_height(style::SIDEBAR_ROW_HEIGHT, cx))
             .cursor_pointer()
-            .hover(|style| style.bg(theme.list_hover))
+            .map(|row| crate::theme::row_hover(row, style::ForkLayout::on(cx), theme.list_hover))
             .text_size(style::TEXT_BODY)
             .child(
                 Icon::new(icon(glyph))

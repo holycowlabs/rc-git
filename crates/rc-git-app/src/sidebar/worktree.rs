@@ -131,6 +131,7 @@ pub fn render_shortcuts(
     let theme = cx.theme();
     let (muted, foreground) = (theme.muted_foreground, theme.foreground);
     let (hover, active) = (theme.list_hover, theme.list_active);
+    let fork = style::ForkLayout::on(cx);
     let rows = shortcuts.into_iter().map(|shortcut| {
         let on_click = on_click.clone();
         let mode = shortcut.mode;
@@ -147,7 +148,7 @@ pub fn render_shortcuts(
             .px(style::ROW_GAP)
             .cursor_pointer()
             .rounded(style::RADIUS)
-            .hover(move |style| style.bg(hover))
+            .map(|row| crate::theme::row_hover(row, fork, hover))
             .when(shortcut.active, |row| row.bg(active))
             .child(
                 div()
