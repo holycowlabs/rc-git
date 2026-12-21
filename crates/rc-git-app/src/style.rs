@@ -185,6 +185,19 @@ pub fn row_height(height: Rems, cx: &App) -> Rems {
     }
 }
 
+/// The gap between History's columns while View ▸ Fork Layout is on.
+pub const FORK_COLUMN_GAP: Pixels = px(12.);
+
+/// The gap between History's columns: [`ROW_GAP`], or [`FORK_COLUMN_GAP`] while View ▸ Fork
+/// Layout is on.
+pub fn column_gap(cx: &App) -> Pixels {
+    if ForkLayout::on(cx) {
+        FORK_COLUMN_GAP
+    } else {
+        ROW_GAP
+    }
+}
+
 /// A kit size in points as GPUI pixels.
 #[expect(
     clippy::cast_possible_truncation,
@@ -233,6 +246,8 @@ pub const TEXT_FORK_BADGE: Rems = zoomed(11.);
 pub const FORK_BADGE_RADIUS: Pixels = px(3.);
 /// The side padding inside a History badge in the Fork layout.
 pub const FORK_BADGE_INSET: Pixels = px(5.);
+/// The gap between History ref badges in the Fork layout.
+pub const FORK_BADGE_GAP: Pixels = px(3.);
 /// The gap between a History title and the badges beside it in the Fork layout.
 pub const FORK_BADGE_TITLE_GAP: Pixels = px(7.);
 /// A Changes row's status letter, smaller than the name beside it.

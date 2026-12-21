@@ -22,6 +22,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Changed
 
+- With View ▸ Fork Layout on, History's branch and tag labels are slimmer and sit closer
+  together, and the columns have more room between them, closer to Fork.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
