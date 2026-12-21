@@ -1,13 +1,14 @@
-//! The Uncommitted Changes row the Fork layout draws above `HEAD`'s commit in History: whether
-//! it shows, what it says, the graph cells it and `HEAD`'s row draw, and the working tree's
-//! changes as the file list of an open commit lists them.
+//! The Uncommitted Changes row the Fork layout draws right above `HEAD`'s commit in History,
+//! wherever that commit sits in the list: whether it shows, where, what it says, the graph cells
+//! it and `HEAD`'s row draw, and the working tree's changes as the file list of an open commit
+//! lists them.
 //!
 //! The row reads the change list's last scan and nothing else, so it costs no read of its own.
 
 use std::collections::BTreeMap;
 
 use rc_git_core::bstr::ByteSlice;
-use rc_git_core::{ChangeKind, Oid, StatusEntry, TreeChange, WorktreeStatus};
+use rc_git_core::{ChangeKind, StatusEntry, TreeChange, WorktreeStatus};
 
 use crate::commit_graph::{GraphEdge, GraphRow, Phase};
 use crate::worktree_status::{LocalChanges, count_text};
@@ -22,22 +23,19 @@ pub struct RowInputs {
     pub fork: bool,
     /// Whether the list is narrowed: a search, or a path scope.
     pub filtered: bool,
-    /// The first commit the list shows.
-    pub first: Option<Oid>,
-    /// The commit `HEAD` resolves to.
-    pub head: Option<Oid>,
+    /// Where `HEAD`'s commit sits among the loaded commits; `None` when it is not loaded or
+    /// `HEAD` is unborn.
+    pub head_index: Option<usize>,
     /// The change list's last scan.
     pub changes: LocalChanges,
 }
 
 /// How many files changed, `3`, or `None` when the row does not show:
-/// the Fork layout is off, the list is narrowed, it does not start at `HEAD`'s commit, or no
-/// scan has counted a change.
+/// the Fork layout is off, the list is narrowed, `HEAD`'s commit is not loaded, or no scan has
+/// counted a change.
 #[must_use]
 pub fn count(inputs: &RowInputs) -> Option<String> {
-    if !starts_at_head(inputs) {
-        return None;
-    }
+    head_row(inputs)?;
     match inputs.changes {
         LocalChanges::Counted {
             count, complete, ..
@@ -50,23 +48,64 @@ pub fn count(inputs: &RowInputs) -> Option<String> {
 /// `between_scans` (hidden, or its first scan running) and so has no count yet.
 #[must_use]
 pub fn stays_open(inputs: &RowInputs, between_scans: bool) -> bool {
-    count(inputs).is_some() || (between_scans && starts_at_head(inputs))
+    count(inputs).is_some() || (between_scans && head_row(inputs).is_some())
 }
 
-/// Whether the Fork layout is on and the whole list starts at `HEAD`'s commit.
-fn starts_at_head(inputs: &RowInputs) -> bool {
-    inputs.fork && !inputs.filtered && inputs.head.is_some() && inputs.first == inputs.head
+/// The list index the row takes while it shows, the one `HEAD`'s commit had: that commit and
+/// every one after it move down a row.
+#[must_use]
+pub fn row_index(inputs: &RowInputs) -> Option<usize> {
+    count(inputs).and(inputs.head_index)
+}
+
+fn head_row(inputs: &RowInputs) -> Option<usize> {
+    inputs
+        .head_index
+        .filter(|_| inputs.fork && !inputs.filtered)
+}
+
+/// What list row `index` draws with the row at `row_at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListRow {
+    /// The loaded commit at this index.
+    Commit(usize),
+    /// The Uncommitted Changes row.
+    Uncommitted,
+}
+
+/// What list row `index` draws while the row sits at `row_at` (`None`: it does not show).
+#[must_use]
+pub fn list_row(index: usize, row_at: Option<usize>) -> ListRow {
+    match row_at {
+        Some(at) if index == at => ListRow::Uncommitted,
+        Some(at) if index > at => ListRow::Commit(index - 1),
+        _ => ListRow::Commit(index),
+    }
+}
+
+/// The list row of loaded commit `commit` while the row sits at `row_at`.
+#[must_use]
+pub fn list_index(commit: usize, row_at: Option<usize>) -> usize {
+    commit + usize::from(row_at.is_some_and(|at| commit >= at))
 }
 
 /// The graph rows of the row and of `HEAD`'s row under it: the row's dot sits in `HEAD`'s lane
-/// with a line leaving it down, and `HEAD`'s row gains the line coming in from the top.
+/// with a line leaving it down, every lane that enters `HEAD`'s row from the top passes straight
+/// through it, and `HEAD`'s row gains the line coming in from the top.
 #[must_use]
 pub fn graph_rows(head: &GraphRow) -> (GraphRow, GraphRow) {
     let lane = head.commit_lane;
+    let passing = head
+        .edges
+        .iter()
+        .filter(|edge| matches!(edge.phase, Phase::Through | Phase::Into))
+        .map(|edge| GraphEdge::new(edge.from, edge.from, edge.color_index, Phase::Through));
     let row = GraphRow {
         commit_lane: lane,
         color_index: head.color_index,
-        edges: vec![GraphEdge::new(lane, lane, head.color_index, Phase::Out)],
+        edges: passing
+            .chain([GraphEdge::new(lane, lane, head.color_index, Phase::Out)])
+            .collect(),
         is_merge: false,
     };
     let mut joined = head.clone();

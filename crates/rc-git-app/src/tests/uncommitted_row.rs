@@ -236,7 +236,7 @@ fn without_the_fork_layout_history_scans_nothing_and_shows_no_row(cx: &mut TestA
 }
 
 #[gpui::test]
-fn the_row_hides_when_head_is_not_the_first_commit(cx: &mut TestAppContext) {
+fn the_row_hides_while_heads_commit_is_not_listed(cx: &mut TestAppContext) {
     let fake = dirty_repo();
     fake.state().commits.insert(
         oid(MAIN_COMMIT),
@@ -415,4 +415,82 @@ fn the_arrow_keys_move_between_the_row_and_heads_commit(cx: &mut TestAppContext)
     visual.simulate_keystrokes("up");
     visual.run_until_parked();
     assert!(visual.read(|cx| pane.read(cx).worktree_open()));
+}
+
+#[gpui::test]
+fn the_row_sits_right_above_head_under_a_newer_commit(cx: &mut TestAppContext) {
+    let fake = dirty_repo();
+    fake.state().commits.insert(
+        oid(MAIN_COMMIT),
+        vec![
+            commit_summary(commit_oid(9), &[oid(MAIN_COMMIT)], "on a newer branch"),
+            commit_summary(oid(MAIN_COMMIT), &[commit_oid(1)], "newer"),
+            commit_summary(commit_oid(1), &[], "older"),
+        ],
+    );
+    let (harness, window, pane) = open_history(cx, fake, true);
+    wait_until(cx, |cx| count(&pane, cx).is_some());
+    assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), Some(1));
+    let model = cx.read(|cx| window.read(cx).model().clone());
+    let handle = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].handle);
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.update(|window, cx| window.focus(&pane.focus_handle(cx), cx));
+    let open = |visual: &mut VisualTestContext| {
+        visual.read(|cx| model.read(cx).diff_commit().map(|commit| commit.oid))
+    };
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert_eq!(open(&mut visual), Some(commit_oid(9)));
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert!(
+        visual.read(|cx| pane.read(cx).worktree_open()),
+        "the second row is the uncommitted changes"
+    );
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert_eq!(open(&mut visual), Some(oid(MAIN_COMMIT)));
+}
+
+#[gpui::test]
+fn the_arrow_keys_start_from_the_open_row_while_a_scan_hides_it(cx: &mut TestAppContext) {
+    let fake = dirty_repo();
+    fake.state().commits.insert(
+        oid(MAIN_COMMIT),
+        vec![
+            commit_summary(commit_oid(9), &[oid(MAIN_COMMIT)], "on a newer branch"),
+            commit_summary(oid(MAIN_COMMIT), &[commit_oid(1)], "newer"),
+            commit_summary(commit_oid(1), &[], "older"),
+        ],
+    );
+    let (harness, window, pane) = open_history(cx, fake.clone(), true);
+    open_row(cx, &pane);
+    let gate = Arc::new(CallGate::new());
+    fake.state().status_gate = Some(gate.clone());
+    let handle = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].handle);
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    let changes = changes_model(cx, &window);
+    changes.update(cx, |changes, cx| changes.refresh(cx).detach());
+    cx.run_until_parked();
+    assert!(gate.wait_until_arrived(), "the rescan starts");
+    visual.dispatch_action(ShowFiles);
+    visual.run_until_parked();
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), None);
+    assert!(cx.read(|cx| pane.read(cx).worktree_open()));
+    let model = cx.read(|cx| window.read(cx).model().clone());
+    visual.update(|window, cx| window.focus(&pane.focus_handle(cx), cx));
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert_eq!(
+        visual.read(|cx| model.read(cx).diff_commit().map(|commit| commit.oid)),
+        Some(oid(MAIN_COMMIT)),
+        "down from the hidden row opens HEAD's commit, not the top one"
+    );
+    gate.open();
 }

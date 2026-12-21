@@ -574,8 +574,24 @@ impl HistoryPane {
     }
 
     /// The Uncommitted Changes row's count, or `None` while it does not show.
+    #[cfg(test)]
     pub(crate) fn uncommitted_count(&self, cx: &gpui::App) -> Option<String> {
         uncommitted_row::count(&self.row_inputs(cx)?.0)
+    }
+
+    /// The list row the Uncommitted Changes row takes, or `None` while it does not show.
+    pub(crate) fn uncommitted_at(&self, cx: &gpui::App) -> Option<usize> {
+        uncommitted_row::row_index(&self.row_inputs(cx)?.0)
+    }
+
+    /// Where the arrow keys see the row: where it shows, or, while it is open and a scan hides
+    /// it, the index it takes again once the scan counts.
+    pub(super) fn uncommitted_anchor(&self, cx: &gpui::App) -> Option<usize> {
+        let (inputs, between) = self.row_inputs(cx)?;
+        uncommitted_row::row_index(&inputs).or_else(|| {
+            let hidden_open = self.worktree_open() && uncommitted_row::stays_open(&inputs, between);
+            inputs.head_index.filter(|_| hidden_open)
+        })
     }
 
     /// The Uncommitted Changes row's file-type chips, from the change list's last scan.
@@ -610,8 +626,10 @@ impl HistoryPane {
             fork: crate::style::ForkLayout::on(cx),
             filtered: model.search_filter().is_some()
                 || *model.history_scope() != HistoryScope::All,
-            first: model.history().first().map(|commit| commit.oid),
-            head: model.head().and_then(|head| head.target),
+            head_index: model
+                .head()
+                .and_then(|head| head.target)
+                .and_then(|head| model.history().iter().position(|commit| commit.oid == head)),
             changes,
         };
         Some((inputs, between_scans))
