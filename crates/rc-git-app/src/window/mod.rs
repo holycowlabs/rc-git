@@ -995,12 +995,18 @@ impl RepoWindow {
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         div()
+            .debug_selector(|| "content-card".to_owned())
             .size_full()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(style::RADIUS_LG)
-            .border(style::HAIRLINE)
+            .map(|card| {
+                if style::ForkLayout::on(cx) {
+                    card.border_t(style::HAIRLINE).border_l(style::HAIRLINE)
+                } else {
+                    card.rounded(style::RADIUS_LG).border(style::HAIRLINE)
+                }
+            })
             .border_color(theme.border)
             .bg(theme.background)
             .children(Self::render_new_build(cx))
@@ -1190,6 +1196,15 @@ impl RepoWindow {
     }
 }
 
+fn card_margins(area: gpui::Div, collapsed: bool, fork: bool) -> gpui::Div {
+    if fork {
+        return area;
+    }
+    area.pr(style::CARD_INSET)
+        .pb(style::CARD_INSET)
+        .when(collapsed, |area| area.pl(style::CARD_INSET))
+}
+
 /// The main split's divider: nothing at rest, so the sidebar meets the card across the chrome
 /// with no line, and the component's pill while the pointer holds it. The band, cursor and
 /// drag stay the split's.
@@ -1268,6 +1283,7 @@ impl Render for RepoWindow {
         let picker = self.render_picker(tab_bar.is_some(), cx);
         let collapsed = self.layout.collapsed() || self.diff_fills_window(cx);
         let sidebar_width = self.layout.width_pixels();
+        let fork = style::ForkLayout::on(cx);
         let (chrome, foreground) = (cx.theme().sidebar, cx.theme().foreground);
         let card = Self::render_card(notice.map(IntoElement::into_any_element), content, cx);
         let commands = HistoryCommands::of(self, cx);
@@ -1342,9 +1358,7 @@ impl Render for RepoWindow {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .pr(style::CARD_INSET)
-                    .pb(style::CARD_INSET)
-                    .when(collapsed, |area| area.pl(style::CARD_INSET))
+                    .map(|area| card_margins(area, collapsed, fork))
                     .child(
                         quiet_divider(h_resizable("main-split").with_state(&self.split))
                             .child(
