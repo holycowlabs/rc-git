@@ -153,12 +153,18 @@ fn automatic_checks_wait_for_the_delay_and_honor_settings(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(*feed.checks.lock().unwrap(), 0, "nothing before the delay");
     cx.executor().advance_clock(FIRST_CHECK_DELAY);
-    wait_until(cx, |_| *feed.checks.lock().unwrap() == 1);
-    assert_eq!(banner(cx), None, "an automatic up-to-date answer is silent");
-    let state = harness.shell.read_with(cx, |shell, _| {
-        shell.release.as_ref().map(|d| d.state().clone())
+    let state = |cx: &mut TestAppContext| {
+        harness.shell.read_with(cx, |shell, _| {
+            shell.release.as_ref().map(|d| d.state().clone())
+        })
+    };
+    // the feed counts the check before its answer reaches the shell => wait for the answer
+    wait_until(cx, |cx| {
+        !matches!(state(cx), Some(ReleaseState::Checking { .. }))
     });
-    assert_eq!(state, Some(ReleaseState::UpToDate { asked: false }));
+    assert_eq!(*feed.checks.lock().unwrap(), 1);
+    assert_eq!(banner(cx), None, "an automatic up-to-date answer is silent");
+    assert_eq!(state(cx), Some(ReleaseState::UpToDate { asked: false }));
 
     AutomaticChecks::new(settings.clone()).set(false).unwrap();
     cx.executor()
