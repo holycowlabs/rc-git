@@ -12,6 +12,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   "+N more" for the rest. Click it, or move to it with the arrow keys,
   to see the changed files and their diffs under the list without leaving History, under one
   bar that names the change count. Click a commit to go back to it.
+
+- With View ▸ Fork Layout on, History takes Home and End to jump to the first and last loaded
+  commit, Page Up and Page Down to move one screen, and Return to browse the selected commit's
+  files, as a double-click does.
 - rc-git ships as a download: each GitHub release has `RCGit-<version>.zip`, signed with a
   Developer ID and notarized by Apple, so it opens without a Gatekeeper warning.
 - A downloaded copy keeps itself up to date. It checks for a newer release 10 seconds after

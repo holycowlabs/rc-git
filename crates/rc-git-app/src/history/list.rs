@@ -4,9 +4,9 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
-    uniform_list,
+    AnyElement, App, ClickEvent, Context, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
@@ -23,6 +23,7 @@ use rc_git_kit::history_text::{
     ListSource, author_color_index, author_initials, history_error_label, list_placeholder,
     scope_label, search_progress, short_hash, skipped_branches_label,
 };
+use rc_git_kit::picker;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
 use rc_git_kit::uncommitted_row;
 
@@ -448,10 +449,23 @@ impl HistoryPane {
     }
 
     /// Up and Down move the open commit through the list, as the Swift table's selection did.
+    /// In the Fork layout Home and End go to the first and last loaded row, Page Up and Page
+    /// Down move one screen, and Return browses the open commit's files, as a double-click does.
     fn list_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let step: isize = match event.keystroke.key.as_str() {
+        let fork = style::ForkLayout::on(cx);
+        let page = self.page_rows(cx);
+        let delta: isize = match event.keystroke.key.as_str() {
             "up" => -1,
             "down" => 1,
+            "home" if fork => isize::MIN,
+            "end" if fork => isize::MAX,
+            "pageup" if fork => -page,
+            "pagedown" if fork => page,
+            "enter" if fork => {
+                cx.stop_propagation();
+                self.browse_open_commit(cx);
+                return;
+            }
             _ => return,
         };
         let extra = usize::from(self.uncommitted_count(cx).is_some());
@@ -465,13 +479,17 @@ impl HistoryPane {
                 .and_then(|open| displayed.iter().position(|commit| commit.oid == open.oid))
                 .map(|index| index + extra)
         };
-        let next = match current {
-            Some(row) => row.checked_add_signed(step),
-            None => Some(0),
+        let from = if matches!(delta, isize::MIN | isize::MAX) {
+            current.or(Some(0))
+        } else {
+            current
         };
-        let Some(next) = next else {
+        let Some(next) = picker::moved(from, delta, extra + displayed.len()) else {
             return;
         };
+        if current == Some(next) {
+            return;
+        }
         let commit = match next.checked_sub(extra) {
             Some(index) => match displayed.get(index) {
                 Some(commit) => Some(commit.clone()),
@@ -486,6 +504,23 @@ impl HistoryPane {
             Some(commit) => self.select_commit(commit, cx),
             None => self.open_worktree(cx),
         }
+    }
+
+    fn page_rows(&self, cx: &App) -> isize {
+        let row = style::pixels(style::row_height(style::LIST_ROW_HEIGHT, cx), cx);
+        let shown = self
+            .list_scroll
+            .0
+            .borrow()
+            .last_item_size
+            .map(|size| size.item.height);
+        let rows = shown.map_or(1., |height| (height / row).floor()).max(1.);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a screen holds far fewer rows"
+        )]
+        let rows = rows as isize;
+        rows
     }
 
     /// Opens and scrolls to the loaded row of `oid`; nothing when it is not loaded yet.
