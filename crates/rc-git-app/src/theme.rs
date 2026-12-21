@@ -126,6 +126,26 @@ pub fn row_fill(
     }
 }
 
+/// A History ref badge in `color`: its fill (`color` faint) and its text. The Fork layout moves
+/// the text away from the fill's lightness (darker in the light theme, lighter in the dark),
+/// as the badge colors alone fall under 4.5:1 on their own fill.
+#[must_use]
+pub fn badge_colors(color: Hsla, fork: bool, theme: &Theme) -> (Hsla, Hsla) {
+    let fill = color.opacity(crate::style::BADGE_TINT);
+    if !fork {
+        return (fill, color);
+    }
+    let l = if theme.mode.is_dark() {
+        color.l + (1. - color.l) * FORK_BADGE_TEXT_SHIFT
+    } else {
+        color.l * (1. - FORK_BADGE_TEXT_SHIFT)
+    };
+    (fill, Hsla { l, ..color })
+}
+
+/// How far a Fork layout badge's text moves toward black (light theme) or white (dark theme).
+const FORK_BADGE_TEXT_SHIFT: f32 = 0.2;
+
 /// A badge's fill on [`selection_fill`]: white, faint enough that the row's blue shows through.
 pub const SELECTED_BADGE_FILL: f32 = 0.22;
 
@@ -345,6 +365,31 @@ mod tests {
             for (at, color) in tints.iter().enumerate() {
                 for other in tints.iter().skip(at + 1) {
                     assert_ne!(color, other, "{mode}: two ref tints match");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fork_ref_badges_read_at_four_and_a_half_to_one_on_every_row_ground() {
+        let themes = parse().unwrap();
+        for config in [&themes.light, &themes.dark] {
+            let theme = applied(config);
+            let mode = config.name.as_ref();
+            for (label, color) in [
+                ("blue", theme.blue),
+                ("green", theme.green),
+                ("magenta", theme.magenta),
+                ("yellow", theme.yellow),
+            ] {
+                let (fill, text) = super::badge_colors(color, true, &theme);
+                for (ground, under) in row_grounds(&theme) {
+                    let badge = over(fill, under);
+                    let ratio = contrast(over(text, badge), badge);
+                    assert!(
+                        ratio >= 4.5,
+                        "{mode}: {label} badge on {ground} is {ratio:.2}:1, under 4.5:1"
+                    );
                 }
             }
         }
