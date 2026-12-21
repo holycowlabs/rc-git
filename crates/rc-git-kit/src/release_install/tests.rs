@@ -201,6 +201,83 @@ fn one_bundle(build: &str) -> FsRunner {
 
 const OK: Verifier = Verifier(Ok(()));
 
+/// A refusal before the swap moves nothing and leaves no unpacked copy behind.
+fn assert_no_move(scene: &Scene, runner: &FsRunner) {
+    let calls = runner.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("mv ")),
+        "{calls:?}"
+    );
+    assert!(!scene.plan.unpack_dir.exists(), "{calls:?}");
+}
+
+/// Accepts the first bundle it checks and refuses every later one: the copy that sits at the
+/// target after the move fails.
+struct ChangesAfterTheMove(Mutex<usize>);
+
+impl BundleVerifier for ChangesAfterTheMove {
+    fn verify(&self, _bundle: &Path) -> Result<(), String> {
+        let mut seen = self.0.lock().unwrap();
+        *seen += 1;
+        if *seen == 1 {
+            Ok(())
+        } else {
+            Err("not signed by team AB12CD34EF".to_owned())
+        }
+    }
+}
+
+impl Scene {
+    fn run_verified_by(
+        &self,
+        runner: &FsRunner,
+        verifier: &dyn BundleVerifier,
+    ) -> Result<Installed, InstallError> {
+        let installer = Installer {
+            runner,
+            verifier,
+            read_info: &read_info,
+        };
+        install(&self.plan, installer, &CancelToken::new())
+    }
+}
+
+#[test]
+fn a_bundle_that_fails_its_check_after_the_move_is_replaced_by_the_old_one() {
+    let scene = Scene::new();
+    let runner = one_bundle("50");
+    let error = scene
+        .run_verified_by(&runner, &ChangesAfterTheMove(Mutex::new(0)))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("after it was moved into place"),
+        "{error}"
+    );
+    assert_eq!(scene.marker(), "old");
+    assert!(!scene.backup().exists());
+    assert!(
+        !scene.plan.unpack_dir.exists(),
+        "the rejected copy goes with it"
+    );
+}
+
+#[test]
+fn a_bundle_that_fails_after_the_move_and_cannot_be_moved_out_names_the_backup() {
+    let scene = Scene::new();
+    let runner = one_bundle("50").failing("mv", 3);
+    let error = scene
+        .run_verified_by(&runner, &ChangesAfterTheMove(Mutex::new(0)))
+        .unwrap_err();
+    let InstallError::NotRestored { backup, .. } = &error else {
+        panic!("expected NotRestored, got {error}");
+    };
+    assert_eq!(*backup, scene.backup().display().to_string());
+    assert_eq!(
+        fs::read_to_string(scene.backup().join("marker")).unwrap(),
+        "old"
+    );
+}
+
 #[test]
 fn a_newer_signed_release_replaces_the_running_bundle() {
     let scene = Scene::new();
@@ -295,7 +372,7 @@ fn an_archive_with_anything_but_one_bundle_is_refused() {
             "{error}"
         );
         assert_eq!(scene.marker(), "old");
-        assert_eq!(runner.calls().len(), 1, "nothing but ditto ran");
+        assert_no_move(&scene, &runner);
     }
 }
 
@@ -310,7 +387,7 @@ fn a_bundle_failing_the_signature_check_is_refused() {
         "refused the downloaded bundle: not signed by team ABCDE12345"
     );
     assert_eq!(scene.marker(), "old");
-    assert_eq!(runner.calls().len(), 1);
+    assert_no_move(&scene, &runner);
 }
 
 #[test]
@@ -347,7 +424,7 @@ fn a_bundle_that_is_not_a_newer_release_is_refused() {
             "{error} lacks {message}"
         );
         assert_eq!(scene.marker(), "old");
-        assert_eq!(runner.calls().len(), 1, "no move ran for {message}");
+        assert_no_move(&scene, &runner);
     }
 }
 

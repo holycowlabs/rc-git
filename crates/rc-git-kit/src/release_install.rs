@@ -227,6 +227,27 @@ pub fn install(
     cancel: &CancelToken,
 ) -> Result<Installed, InstallError> {
     check_target(&plan.target)?;
+    let mut leftovers = Vec::new();
+    let installed = unpack_check_swap(plan, installer, cancel, &mut leftovers);
+    // Whatever happened, the unpacked copy is no longer needed: a full disk from a large
+    // archive must not outlive the attempt. The old bundle never lives here.
+    if exists(&plan.unpack_dir) {
+        remove(installer.runner, &plan.unpack_dir, &mut leftovers);
+    }
+    let (version, build) = installed?;
+    Ok(Installed {
+        version,
+        build,
+        leftovers,
+    })
+}
+
+fn unpack_check_swap(
+    plan: &InstallPlan,
+    installer: Installer<'_>,
+    cancel: &CancelToken,
+    leftovers: &mut Vec<String>,
+) -> Result<(String, u64), InstallError> {
     let staged = unpack(plan, installer, cancel)?;
     if cancel.is_signalled() {
         return Err(InstallError::Cancelled);
@@ -235,18 +256,12 @@ pub fn install(
         .verifier
         .verify(&staged)
         .map_err(InstallError::Signature)?;
-    let (version, build) = read_stamp(&staged, installer, plan.running_build)?;
+    let stamp = read_stamp(&staged, installer, plan.running_build)?;
     if cancel.is_signalled() {
         return Err(InstallError::Cancelled);
     }
-    let mut leftovers = Vec::new();
-    swap(plan, &staged, installer, &mut leftovers)?;
-    remove(installer.runner, &plan.unpack_dir, &mut leftovers);
-    Ok(Installed {
-        version,
-        build,
-        leftovers,
-    })
+    swap(plan, &staged, installer, leftovers)?;
+    Ok(stamp)
 }
 
 /// Unpacks the zip and returns the one bundle in it.
@@ -396,8 +411,43 @@ fn swap(
             restore: reason(&restored),
         });
     }
+    // Check again what now sits at the target: another process of the same user could have
+    // changed the unpacked copy between the check and the move.
+    if let Err(reason) = installer.verifier.verify(&plan.target) {
+        let rejected = plan.unpack_dir.join(format!("rejected-{ARCHIVE_BUNDLE}"));
+        let aside = installer
+            .runner
+            .run(&move_command(&plan.target, &rejected), &never, None);
+        let restored = aside.succeeded()
+            && installer
+                .runner
+                .run(&move_command(&backup, &plan.target), &never, None)
+                .succeeded();
+        if restored {
+            return Err(InstallError::Signature(format!(
+                "{reason} (after it was moved into place; the running version is back)"
+            )));
+        }
+        return Err(InstallError::NotRestored {
+            target,
+            backup: backup_text,
+            reason: format!("the bundle failed its check after the move: {reason}"),
+            restore: reason_of_restore(&aside),
+        });
+    }
     remove(installer.runner, &backup, leftovers);
     Ok(())
+}
+
+fn reason_of_restore(aside: &Outcome) -> String {
+    if aside.succeeded() {
+        "the old bundle did not move back".to_owned()
+    } else {
+        format!(
+            "the rejected bundle did not move out of the way ({})",
+            reason(aside)
+        )
+    }
 }
 
 /// Where the running bundle waits while the new one moves in: a hidden sibling, so the move

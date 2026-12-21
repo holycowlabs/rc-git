@@ -221,7 +221,9 @@ impl Shell {
         }
     }
 
-    /// Clears the staging folder, downloads the release, and installs it.
+    /// Downloads the release into a folder of this attempt's own, installs it, and removes the
+    /// folder. Each attempt of each app process has its own folder, so a second instance
+    /// cannot touch what this one checked before it moves it into place.
     fn download_release(&mut self, cx: &mut Context<Self>) {
         let Some(driver) = self.release.as_mut() else {
             return;
@@ -245,13 +247,18 @@ impl Shell {
         let progress_inbox = crate::inbox::Inbox::<(u64, u64)>::default();
         let sender = progress_inbox.clone();
         let download = blocking(cx.background_executor(), move || {
-            clear(&services, &services.staging);
+            let folder = attempt_folder(&services.staging, attempt);
             let progress = move |now: u64, of: u64| sender.push((now, of));
-            let zip =
-                services
-                    .feed
-                    .fetch_zip(release.version, &services.staging, &cancel, &progress)?;
-            Ok::<_, String>((zip, services, cancel))
+            match services
+                .feed
+                .fetch_zip(release.version, &folder, &cancel, &progress)
+            {
+                Ok(zip) => Ok((zip, folder, services, cancel)),
+                Err(reason) => {
+                    clear(&services, &folder);
+                    Err(reason)
+                }
+            }
         });
         let progress = cx.spawn(async move |_, cx| {
             loop {
@@ -273,7 +280,7 @@ impl Shell {
         driver.work = Some(cx.spawn(async move |this, cx| {
             let downloaded = download.await;
             drop(progress);
-            let (zip, services, cancel) = match downloaded {
+            let (zip, folder, services, cancel) = match downloaded {
                 Ok(parts) => parts,
                 Err(reason) => {
                     let _ = this.update(cx, |shell, cx| {
@@ -287,7 +294,11 @@ impl Shell {
             });
             let installed = cx
                 .background_executor()
-                .spawn(async move { install(&services, &zip, &cancel) })
+                .spawn(async move {
+                    let installed = install(&services, &folder, &zip, &cancel);
+                    clear(&services, &folder);
+                    installed
+                })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 shell.release_step_done(attempt, installed, true, cx);
@@ -401,10 +412,15 @@ impl Shell {
 }
 
 /// Unpacks, checks and swaps in the downloaded zip.
-fn install(services: &ReleaseServices, zip: &Path, cancel: &CancelToken) -> Result<(), String> {
+fn install(
+    services: &ReleaseServices,
+    folder: &Path,
+    zip: &Path,
+    cancel: &CancelToken,
+) -> Result<(), String> {
     let plan = InstallPlan {
         archive: zip.to_path_buf(),
-        unpack_dir: services.staging.join("unpacked"),
+        unpack_dir: folder.join("unpacked"),
         target: services.bundle.clone(),
         running_build: services.running_build,
     };
@@ -427,7 +443,12 @@ fn install(services: &ReleaseServices, zip: &Path, cancel: &CancelToken) -> Resu
     Ok(())
 }
 
-/// Removes what an earlier attempt left in the staging folder; the download makes it anew.
+/// The folder of one download attempt of this process: the guard makes it, mode 0700.
+fn attempt_folder(staging: &Path, attempt: u64) -> PathBuf {
+    staging.join(format!("attempt-{}-{attempt}", std::process::id()))
+}
+
+/// Removes an attempt's folder, the zip and anything unpacked with it.
 fn clear(services: &ReleaseServices, staging: &Path) {
     if std::fs::symlink_metadata(staging).is_err() {
         return;

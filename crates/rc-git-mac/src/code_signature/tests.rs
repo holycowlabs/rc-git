@@ -75,3 +75,75 @@ fn a_requirement_that_does_not_parse_says_so() {
         "{error}"
     );
 }
+
+fn spctl_says(ok: bool, lines: &[&str]) -> rc_git_kit::platform::process::ScriptedRunner {
+    use rc_git_kit::platform::process::{Outcome, ScriptedRunner, Termination};
+    let runner = ScriptedRunner::new();
+    runner.push(Outcome {
+        status: i32::from(!ok) * 3,
+        termination: Termination::Exit,
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        stopped: None,
+    });
+    runner
+}
+
+#[test]
+fn gatekeeper_must_accept_the_bundle_as_notarized_developer_id_code() {
+    let bundle = Path::new("/Applications/RCGit.app");
+    let accepted = spctl_says(
+        true,
+        &[
+            "/Applications/RCGit.app: accepted",
+            "source=Notarized Developer ID",
+        ],
+    );
+    assert_eq!(assess(&accepted, bundle), Ok(()));
+    let command = &accepted.commands()[0];
+    assert_eq!(command.executable, "/usr/sbin/spctl");
+    assert_eq!(
+        command.arguments,
+        [
+            "--assess",
+            "--type",
+            "execute",
+            "--verbose=2",
+            "/Applications/RCGit.app"
+        ]
+    );
+
+    let other_source = spctl_says(
+        true,
+        &["/Applications/RCGit.app: accepted", "source=Developer ID"],
+    );
+    let error = assess(&other_source, bundle).unwrap_err();
+    assert!(
+        error.contains("not as notarized Developer ID code"),
+        "{error}"
+    );
+
+    let rejected = spctl_says(
+        false,
+        &[
+            "/Applications/RCGit.app: rejected",
+            "source=Unnotarized Developer ID",
+        ],
+    );
+    let error = assess(&rejected, bundle).unwrap_err();
+    assert!(
+        error.starts_with("Gatekeeper rejects /Applications/RCGit.app"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_release_check_enforces_revocation_and_asks_gatekeeper() {
+    let release = RequirementVerifier::release();
+    assert_eq!(
+        release.flags & SEC_CS_ENFORCE_REVOCATION_CHECKS,
+        SEC_CS_ENFORCE_REVOCATION_CHECKS
+    );
+    assert!(release.gatekeeper);
+    let plain = RequirementVerifier::for_team("AB12CD34EF");
+    assert!(!plain.gatekeeper);
+}
