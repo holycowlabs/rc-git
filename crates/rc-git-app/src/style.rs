@@ -164,10 +164,10 @@ pub fn hash_column_width(cx: &App) -> Rems {
 pub fn tabular_figures() -> gpui::FontFeatures {
     gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
-/// The side of a History author's initials square in the Fork layout.
-pub const INITIALS_SIZE: Rems = zoomed(14.);
+/// The side of a History author's initials square in the Fork layout, under the 20 pt row.
+pub const INITIALS_SIZE: Rems = zoomed(16.);
 /// The letters in an initials square.
-pub const TEXT_INITIALS: Rems = zoomed(8.);
+pub const TEXT_INITIALS: Rems = zoomed(9.);
 /// The grab band straddling a History column edge.
 pub const COLUMN_HANDLE_WIDTH: Pixels = px(6.);
 /// Added to the widest date's shaped width so rounding never clips it.

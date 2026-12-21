@@ -937,6 +937,24 @@ fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("initials").is_none(), "off: no initials");
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let square = visual.debug_bounds("initials").unwrap();
+    assert_eq!(f32::from(square.size.width).to_bits(), 16.0_f32.to_bits());
+    assert_eq!(f32::from(square.size.height).to_bits(), 16.0_f32.to_bits());
+}
+
+#[gpui::test]
 fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {
