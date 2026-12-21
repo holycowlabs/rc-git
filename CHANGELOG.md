@@ -36,6 +36,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   hides the bar again.
 - With View ▸ Fork Layout on, the search bar's Message and Author choice is one Mac-style
   segmented control with two equal halves.
+
+- With View ▸ Fork Layout on, History's Commit column shows the short hash in the system font
+  with even-width digits, in a narrower column, so it matches the text beside it.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

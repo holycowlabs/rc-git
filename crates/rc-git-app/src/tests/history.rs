@@ -888,9 +888,29 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
     assert_eq!(badge.to_bits(), 14.0_f32.to_bits());
     assert_eq!(
         gap.to_bits(),
-        (72.0_f32 + 2.0 * 12.0).to_bits(),
+        (60.0_f32 + 2.0 * 12.0).to_bits(),
         "the commit column with a 12 point gap on each side"
     );
+}
+
+#[gpui::test]
+fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    assert_eq!(
+        width_of(&mut visual, "hash-column").to_bits(),
+        72.0_f64.to_bits(),
+        "off: the Menlo column"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert_eq!(width_of(&mut visual, "hash-column").to_bits(), 60.0_f64.to_bits());
 }
 
 #[gpui::test]

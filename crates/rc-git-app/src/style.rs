@@ -146,6 +146,24 @@ pub const GRAPH_DOT: Pixels = px(3.);
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
 /// The History list's short-hash column.
 pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
+/// The short-hash column while View ▸ Fork Layout is on: the hash is in the system font,
+/// which is narrower than [`MONOSPACE_FONT`].
+pub const FORK_HASH_COLUMN_WIDTH: Rems = zoomed(60.);
+
+/// History's short-hash column: [`HASH_COLUMN_WIDTH`], or [`FORK_HASH_COLUMN_WIDTH`] while
+/// View ▸ Fork Layout is on.
+pub fn hash_column_width(cx: &App) -> Rems {
+    if ForkLayout::on(cx) {
+        FORK_HASH_COLUMN_WIDTH
+    } else {
+        HASH_COLUMN_WIDTH
+    }
+}
+
+/// System-font digits of one width, so a column of hashes or counts lines up.
+pub fn tabular_figures() -> gpui::FontFeatures {
+    gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
 /// The side of a History author's initials square in the Fork layout.
 pub const INITIALS_SIZE: Rems = zoomed(14.);
 /// The letters in an initials square.

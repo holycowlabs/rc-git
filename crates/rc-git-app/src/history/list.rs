@@ -602,9 +602,16 @@ impl HistoryPane {
             format_list_date_time(time, (self.offset_at)(time))
         };
         let hash = div()
-            .w(style::HASH_COLUMN_WIDTH)
+            .debug_selector(|| "hash-column".to_owned())
+            .w(style::hash_column_width(cx))
             .flex_none()
-            .font_family(style::MONOSPACE_FONT)
+            .map(|hash| {
+                if fork {
+                    hash.font_features(style::tabular_figures())
+                } else {
+                    hash.font_family(style::MONOSPACE_FONT)
+                }
+            })
             .child(SharedString::from(short_hash(&commit.oid)));
         let author = author_cell(&commit.author_name, columns.author, fork, cx);
         let lit = fork && selected && focused;
