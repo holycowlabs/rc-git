@@ -1045,6 +1045,51 @@ fn fork_layout(opened: &Opened1, on: bool, cx: &mut TestAppContext) -> VisualTes
 }
 
 #[gpui::test]
+fn fork_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
+    cx: &mut TestAppContext,
+) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    let list = cx.read(|cx| {
+        opened
+            .window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.list.clone())
+    });
+    let list = list.unwrap_or_else(|| panic!("no list"));
+    let press = gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: gpui::Point::default(),
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    };
+    list.update_in(&mut visual, |list, _, cx| list.press(0, &press, cx));
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("selection-fill").is_none(),
+        "selected, but the list has no focus yet: grey"
+    );
+    let bounds = visual
+        .debug_bounds("change-list")
+        .unwrap_or_else(|| panic!("the change list is drawn"));
+    let below_the_rows = bounds.bottom_left() + gpui::point(bounds.size.width / 2., gpui::px(-10.));
+    visual.simulate_click(below_the_rows, gpui::Modifiers::none());
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("selection-fill").is_some(),
+        "a click in the list focuses it, so the selected row fills blue"
+    );
+    visual.update(gpui::Window::blur);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("selection-fill").is_none(),
+        "the list lost focus, so the selection turns grey"
+    );
+}
+
+#[gpui::test]
 fn the_fork_bar_replaces_the_mode_switch_and_navigation_until_turned_off(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let mut visual = fork_layout(&opened, true, cx);
