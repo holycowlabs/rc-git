@@ -116,7 +116,12 @@ echo "source=\$(cat "$state/gatekeeper-source" 2>/dev/null || echo 'Notarized De
 EOF
 chmod +x "$bin"/*
 
-sign() { PATH="$bin:$PATH" /bin/bash "$repo/scripts/sign-release.sh" "$@"; }
+ledger="$state/ledger/notarizations"
+# Answers the confirmation with the tag itself unless ANSWER says otherwise.
+sign() {
+  printf '%s\n' "${ANSWER-${1:-}}" |
+    RCGIT_RELEASE_LEDGER="$ledger" PATH="$bin:$PATH" /bin/bash "$repo/scripts/sign-release.sh" "$@"
+}
 reset() {
   rm -f "$state"/calls "$state"/notes.md "$state"/attestation-fails "$state"/signed-team \
     "$state"/notary-status "$state"/gatekeeper-source
@@ -145,6 +150,9 @@ called "codesign --force --options runtime --timestamp --sign 0123456789ABCDEF01
 called "gh attestation verify" || fail "did not verify the attestation"
 grep -F -- "--source-digest $good_commit" "$state/calls" >/dev/null ||
   fail "attestation not pinned to the tag's commit"
+grep -F -- "--cert-identity https://github.com/holycowlabs/rc-git/.github/workflows/release.yml@refs/tags/$good_tag" \
+  "$state/calls" >/dev/null || fail "attestation not pinned to the exact workflow identity"
+grep -F "sub-123 Accepted $good_tag " "$ledger" >/dev/null || fail "notarization not in the ledger"
 called "gh release create $good_tag" || fail "no draft created"
 grep -F -- "--draft" "$state/calls" >/dev/null || fail "release not created as a draft"
 called "gh release edit" && fail "published without --publish"
@@ -157,6 +165,10 @@ reset
 sign "$good_tag" --publish >/dev/null 2>&1 || fail "--publish run failed"
 called "gh release edit $good_tag -R holycowlabs/rc-git --draft=false --latest" ||
   fail "--publish did not publish"
+
+reset
+ANSWER=v0.1.0 expect_refusal "not confirmed; nothing was signed" before-signing "$good_tag"
+ANSWER="" expect_refusal "not confirmed; nothing was signed" before-signing "$good_tag"
 
 reset
 expect_refusal "usage:" before-signing 0.1.1

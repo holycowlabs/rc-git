@@ -1045,7 +1045,10 @@ event reaches. Its build job checks that the tag is `v` plus `scripts/release-ve
 the commit and that the commit is on `master`, then builds with no secret and no Rust cache (a
 pull request run could have written one) and uploads `RCGit-<version>-unsigned.tar`. A second
 job, which runs no project code, attests that file with Sigstore; it is kept out of the build
-job so no crate's build script can mint the token an attestation is signed with.
+job so no crate's build script can mint the token an attestation is signed with. The
+attestation's certificate names the attest job's runner, not the build's, so the attest job
+first reads the build job through the Actions API and fails unless it ran in the "GitHub
+Actions" runner group, on a GitHub-hosted runner.
 
 **The signature.** `scripts/sign-release.sh <tag>`, run by the maintainer:
 
@@ -1054,24 +1057,32 @@ job so no crate's build script can mint the token an attestation is signed with.
 2. reads the team to sign as from `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` at
    that commit, the same constant the updater checks against;
 3. downloads the unsigned build of that tag's run and refuses it unless `gh attestation verify`
-   says it was made by `.github/workflows/release.yml` for that tag at that commit on a
-   GitHub-hosted runner;
+   says its certificate identity is exactly `.github/workflows/release.yml` at that tag
+   (`--cert-identity`, not a pattern), for that commit, from a GitHub-hosted attest job;
 4. extracts only `RCGit.app` and refuses a bundle with any symlink in it, or whose identifier,
    channel, version, commit or checkout stamp is not the release's;
-5. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
+5. lists the commits since the previous release with their signature status (`git log`
+   `%G?`) and the size of the change, and signs nothing until the maintainer types the tag:
+   the script signs what `master` holds, so the maintainer reads it first;
+6. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
    another team, without the hardened runtime, or with any entitlement;
-6. notarizes, staples, and refuses a notarization status other than `Accepted` and a Gatekeeper
-   verdict other than `Notarized Developer ID`;
-7. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
+7. notarizes, records the submission in the maintainer's notarization ledger (a file on the
+   Mac, `~/Library/Application Support/rc-git-release/notarizations`), staples, and refuses a
+   notarization status other than `Accepted` and a Gatekeeper verdict other than `Notarized
+   Developer ID`;
+8. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
    notarization submission. The maintainer reviews the draft and publishes it.
 
-`scripts/tests/sign-release.test.sh` runs every refusal against fake tools.
+`scripts/tests/sign-release.test.sh` runs the main refusals against fake tools.
 
 **Who can publish.** Anyone who can push a tag can start a build; only the holder of the
 signing key can produce a zip the updater installs or Gatekeeper opens without a warning. The
 `release tags: create` ruleset lets only a repository admin create a `v*` tag, and
 `release tags: frozen` blocks moving or deleting one while it stands (an admin can lift it).
-Immutable releases stop a published release's assets from changing.
+Immutable releases stop a published release's assets from changing. `secure-repo.sh --check`
+also reads the `master` branch ruleset and fails unless it is active, has no bypass actors and
+requires status checks: a release signs what `master` holds, so no admin may land there
+around it.
 
 **Entitlements.** None. Each one (`allow-jit`, `disable-library-validation`,
 `allow-unsigned-executable-memory`) widens what code injected into the app could do.
@@ -1080,18 +1091,31 @@ entitlements file in the repository, and `sign-release.sh` fails on a signed one
 
 **Detecting misuse.** Apple emails the account holder whenever a certificate is created.
 `scripts/notary-audit.sh`, run by the maintainer, lists the team's notarization submissions and
-fails on any accepted one whose id no release's notes name. It matches ids, never names: a
-submitter picks the name.
+fails on any accepted one whose id the notarization ledger lacks. It matches ids, never names
+(a submitter picks the name), and it reads the ledger on the Mac, never release notes, which
+anyone with write access to the repository can edit.
 
 **The Apple account.** A dedicated Apple Account, not the maintainer's personal one, with a
 unique password and two hardware security keys (one kept offline), so a phished code or SMS
 cannot sign in.
 
+**The updater's check.** A released copy installs a download only after the release requirement
+(`release_requirement`: a Developer ID certificate of `RELEASE_TEAM_ID`, the release
+identifier, `notarized`) passes `SecStaticCodeCheckValidity` with the revocation check forced
+on, and Gatekeeper (`spctl --assess`) accepts it as notarized Developer ID code: the
+updater's own download carries no quarantine flag, so nothing else would assess it. It checks
+the bundle again where it lands after the move, and puts the old one back when that fails.
+Each download attempt has a folder of its own, mode 0700, removed when the attempt ends.
+
 **What this does not stop.** The maintainer signs what the tag's commit builds. A malicious
 commit merged to `master`, or a compromised dependency or build script, ships inside a signed
-release; review, the `master` ruleset, pinned dependencies and `cargo deny` are the control
-there. Malware on the maintainer's Mac can use the keychain's key; the Mac's own security is
-the control there.
+release; review, the `master` ruleset, the commit list `sign-release.sh` shows, pinned
+dependencies and `cargo deny` are the control there. Any process that runs as the maintainer's
+macOS user can use a key that user's keychain hands out without a prompt, and that user runs
+untrusted code every day: each dependency's build script in every dev build, and the checkout's
+own copy of `sign-release.sh`. One bad crate on that user can therefore sign, notarize and
+publish. `docs/development.md`, "Releases", recommends signing from a separate macOS user that
+builds nothing, from a clean checkout of the tag, with the keys in a keychain that locks.
 
 ### Incident runbook
 

@@ -298,8 +298,12 @@ In this order, by the maintainer:
 1. Enroll in the Apple Developer Program with a dedicated Apple Account: Individual puts your
    legal name on the certificate, Organization the company name (needs a D-U-N-S number). Give
    the account a unique password and two hardware security keys, one kept offline.
-2. Create a Developer ID Application certificate from a CSR made in Keychain Access on this
-   Mac, so its private key is made in your login keychain. Export a backup `.p12` with a long
+2. Make a separate macOS user that signs releases and builds nothing: every dev build runs
+   every dependency's build script as your everyday user, and any process of a user can use a
+   key that user's keychain hands out. Log in as it, or `su`, only to sign. Create a Developer
+   ID Application certificate from a CSR made in Keychain Access as that user, so its private
+   key is made in that user's login keychain, and when codesign first asks, choose Allow, not
+   Always Allow. Export a backup `.p12` with a long
    random password into your password manager, then delete the file.
 3. In App Store Connect, create a Team API key with the Developer role, and store it as a
    notarytool profile; delete the downloaded `.p8` after keeping a copy in your password
@@ -331,4 +335,10 @@ The tag must be `v` plus that version, on a commit on `master`, or the build sto
 `sign-release.sh` leaves a draft release with notes from `CHANGELOG.md` (the entries the
 previous release lacked, `scripts/release-notes.sh`) and how to verify the zip; review it on
 GitHub and publish it with the command it prints, or pass `--publish`. Run
-`scripts/notary-audit.sh` now and then: it fails on a notarization you did not make.
+`scripts/notary-audit.sh` after each release and now and then: it fails on a notarization your
+ledger does not list.
+
+Run `sign-release.sh` as the signing user from a fresh clone at the tag, not from your working
+checkout: the script runs `release-version.sh` and `release-notes.sh` from the checkout it sits
+in, and it shows the commits since the previous release and waits for you to type the tag
+before it signs. Read that list.

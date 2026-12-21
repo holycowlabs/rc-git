@@ -66,10 +66,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read            # read the build job's runner
       id-token: write
       attestations: write
       artifact-metadata: write
     steps:
+      # The attestation's certificate names this job's runner, not the build's, so the build
+      # job's runner is checked here: a GitHub-hosted one, never a machine anyone else runs.
+      - name: Check the build ran on a GitHub-hosted runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          group="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" \
+            --jq '.jobs[] | select(.name == "Build") | .runner_group_name')"
+          if [ "$group" != "GitHub Actions" ]; then
+            echo "::error::the Build job ran in runner group '$group', not on a GitHub-hosted runner"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned

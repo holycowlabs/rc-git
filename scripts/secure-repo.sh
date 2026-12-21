@@ -11,6 +11,8 @@
 #   - ruleset "release tags: create"   only a repository admin may create a v* tag
 #   - ruleset "release tags: frozen"   nobody may move or delete a v* tag, admins included
 #   - immutable releases               a published release's assets and tag never change
+#   - the "master" branch ruleset      active, with no bypass actors, requiring status checks
+#                                      (checked only: what it requires is the maintainer's call)
 #   - secret scanning and push protection, private vulnerability reporting
 #   - workflow token read-only by default, and unable to approve pull requests
 # and checks, without changing anything, that no Actions secret anywhere in the repository looks
@@ -107,6 +109,17 @@ fi
 check_ruleset "$CREATE_RULESET" creation "RepositoryRole:$ADMIN_ROLE:always"
 check_ruleset "$FROZEN_RULESET" "deletion,non_fast_forward,update" ""
 report "immutable releases" "$(gh api "repos/$repo/immutable-releases" --jq .enabled)" true
+# A release signs what master holds, so nobody, admins included, may land on master around it.
+master_id="$(ruleset_id master)"
+if [ -n "$master_id" ]; then
+  report "ruleset 'master' (enforcement, bypass actors, status checks)" \
+    "$(gh api "repos/$repo/rulesets/$master_id" --jq \
+      '[.enforcement, (.bypass_actors | length | tostring),
+        ([.rules[].type] | any(. == "required_status_checks") | tostring)] | join(" ")')" \
+    "active 0 true"
+else
+  report "ruleset 'master'" missing present
+fi
 # Signing keys stay off GitHub: any Actions secret, repository- or environment-level, whose
 # name looks like an Apple credential is drift. A listing that fails is drift too, never "none".
 secret_names() {

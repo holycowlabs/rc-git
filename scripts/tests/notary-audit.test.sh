@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs scripts/notary-audit.sh with fake xcrun and gh on PATH: accepted submissions whose ids
-# some release's notes name pass, any other accepted one fails the audit whatever its name, and
-# rejected ones are only listed.
+# Runs scripts/notary-audit.sh with a fake xcrun on PATH and a scratch ledger: accepted
+# submissions whose ids the ledger holds pass, any other accepted one fails the audit whatever
+# its name, and rejected ones are only listed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,14 +22,11 @@ cat >"$bin/xcrun" <<EOF
 #!/usr/bin/env bash
 cat "$sandbox/history.json"
 EOF
-cat >"$bin/gh" <<'EOF'
-#!/usr/bin/env bash
-printf 'Notes.\nSigned with Developer ID team `AB12CD34EF` and notarized by Apple\n(notarization `sub-1`).\n'
-printf 'Other notes.\n(notarization `sub-2`).\n'
-EOF
-chmod +x "$bin/xcrun" "$bin/gh"
+chmod +x "$bin/xcrun"
+ledger="$sandbox/ledger"
+printf 'sub-1 Accepted v0.1.5 2026-12-01T00:00:00Z\nsub-2 Accepted v0.1.9 2026-12-02T00:00:00Z\n' >"$ledger"
 
-audit() { PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh"; }
+audit() { RCGIT_RELEASE_LEDGER="$ledger" PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh"; }
 entry() {
   printf '{"name":"%s","id":"%s","status":"%s","createdDate":"2026-12-01"}' "$1" "$2" "${3:-Accepted}"
 }
@@ -58,6 +55,12 @@ if ! out="$(audit 2>&1)"; then fail "an empty history failed: $out"; fi
 
 printf '{"error":"unauthorized"}' >"$sandbox/history.json"
 if out="$(audit 2>&1)"; then fail "a history with no list passed: $out"; fi
+
+history "$(entry RCGit-0.1.5.zip sub-1)"
+if out="$(RCGIT_RELEASE_LEDGER="$sandbox/none" PATH="$bin:$PATH" \
+  /bin/bash "$ROOT/scripts/notary-audit.sh" 2>&1)"; then
+  fail "a missing ledger passed: $out"
+fi
 
 if PATH="$bin:$PATH" /bin/bash "$ROOT/scripts/notary-audit.sh" extra >/dev/null 2>&1; then
   fail "an argument was accepted"

@@ -147,7 +147,10 @@ if [ -n "$tint" ] && ! [[ $tint =~ ^#[0-9A-Fa-f]{6}$ ]]; then
   tint=""
 fi
 
-cargo build --manifest-path "$ROOT/Cargo.toml" -p rc-git-app --profile "$PROFILE"
+# A release builds exactly the dependencies Cargo.lock pins.
+locked=()
+[ "$CHANNEL" = dev ] || locked=(--locked)
+cargo build --manifest-path "$ROOT/Cargo.toml" -p rc-git-app --profile "$PROFILE" ${locked[@]+"${locked[@]}"}
 BIN="$ROOT/target/$PROFILE/RCGit"
 [ -x "$BIN" ] || {
   echo "error: binary not found at $BIN" >&2

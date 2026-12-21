@@ -6,14 +6,18 @@
 #
 # 1. Checks the tag: on holycowlabs/rc-git, on master, and v plus the version of its commit.
 # 2. Downloads the unsigned bundle that .github/workflows/release.yml built for that tag, and
-#    refuses it unless its attestation names that workflow, that tag and that commit, and it
-#    came from a GitHub-hosted runner.
+#    refuses it unless its attestation was signed by exactly that workflow at that tag, for
+#    that commit. (The workflow itself refuses a build job that ran off GitHub's runners.)
 # 3. Checks the bundle: one RCGit.app, no symlink anywhere in it, the release identifier,
 #    channel, version and commit.
 # 4. Signs it as the team in crates/rc-git-kit/src/app_build.rs RELEASE_TEAM_ID (hardened
 #    runtime, secure timestamp, no entitlements), notarizes, staples, and checks Gatekeeper
 #    accepts it as "Notarized Developer ID".
-# 5. Creates a draft release with the zip, its .sha256 and notes naming the team and the
+# 5. Before signing, lists the commits since the previous release (with their signature
+#    status) and asks you to type the tag: you sign what master holds, so read it first.
+# 6. Records the notarization id in your notarization ledger (RCGIT_RELEASE_LEDGER, default
+#    ~/Library/Application Support/rc-git-release/notarizations), which notary-audit.sh checks.
+# 7. Creates a draft release with the zip, its .sha256 and notes naming the team and the
 #    notarization submission. With --publish it then publishes the draft; without, it prints
 #    the command that does.
 #
@@ -27,6 +31,7 @@ REPO="${RCGIT_RELEASE_REPO:-holycowlabs/rc-git}"
 WORKFLOW=".github/workflows/release.yml"
 RELEASE_BUNDLE_ID="com.timeturnback.rcgit"
 PROFILE="${RCGIT_NOTARY_PROFILE:-rc-git-notary}"
+LEDGER="${RCGIT_RELEASE_LEDGER:-$HOME/Library/Application Support/rc-git-release/notarizations}"
 
 usage() { echo "usage: sign-release.sh <tag> [--publish]"; }
 tag="${1:-}"
@@ -83,8 +88,9 @@ gh run download "$run_id" -R "$REPO" -n unsigned -D "$work/artifact"
 archive="$work/artifact/RCGit-$version-unsigned.tar"
 [ -f "$archive" ] && [ ! -L "$archive" ] || fail "run $run_id has no RCGit-$version-unsigned.tar"
 gh attestation verify "$archive" -R "$REPO" \
-  --signer-workflow "$REPO/$WORKFLOW" --source-ref "refs/tags/$tag" \
-  --source-digest "$commit" --deny-self-hosted-runners >/dev/null ||
+  --cert-identity "https://github.com/$REPO/$WORKFLOW@refs/tags/$tag" \
+  --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners \
+  >/dev/null ||
   fail "the unsigned build's attestation does not match $WORKFLOW at $tag ($commit)"
 
 step "checking the bundle"
@@ -106,6 +112,18 @@ expect CFBundleShortVersionString "$version"
 expect RCGitSourceCommit "$commit"
 expect RCGitSourceRoot ""
 
+previous="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || previous=-
+step "commits in $tag (G: good signature, N: none, other: see git help log, %G?)"
+if [ "$previous" = - ]; then
+  git -C "$ROOT" log --format='%h %G? %an  %s' -n 30 "$commit"
+else
+  git -C "$ROOT" log --format='%h %G? %an  %s' "$previous..$commit"
+  git -C "$ROOT" diff --shortstat "$previous" "$commit"
+fi
+printf 'Type %s to sign this build as team %s: ' "$tag" "$team"
+read -r answer || answer=""
+[ "$answer" = "$tag" ] || fail "not confirmed; nothing was signed"
+
 step "signing as team $team"
 codesign --force --options runtime --timestamp --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
@@ -124,6 +142,12 @@ xcrun notarytool submit "$submit" --keychain-profile "$PROFILE" --wait --timeout
   --output-format json >"$work/notary.json" || true
 status="$(plutil -extract status raw "$work/notary.json" 2>/dev/null)" || status=""
 submission="$(plutil -extract id raw "$work/notary.json" 2>/dev/null)" || submission=""
+if [ -n "$submission" ]; then
+  # Every submission this script makes goes in the ledger, accepted or not, before anything
+  # else can fail: notary-audit.sh flags any accepted submission the ledger lacks.
+  mkdir -p "$(dirname "$LEDGER")"
+  printf '%s %s %s %s\n' "$submission" "${status:-unknown}" "$tag" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$LEDGER"
+fi
 if [ "$status" != Accepted ]; then
   cat "$work/notary.json" >&2
   if [ -n "$submission" ]; then
@@ -147,7 +171,6 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 (cd "$out" && shasum -a 256 "RCGit-$version.zip" >"RCGit-$version.zip.sha256")
 digest="$(cut -d' ' -f1 "$zip.sha256")"
 
-previous="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || previous=-
 notes="$out/notes.md"
 {
   "$ROOT/scripts/release-notes.sh" "$previous" "$commit"

@@ -39,11 +39,13 @@ scratch_git commit --quiet -m "chore: scratch checkout"
 cat >"$bin/cargo" <<EOF
 #!/usr/bin/env bash
 profile=""
+locked=""
 while [ \$# -gt 0 ]; do
   if [ "\$1" = --profile ]; then profile="\$2"; fi
+  if [ "\$1" = --locked ]; then locked=" locked"; fi
   shift
 done
-echo "\$profile" >>"$state/cargo"
+echo "\$profile\$locked" >>"$state/cargo"
 mkdir -p "$checkout/target/\$profile"
 printf '#!/bin/sh\n' >"$checkout/target/\$profile/RCGit"
 chmod +x "$checkout/target/\$profile/RCGit"
@@ -84,7 +86,8 @@ rm "$checkout/untracked.rs"
 release="$checkout/build/release/RCGit.app"
 reset
 if ! out="$(build --release --unsigned 2>&1)"; then fail "unsigned release failed: $out"; fi
-[[ "$(cat "$state/cargo")" == release ]] || fail "release built profile $(cat "$state/cargo")"
+[[ "$(cat "$state/cargo")" == "release locked" ]] ||
+  fail "release built profile $(cat "$state/cargo"), not release with --locked"
 [[ ! -f "$state/codesign" ]] || fail "--unsigned still ran codesign: $(cat "$state/codesign")"
 [[ -d $release ]] || fail "no bundle at $release"
 [[ ! -d "$checkout/RCGit.app" ]] || fail "a release build touched the dev bundle"

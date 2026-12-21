@@ -79,10 +79,14 @@ the maintainer's Mac verifies the attestation, then signs, notarizes and publish
 - `scripts/sign-release.sh <tag>` runs on the Mac:
   1. Refuses a tag not on `origin/master`.
   2. Downloads the run's artifact.
-  3. Runs `gh attestation verify` with `--signer-workflow`, `--source-ref refs/tags/<tag>`,
-     `--source-digest <commit>` and `--deny-self-hosted-runners`. A build from a branch
-     workflow, or another commit, fails here.
-  4. Signs with the keychain identity of `RELEASE_TEAM_ID`, notarizes through a notarytool
+  3. Runs `gh attestation verify` with the exact `--cert-identity` of `release.yml` at the
+     tag, `--source-ref refs/tags/<tag>`, `--source-digest <commit>` and
+     `--deny-self-hosted-runners`. A build from a branch workflow, or another commit, fails
+     here. The attest job checks separately that the build job ran on a GitHub-hosted
+     runner, since the certificate names only the attest job's runner.
+  4. Lists the commits since the previous release and waits for the maintainer to type the
+     tag.
+  5. Signs with the keychain identity of `RELEASE_TEAM_ID`, notarizes through a notarytool
      keychain profile, and creates a draft release.
 - `scripts/check.sh` ("no secrets in workflows") fails on any `secrets.` or `secrets[` in
   `.github/workflows`.
