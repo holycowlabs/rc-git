@@ -534,7 +534,7 @@ impl HistoryPane {
             .child(
                 div()
                     .flex_none()
-                    .text_size(style::TEXT_BODY)
+                    .text_size(style::TEXT_CAPTION)
                     .text_color(title)
                     .child(uncommitted_row::TITLE),
             )
@@ -822,7 +822,8 @@ fn subject_cell(
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
-                .text_size(style::TEXT_BODY)
+                .debug_selector(|| "commit-title".to_owned())
+                .when(!fork, |title| title.text_size(style::TEXT_BODY))
                 .text_color(if lit { gpui::white() } else { theme.foreground })
                 .child(SharedString::from(title.to_owned())),
         )

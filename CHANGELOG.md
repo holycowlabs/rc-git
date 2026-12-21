@@ -39,6 +39,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, History's Commit column shows the short hash in the system font
   with even-width digits, in a narrower column, so it matches the text beside it.
+
+- With View ▸ Fork Layout on, a History row sets the commit title in the same 12 pt size as its
+  author, commit and date, so the whole row sits on one line of text, as in Fork.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

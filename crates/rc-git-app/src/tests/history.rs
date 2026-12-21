@@ -914,6 +914,29 @@ fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let heights = |visual: &mut VisualTestContext| {
+        let title = visual.debug_bounds("commit-title").unwrap().size.height;
+        let hash = visual.debug_bounds("hash-column").unwrap().size.height;
+        (f32::from(title), f32::from(hash))
+    };
+    let (title, hash) = heights(&mut visual);
+    assert!(title > hash, "off: the title is a size larger");
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let (title, hash) = heights(&mut visual);
+    assert_eq!(title.to_bits(), hash.to_bits());
+}
+
+#[gpui::test]
 fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {
