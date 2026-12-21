@@ -273,7 +273,7 @@ fn the_shortcuts_carry_the_change_count_and_light_the_mode_shown() {
         },
         ..inputs(&head, None, None)
     });
-    let rows = mode_shortcuts(status.as_ref(), ContentMode::History);
+    let rows = mode_shortcuts(status.as_ref(), Some(ContentMode::History));
     assert_eq!(
         rows,
         [
@@ -300,7 +300,13 @@ fn the_shortcuts_carry_the_change_count_and_light_the_mode_shown() {
             },
         ]
     );
-    let bare: Vec<_> = mode_shortcuts(None, ContentMode::Files)
+    assert!(
+        mode_shortcuts(status.as_ref(), None)
+            .iter()
+            .all(|row| !row.active),
+        "a ref row holds the selection"
+    );
+    let bare: Vec<_> = mode_shortcuts(None, Some(ContentMode::Files))
         .into_iter()
         .map(|row| row.mode)
         .collect();

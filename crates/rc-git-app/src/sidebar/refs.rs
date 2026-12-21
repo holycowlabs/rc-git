@@ -469,9 +469,12 @@ impl RefListView {
         let head = row
             .as_ref()
             .is_some_and(|row| row.is_head(self.model.read(cx).head()));
-        let lit = self
-            .highlight
-            .map_or(current, |highlight| highlight == index);
+        let mode_row_holds_it =
+            style::ForkLayout::on(cx) && !self.picker && matches!(row, Some(Row::WorkingTree));
+        let lit = !mode_row_holds_it
+            && self
+                .highlight
+                .map_or(current, |highlight| highlight == index);
         let look = row.map(RowLook::for_row).unwrap_or_default();
         let group = SharedString::from(format!("ref-row-{index}"));
         let mut element = div()

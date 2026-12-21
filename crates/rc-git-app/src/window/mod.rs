@@ -181,7 +181,7 @@ impl RepoWindow {
                 window,
                 |this, _, event: &SidebarEvent, window, cx| match event {
                     SidebarEvent::BannerClicked => this.toggle_picker(window, cx),
-                    SidebarEvent::ModeClicked(mode) => this.switch_mode(*mode, cx),
+                    SidebarEvent::ModeClicked(mode) => this.mode_clicked(*mode, cx),
                 },
             ),
             cx.subscribe(&refs, |this, _, event: &RefListEvent, cx| {
@@ -625,6 +625,18 @@ impl RepoWindow {
             self.changes_shown(cx);
         }
         cx.notify();
+    }
+
+    fn mode_clicked(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
+        let back_to_head = mode == ContentMode::History
+            && self.mode == ContentMode::History
+            && !self.model.read(cx).browsing_working_tree();
+        if back_to_head {
+            self.model
+                .update(cx, BrowserModel::select_working_tree)
+                .detach();
+        }
+        self.switch_mode(mode, cx);
     }
 
     /// A pane the user asked for by itself, which is a stop of its own.
