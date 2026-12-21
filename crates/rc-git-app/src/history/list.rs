@@ -748,7 +748,8 @@ fn ref_badge(
             if lit {
                 lit_badge(badge)
             } else {
-                badge.bg(color.opacity(style::BADGE_TINT)).text_color(color)
+                let (fill, text) = crate::theme::badge_colors(color, fork, theme);
+                badge.bg(fill).text_color(text)
             }
         })
         .child(SharedString::from(badge.label.clone()))

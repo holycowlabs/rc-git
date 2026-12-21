@@ -48,6 +48,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, History's graph draws thicker lines and larger commit dots with a
   thin ring around each dot, so the graph reads as well as the text beside it.
+
+- With View ▸ Fork Layout on, History's branch and tag label text is a shade darker in light mode
+  and lighter in dark mode, so every label reads at 4.5:1 or better against its tint.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
