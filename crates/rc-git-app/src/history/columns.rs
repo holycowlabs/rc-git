@@ -168,7 +168,7 @@ impl HistoryPane {
         } else {
             graph::width(model.graph_max_lane_count()) + gap
         };
-        lead + style::pixels(style::HASH_COLUMN_WIDTH, cx) + gap * 3. + style::MARGIN
+        lead + style::pixels(style::hash_column_width(cx), cx) + gap * 3. + style::MARGIN
     }
 
     /// The header over the commit rows: a label per column, with a drag handle on the left
@@ -181,7 +181,7 @@ impl HistoryPane {
         let columns = self.columns.current();
         let fork = style::ForkLayout::on(cx);
         let commit = div()
-            .w(style::HASH_COLUMN_WIDTH)
+            .w(style::hash_column_width(cx))
             .flex_none()
             .child("Commit");
         let message = div().flex_1().min_w_0().child("Message");
