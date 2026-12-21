@@ -260,6 +260,8 @@ impl RepoWindow {
                 model.set_default_grouping(worktree_default_grouping(on), cx);
             });
         }
+        self.sync_changes_visibility(cx);
+        self.history.update(cx, HistoryPane::worktree_changed);
     }
 
     /// Whether `window` is on screen now, as the visibility observer reports it later.
@@ -616,6 +618,8 @@ impl RepoWindow {
         self.mode = mode;
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_mode(mode, cx));
+        self.history
+            .update(cx, |history, cx| history.set_window_mode(mode, cx));
         self.sync_changes_visibility(cx);
         if mode == ContentMode::Changes {
             self.changes_shown(cx);

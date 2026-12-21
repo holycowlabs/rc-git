@@ -6,15 +6,16 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative,
-    uniform_list,
+    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    relative, uniform_list,
 };
 use gpui_base::SelectableText;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{h_resizable, resizable_panel};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
+use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{CommitDetail, CommitSummary, EntryKind, Oid, RefEntry, TreeChange};
 use rc_git_kit::browser::{BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, last_component};
@@ -26,6 +27,7 @@ use rc_git_kit::history_text::{
 };
 use rc_git_kit::layout_policy::{HISTORY_COMMIT_FILES_SHARE, HistoryDiffWidth};
 use rc_git_kit::models::FileDiffState;
+use rc_git_kit::uncommitted_row;
 
 use super::list::initials_square;
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
@@ -70,6 +72,12 @@ fn header(state: &CommitDetailState, changes: usize) -> Option<Header> {
     }
 }
 
+/// The commit tab bar's height, which the Uncommitted Changes bar shares so the detail does not
+/// jump when the selection moves between the row and a commit.
+fn detail_bar_height(cx: &App) -> Pixels {
+    style::pixels(style::LIST_ROW_HEIGHT, cx) + style::BAR_PADDING * 2.
+}
+
 /// The change the diff shows, whatever its state.
 fn shown_change(state: &FileDiffState) -> Option<&TreeChange> {
     match state {
@@ -84,6 +92,9 @@ fn shown_change(state: &FileDiffState) -> Option<&TreeChange> {
 impl HistoryPane {
     /// The tab bar over the open tab.
     pub(super) fn render_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.worktree_open() {
+            return self.render_worktree_detail(window, cx);
+        }
         let model = self.model.read(cx);
         let Some(header) = header(model.commit_detail(), model.commit_changes().len()) else {
             return div().into_any_element();
@@ -105,6 +116,74 @@ impl HistoryPane {
             .into_any_element()
     }
 
+    /// The Uncommitted Changes row's detail: a bar naming it over the changed files beside the
+    /// picked file's diff, read only.
+    fn render_worktree_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (border, foreground, muted) = (theme.border, theme.foreground, theme.muted_foreground);
+        let grouping = self.files.grouping;
+        let count = changes_count(self.files.changes.len());
+        let bar = div()
+            .debug_selector(|| "uncommitted-bar".to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(style::ROW_GAP)
+            .pl(style::MARGIN)
+            .pr(style::BAR_PADDING)
+            .h(detail_bar_height(cx))
+            .border_b(style::HAIRLINE)
+            .border_color(border)
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(style::TEXT_BODY)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(foreground)
+                    .child(uncommitted_row::TITLE),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(style::TEXT_CAPTION)
+                    .text_color(muted)
+                    .child(SharedString::from(count)),
+            )
+            .child(Self::grouping_button(
+                "group-flat",
+                ChangeGrouping::Flat,
+                grouping,
+                cx,
+            ))
+            .child(Self::grouping_button(
+                "group-folders",
+                ChangeGrouping::Folders,
+                grouping,
+                cx,
+            ))
+            .child(
+                Button::new("close-uncommitted")
+                    .small()
+                    .ghost()
+                    .icon(Icon::new(icon(Glyph::CloseTab)))
+                    .tooltip("Hide Uncommitted Changes")
+                    .on_click(cx.listener(|this, _, _, cx| this.close_worktree(cx))),
+            );
+        let content = self.render_files_and_diff(None, window, cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .border_t(style::HAIRLINE)
+            .border_color(border)
+            .child(bar)
+            .child(content)
+            .into_any_element()
+    }
+
     /// File Tree in the tab bar: shows the open commit's files in the Files pane.
     pub(crate) fn browse_open_commit(&mut self, cx: &mut Context<Self>) {
         let summary = self.model.read(cx).commit_detail().summary().cloned();
@@ -121,7 +200,7 @@ impl HistoryPane {
             .items_center()
             .gap(style::ROW_GAP)
             .px(style::BAR_PADDING)
-            .h(style::pixels(style::LIST_ROW_HEIGHT, cx) + style::BAR_PADDING * 2.)
+            .h(detail_bar_height(cx))
             .border_b(style::HAIRLINE)
             .border_color(border)
             .child(self.tab_button("detail-tab-commit", DetailTab::Commit, cx))
@@ -174,7 +253,7 @@ impl HistoryPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let info = self.render_header(header, cx);
-        let files = self.render_file_column(&header.count, cx);
+        let files = self.render_file_column(Some(&header.count), cx);
         let files_width = self.splits.commit_files_width(window, cx);
         let info = div()
             .id("commit-info")
@@ -210,40 +289,50 @@ impl HistoryPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let summary_line = self.render_summary_line(&header.summary, cx);
-        let files = self.render_file_column(&header.count, cx);
+        let split = self.render_files_and_diff(Some(&header.count), window, cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(summary_line)
+            .child(split)
+            .into_any_element()
+    }
+
+    /// The changed files beside the picked file's diff, split as last dragged.
+    fn render_files_and_diff(
+        &self,
+        count: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let files = self.render_file_column(count, cx);
         let diff = self.render_diff(cx);
         let (saved, share) = match self.splits.diff_width(window, cx) {
             HistoryDiffWidth::Points(width) => (Some(width), None),
             HistoryDiffWidth::Share(share) => (None, Some(share)),
         };
         div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(summary_line)
+            .debug_selector(|| "history-changes-split".to_owned())
+            .flex_1()
+            .min_h_0()
             .child(
-                div()
-                    .debug_selector(|| "history-changes-split".to_owned())
-                    .flex_1()
-                    .min_h_0()
+                h_resizable("history-split")
+                    .with_state(self.splits.diff())
                     .child(
-                        h_resizable("history-split")
-                            .with_state(self.splits.diff())
-                            .child(
-                                resizable_panel()
-                                    .size_range(splits::files_range())
-                                    .when(share.is_some(), |panel| panel.flex_basis(px(0.)))
-                                    .child(files),
-                            )
-                            .child(
-                                resizable_panel()
-                                    .when_some(saved, |panel, width| panel.size(points(width)))
-                                    .when_some(share, |panel, share| {
-                                        panel.flex_grow_0().flex_basis(relative(share))
-                                    })
-                                    .size_range(splits::diff_range())
-                                    .child(diff),
-                            ),
+                        resizable_panel()
+                            .size_range(splits::files_range())
+                            .when(share.is_some(), |panel| panel.flex_basis(px(0.)))
+                            .child(files),
+                    )
+                    .child(
+                        resizable_panel()
+                            .when_some(saved, |panel, width| panel.size(points(width)))
+                            .when_some(share, |panel, share| {
+                                panel.flex_grow_0().flex_basis(relative(share))
+                            })
+                            .size_range(splits::diff_range())
+                            .child(diff),
                     ),
             )
             .into_any_element()
@@ -345,7 +434,11 @@ impl HistoryPane {
     }
 
     /// The changed-file count and the List/Tree choice over the files.
-    fn render_file_column(&self, count: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_file_column(
+        &self,
+        count: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let (border, muted) = (theme.border, theme.muted_foreground);
         let grouping = self.files.grouping;
@@ -353,41 +446,44 @@ impl HistoryPane {
             .size_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(style::ROW_GAP)
-                    .pl(style::MARGIN)
-                    .pr(style::BAR_PADDING)
-                    .h(style::LIST_ROW_HEIGHT)
-                    .border_b(style::HAIRLINE)
-                    .border_color(border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(style::TEXT_CAPTION)
-                            .text_color(muted)
-                            .child(SharedString::from(count.to_owned())),
-                    )
-                    .child(Self::grouping_button(
-                        "group-flat",
-                        ChangeGrouping::Flat,
-                        grouping,
-                        cx,
-                    ))
-                    .child(Self::grouping_button(
-                        "group-folders",
-                        ChangeGrouping::Folders,
-                        grouping,
-                        cx,
-                    )),
-            )
+            .when_some(count, |column, count| {
+                column.child(
+                    div()
+                        .debug_selector(|| "files-count".to_owned())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(style::ROW_GAP)
+                        .pl(style::MARGIN)
+                        .pr(style::BAR_PADDING)
+                        .h(style::LIST_ROW_HEIGHT)
+                        .border_b(style::HAIRLINE)
+                        .border_color(border)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(style::TEXT_CAPTION)
+                                .text_color(muted)
+                                .child(SharedString::from(count.to_owned())),
+                        )
+                        .child(Self::grouping_button(
+                            "group-flat",
+                            ChangeGrouping::Flat,
+                            grouping,
+                            cx,
+                        ))
+                        .child(Self::grouping_button(
+                            "group-folders",
+                            ChangeGrouping::Folders,
+                            grouping,
+                            cx,
+                        )),
+                )
+            })
             .child(div().flex_1().min_h_0().child(self.render_files(cx)))
     }
 
@@ -561,8 +657,13 @@ impl HistoryPane {
         let Some(row) = self.files.rows.get(index).cloned() else {
             return div().into_any_element();
         };
-        let selected = row.change.is_some()
-            && shown_change(self.model.read(cx).file_diff()) == row.change.as_ref();
+        let selected = match &row.change {
+            Some(change) if self.worktree_open() => {
+                self.worktree_diff_path(cx).as_deref() == Some(&*change.path.to_str_lossy())
+            }
+            Some(change) => shown_change(self.model.read(cx).file_diff()) == Some(change),
+            None => false,
+        };
         let theme = cx.theme();
         let (foreground, muted, active) =
             (theme.foreground, theme.muted_foreground, theme.list_active);
@@ -635,7 +736,11 @@ impl HistoryPane {
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(change) = &change {
-                    this.open_file_diff(change.clone(), cx);
+                    if this.worktree_open() {
+                        this.open_worktree_file(&change.path, cx);
+                    } else {
+                        this.open_file_diff(change.clone(), cx);
+                    }
                 } else {
                     this.files.toggle(&key);
                     cx.notify();
@@ -646,9 +751,12 @@ impl HistoryPane {
 
     /// The picked file's path bar over its diff.
     pub(super) fn render_diff(&self, cx: &mut Context<Self>) -> AnyElement {
-        let path = shown_change(self.model.read(cx).file_diff())
-            .map(change_path_label)
-            .map(SharedString::from);
+        let path = if self.worktree_open() {
+            self.worktree_diff_path(cx)
+        } else {
+            shown_change(self.model.read(cx).file_diff()).map(change_path_label)
+        }
+        .map(SharedString::from);
         let bar = self.diff.read(cx).path_bar(path, self.diff_expanded, cx);
         div()
             .debug_selector(|| "history-diff".to_owned())

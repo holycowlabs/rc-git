@@ -77,6 +77,7 @@ pub mod text_find;
 pub mod text_zoom;
 pub mod tree_placeholder;
 pub mod tree_store;
+pub mod uncommitted_row;
 pub mod update;
 pub mod update_copy;
 pub mod window_geometry;

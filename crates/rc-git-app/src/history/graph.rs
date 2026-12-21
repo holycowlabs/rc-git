@@ -107,7 +107,7 @@ fn strokes(row: &GraphRow, bounds: Bounds<Pixels>, cx: &App) -> Vec<Stroke> {
     out
 }
 
-fn paint(row: &GraphRow, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+fn paint(row: &GraphRow, hollow: bool, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
     for stroke in strokes(row, bounds, cx) {
         let mut path = PathBuilder::stroke(style::GRAPH_STROKE);
         path.move_to(stroke.from);
@@ -132,14 +132,35 @@ fn paint(row: &GraphRow, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) 
         point(center.x - radius, center.y - radius),
         gpui::size(radius * 2., radius * 2.),
     );
-    window.paint_quad(fill(dot, lane_color(row.color_index, cx)).corner_radii(radius));
+    let color = lane_color(row.color_index, cx);
+    if hollow {
+        window.paint_quad(
+            fill(dot, cx.theme().background)
+                .corner_radii(radius)
+                .border_widths(style::GRAPH_STROKE)
+                .border_color(color),
+        );
+    } else {
+        window.paint_quad(fill(dot, color).corner_radii(radius));
+    }
 }
 
 /// The graph cell for `row`, `width` wide and the row's full height.
 pub fn cell(row: GraphRow, width: Pixels) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, (), window, cx| paint(&row, bounds, window, cx),
+        move |bounds, (), window, cx| paint(&row, false, bounds, window, cx),
+    )
+    .w(width)
+    .h_full()
+    .flex_none()
+}
+
+/// The graph cell for `row` with a ring for its dot: work not yet committed.
+pub fn hollow_cell(row: GraphRow, width: Pixels) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, cx| paint(&row, true, bounds, window, cx),
     )
     .w(width)
     .h_full()
