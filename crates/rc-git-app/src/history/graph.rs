@@ -108,8 +108,24 @@ fn strokes(row: &GraphRow, bounds: Bounds<Pixels>, cx: &App) -> Vec<Stroke> {
 }
 
 fn paint(row: &GraphRow, hollow: bool, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+    let fork = style::ForkLayout::on(cx);
+    let (stroke_width, dot, merge_dot, ring) = if fork {
+        (
+            style::FORK_GRAPH_STROKE,
+            style::FORK_GRAPH_DOT,
+            style::FORK_GRAPH_MERGE_DOT,
+            style::FORK_GRAPH_RING,
+        )
+    } else {
+        (
+            style::GRAPH_STROKE,
+            style::GRAPH_DOT,
+            style::GRAPH_MERGE_DOT,
+            px(0.),
+        )
+    };
     for stroke in strokes(row, bounds, cx) {
-        let mut path = PathBuilder::stroke(style::GRAPH_STROKE);
+        let mut path = PathBuilder::stroke(stroke_width);
         path.move_to(stroke.from);
         match stroke.controls {
             Some((a, b)) => path.cubic_bezier_to(stroke.to, a, b),
@@ -119,29 +135,32 @@ fn paint(row: &GraphRow, hollow: bool, bounds: Bounds<Pixels>, window: &mut Wind
             window.paint_path(path, stroke.color);
         }
     }
-    let radius = if row.is_merge {
-        style::GRAPH_MERGE_DOT
-    } else {
-        style::GRAPH_DOT
-    };
+    let radius = if row.is_merge { merge_dot } else { dot };
     let center = point(
         lane_x(bounds.origin.x, row.commit_lane),
         bounds.origin.y + bounds.size.height / 2.,
     );
-    let dot = Bounds::new(
-        point(center.x - radius, center.y - radius),
-        gpui::size(radius * 2., radius * 2.),
-    );
+    let circle = |radius: Pixels| {
+        Bounds::new(
+            point(center.x - radius, center.y - radius),
+            gpui::size(radius * 2., radius * 2.),
+        )
+    };
     let color = lane_color(row.color_index, cx);
+    let background = cx.theme().background;
+    if ring > px(0.) {
+        let outer = radius + ring;
+        window.paint_quad(fill(circle(outer), background).corner_radii(outer));
+    }
     if hollow {
         window.paint_quad(
-            fill(dot, cx.theme().background)
+            fill(circle(radius), background)
                 .corner_radii(radius)
-                .border_widths(style::GRAPH_STROKE)
+                .border_widths(stroke_width)
                 .border_color(color),
         );
     } else {
-        window.paint_quad(fill(dot, color).corner_radii(radius));
+        window.paint_quad(fill(circle(radius), color).corner_radii(radius));
     }
 }
 
