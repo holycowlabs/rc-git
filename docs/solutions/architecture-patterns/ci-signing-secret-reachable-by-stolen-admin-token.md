@@ -77,7 +77,8 @@ the maintainer's Mac verifies the attestation, then signs, notarizes and publish
   which runs no project code, attests it with `actions/attest`. That job has `id-token:
   write`; the build job does not, so no crate's build script can mint the OIDC token.
 - `scripts/sign-release.sh <tag>` runs on the Mac:
-  1. Refuses a tag not on `origin/master`.
+  1. Refuses a tag not on `origin/master`, and any commit since the previous release that
+     came through no pull request merged into `master`.
   2. Downloads the run's artifact.
   3. Runs `gh attestation verify` with the exact `--cert-identity` of `release.yml` at the
      tag, `--source-ref refs/tags/<tag>`, `--source-digest <commit>` and

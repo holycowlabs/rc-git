@@ -52,14 +52,15 @@ scratch_git push --quiet origin "$good_tag"
 
 # The unsigned build the fake gh downloads: a bundle stamped like build-app.sh --release.
 make_tar() {
-  local commit="$1" extra="${2:-}"
+  local commit="$1" extra="${2:-}" version="${3:-0.1.1}"
+  echo "$version" >"$state/version"
   local stage="$sandbox/stage"
   rm -rf "$stage"
   mkdir -p "$stage/RCGit.app/Contents/MacOS"
   cp "$ROOT/crates/rc-git-app/Info.plist" "$stage/RCGit.app/Contents/Info.plist"
   local plist="$stage/RCGit.app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string com.timeturnback.rcgit "$plist"
-  plutil -replace CFBundleShortVersionString -string 0.1.1 "$plist"
+  plutil -replace CFBundleShortVersionString -string "$version" "$plist"
   plutil -replace RCGitChannel -string release "$plist"
   plutil -replace RCGitSourceCommit -string "$commit" "$plist"
   plutil -replace RCGitSourceRoot -string "" "$plist"
@@ -80,7 +81,13 @@ case "\$1 \$2" in
     shift
   done
   mkdir -p "\$dir"
-  cp "$state/unsigned.tar" "\$dir/RCGit-0.1.1-unsigned.tar"
+  cp "$state/unsigned.tar" "\$dir/RCGit-\$(cat "$state/version")-unsigned.tar"
+  ;;
+"api repos/holycowlabs/rc-git/commits/"*)
+  [ ! -f "$state/api-fails" ] || exit 1
+  sha="\${2#repos/holycowlabs/rc-git/commits/}"
+  sha="\${sha%/pulls}"
+  if grep -Fx "\$sha" "$state/direct" >/dev/null 2>&1; then echo ""; else echo 42; fi
   ;;
 "attestation verify") [ ! -f "$state/attestation-fails" ] ;;
 "release create") cp "\$(sed -n 's/.*--notes-file \([^ ]*\).*/\1/p' <<<"\$*")" "$state/notes.md" ;;
@@ -124,7 +131,7 @@ sign() {
 }
 reset() {
   rm -f "$state"/calls "$state"/notes.md "$state"/attestation-fails "$state"/signed-team \
-    "$state"/notary-status "$state"/gatekeeper-source
+    "$state"/notary-status "$state"/gatekeeper-source "$state"/direct "$state"/api-fails
   make_tar "$good_commit"
 }
 called() { grep -F -- "$1" "$state/calls" >/dev/null 2>&1; }
@@ -226,6 +233,32 @@ scratch_git push --quiet origin :refs/tags/v0.1.2
 scratch_git tag v0.1.2
 scratch_git push --quiet origin v0.1.2
 expect_refusal "set it to your 10-character team id first" before-signing v0.1.2
+
+# A later release checks every commit since the previous one came through a merged pull
+# request into master.
+set_team "$TEAM"
+commit "feat: third"
+scratch_git push --quiet origin master
+third="$(scratch_git rev-parse HEAD)"
+scratch_git tag v0.1.3
+scratch_git push --quiet origin v0.1.3
+
+reset
+make_tar "$third" "" 0.1.3
+if ! out="$(sign v0.1.3 2>&1)"; then fail "a release of merged commits failed: $out"; fi
+[[ $out == *"from #42"* ]] || fail "the merged pull request is not named: $out"
+called "gh api repos/holycowlabs/rc-git/commits/$third/pulls" || fail "did not ask for $third's pull request"
+
+reset
+make_tar "$third" "" 0.1.3
+echo "$third" >"$state/direct"
+expect_refusal "1 commit(s) since v0.1.2 came through no merged pull request" before-signing v0.1.3
+called "gh run download" && fail "downloaded the build before refusing an unmerged commit"
+
+reset
+make_tar "$third" "" 0.1.3
+touch "$state/api-fails"
+expect_refusal "cannot ask GitHub which pull request" before-signing v0.1.3
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures failure(s)" >&2

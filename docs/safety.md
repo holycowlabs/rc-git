@@ -1054,23 +1054,28 @@ Actions" runner group, on a GitHub-hosted runner.
 
 1. refuses a tag that is not on `origin/master`, whose origin copy differs from the local one,
    or that is not `v` plus its commit's version;
-2. reads the team to sign as from `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` at
+2. refuses unless every commit since the previous release came through a pull request merged
+   into `master`, by GitHub's answer for each commit (`commits/<sha>/pulls`). A commit pushed
+   straight to `master` with a stolen admin token never ships. It needs no signatures, so
+   contributors set up nothing. The first release has no previous one to check from, and the
+   script says so;
+3. reads the team to sign as from `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` at
    that commit, the same constant the updater checks against;
-3. downloads the unsigned build of that tag's run and refuses it unless `gh attestation verify`
+4. downloads the unsigned build of that tag's run and refuses it unless `gh attestation verify`
    says its certificate identity is exactly `.github/workflows/release.yml` at that tag
    (`--cert-identity`, not a pattern), for that commit, from a GitHub-hosted attest job;
-4. extracts only `RCGit.app` and refuses a bundle with any symlink in it, or whose identifier,
+5. extracts only `RCGit.app` and refuses a bundle with any symlink in it, or whose identifier,
    channel, version, commit or checkout stamp is not the release's;
-5. lists the commits since the previous release with their signature status (`git log`
+6. lists the commits since the previous release with their signature status (`git log`
    `%G?`) and the size of the change, and signs nothing until the maintainer types the tag:
    the script signs what `master` holds, so the maintainer reads it first;
-6. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
+7. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
    another team, without the hardened runtime, or with any entitlement;
-7. notarizes, records the submission in the maintainer's notarization ledger (a file on the
+8. notarizes, records the submission in the maintainer's notarization ledger (a file on the
    Mac, `~/Library/Application Support/rc-git-release/notarizations`), staples, and refuses a
    notarization status other than `Accepted` and a Gatekeeper verdict other than `Notarized
    Developer ID`;
-8. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
+9. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
    notarization submission. The maintainer reviews the draft and publishes it.
 
 `scripts/tests/sign-release.test.sh` runs the main refusals against fake tools.
@@ -1109,7 +1114,8 @@ Each download attempt has a folder of its own, mode 0700, removed when the attem
 
 **What this does not stop.** The maintainer signs what the tag's commit builds. A malicious
 commit merged to `master`, or a compromised dependency or build script, ships inside a signed
-release; review, the `master` ruleset, the commit list `sign-release.sh` shows, pinned
+release; review, the `master` ruleset, the merged pull request check, the commit list
+`sign-release.sh` shows, pinned
 dependencies and `cargo deny` are the control there. Any process that runs as the maintainer's
 macOS user can use a key that user's keychain hands out without a prompt, and that user runs
 untrusted code every day: each dependency's build script in every dev build, and the checkout's

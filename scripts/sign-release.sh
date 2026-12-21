@@ -5,19 +5,22 @@
 #   scripts/sign-release.sh <tag> [--publish]
 #
 # 1. Checks the tag: on holycowlabs/rc-git, on master, and v plus the version of its commit.
-# 2. Downloads the unsigned bundle that .github/workflows/release.yml built for that tag, and
+# 2. Refuses unless every commit since the previous release came through a pull request merged
+#    into master: a commit pushed straight to master (a stolen admin token) never ships. With no
+#    previous release there is nothing to check from, and it says so.
+# 3. Downloads the unsigned bundle that .github/workflows/release.yml built for that tag, and
 #    refuses it unless its attestation was signed by exactly that workflow at that tag, for
 #    that commit. (The workflow itself refuses a build job that ran off GitHub's runners.)
-# 3. Checks the bundle: one RCGit.app, no symlink anywhere in it, the release identifier,
+# 4. Checks the bundle: one RCGit.app, no symlink anywhere in it, the release identifier,
 #    channel, version and commit.
-# 4. Signs it as the team in crates/rc-git-kit/src/app_build.rs RELEASE_TEAM_ID (hardened
+# 5. Signs it as the team in crates/rc-git-kit/src/app_build.rs RELEASE_TEAM_ID (hardened
 #    runtime, secure timestamp, no entitlements), notarizes, staples, and checks Gatekeeper
 #    accepts it as "Notarized Developer ID".
-# 5. Before signing, lists the commits since the previous release (with their signature
+# 6. Before signing, lists the commits since the previous release (with their signature
 #    status) and asks you to type the tag: you sign what master holds, so read it first.
-# 6. Records the notarization id in your notarization ledger (RCGIT_RELEASE_LEDGER, default
+# 7. Records the notarization id in your notarization ledger (RCGIT_RELEASE_LEDGER, default
 #    ~/Library/Application Support/rc-git-release/notarizations), which notary-audit.sh checks.
-# 7. Creates a draft release with the zip, its .sha256 and notes naming the team and the
+# 8. Creates a draft release with the zip, its .sha256 and notes naming the team and the
 #    notarization submission. With --publish it then publishes the draft; without, it prints
 #    the command that does.
 #
@@ -79,6 +82,35 @@ identity="$(security find-identity -v -p codesigning |
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+previous="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || previous=-
+step "checking each commit since ${previous/#-/the start} came through a merged pull request"
+if [ "$previous" = - ]; then
+  echo "no previous release: nothing to check from; read the commit list below with care"
+else
+  # Read into a variable first: a failing rev-list inside a process substitution would read
+  # as "no commits", which checks nothing.
+  commits="$(git -C "$ROOT" rev-list --reverse "$previous..$commit")" ||
+    fail "cannot list the commits from $previous to $tag"
+  unmerged=()
+  while IFS= read -r sha; do
+    [ -n "$sha" ] || continue
+    numbers="$(gh api "repos/$REPO/commits/$sha/pulls" --jq \
+      '[.[] | select(.merged_at != null and .base.ref == "master") | .number] | join(" ")')" ||
+      fail "cannot ask GitHub which pull request $sha came from"
+    if [ -z "$numbers" ]; then
+      unmerged+=("$sha")
+    else
+      echo "$(git -C "$ROOT" log -1 --format='%h' "$sha") from #${numbers// /, #}"
+    fi
+  done <<<"$commits"
+  if [ "${#unmerged[@]}" -gt 0 ]; then
+    for sha in "${unmerged[@]}"; do
+      git -C "$ROOT" log -1 --format='  %h %an  %s' "$sha" >&2
+    done
+    fail "${#unmerged[@]} commit(s) since $previous came through no merged pull request; nothing was signed"
+  fi
+fi
+
 step "fetching the unsigned build"
 run_id="$(gh run list -R "$REPO" --workflow release.yml --branch "$tag" --event push \
   --json databaseId,headSha,conclusion \
@@ -112,7 +144,6 @@ expect CFBundleShortVersionString "$version"
 expect RCGitSourceCommit "$commit"
 expect RCGitSourceRoot ""
 
-previous="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || previous=-
 step "commits in $tag (G: good signature, N: none, other: see git help log, %G?)"
 if [ "$previous" = - ]; then
   git -C "$ROOT" log --format='%h %G? %an  %s' -n 30 "$commit"
