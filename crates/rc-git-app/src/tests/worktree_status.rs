@@ -176,6 +176,66 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
 }
 
 #[gpui::test]
+fn the_sidebar_lights_all_commits_or_the_picked_ref_never_both(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(
+        cx,
+        &[("/repo/main", forked_repo())],
+        &[("/repo/tree", "/repo/main")],
+        &settings,
+    );
+    let window = open(&harness, cx, "/repo/tree");
+    let sidebar = cx.read(|cx| window.read(cx).sidebar().clone());
+    sidebar.update(cx, |_, cx| {
+        cx.emit(SidebarEvent::ModeClicked(ContentMode::History));
+    });
+    let labels = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            sidebar.read(cx).mode_shortcuts(cx).map(|rows| {
+                rows.iter()
+                    .map(|row| (row.label, row.active))
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    let model = cx.read(|cx| window.read(cx).model().clone());
+    let branch = cx.read(|cx| model.read(cx).refs().refs[0].clone());
+    model
+        .update(cx, |model, cx| model.select(branch, cx))
+        .detach();
+    wait_until(cx, |cx| {
+        cx.read(|cx| !model.read(cx).browsing_working_tree())
+    });
+    assert_eq!(
+        labels(cx),
+        Some(vec![
+            (LOCAL_CHANGES, false),
+            (ALL_COMMITS, false),
+            (FILES, false)
+        ]),
+        "the picked ref row holds the one selection"
+    );
+    sidebar.update(cx, |_, cx| {
+        cx.emit(SidebarEvent::ModeClicked(ContentMode::History));
+    });
+    wait_until(cx, |cx| {
+        cx.read(|cx| model.read(cx).browsing_working_tree())
+    });
+    assert_eq!(cx.read(|cx| window.read(cx).mode()), ContentMode::History);
+    assert_eq!(
+        labels(cx),
+        Some(vec![
+            (LOCAL_CHANGES, false),
+            (ALL_COMMITS, true),
+            (FILES, false)
+        ])
+    );
+}
+
+#[gpui::test]
 fn local_changes_opens_on_a_line_with_the_branch_and_its_counts(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     ForkLayoutPreference::new(settings.clone())

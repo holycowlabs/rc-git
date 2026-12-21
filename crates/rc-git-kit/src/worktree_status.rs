@@ -215,16 +215,20 @@ pub struct ModeShortcut {
     pub active: bool,
 }
 
-/// The shortcut rows, top to bottom, with `active` the window's mode. `status` is the
+/// The shortcut rows, top to bottom, with `active` the row that holds the sidebar's one
+/// selection: the window's mode, or `None` while a ref row below holds it. `status` is the
 /// worktree status block; without one (a bare repository) there is no Local Changes row.
 #[must_use]
-pub fn mode_shortcuts(status: Option<&WorktreeStatus>, active: ContentMode) -> Vec<ModeShortcut> {
+pub fn mode_shortcuts(
+    status: Option<&WorktreeStatus>,
+    active: Option<ContentMode>,
+) -> Vec<ModeShortcut> {
     let row = |mode, label| ModeShortcut {
         mode,
         label,
         count: None,
         count_current: false,
-        active: mode == active,
+        active: Some(mode) == active,
     };
     let changes = status.map(|status| ModeShortcut {
         count: Some(status.changes.clone()),

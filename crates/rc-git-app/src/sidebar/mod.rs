@@ -162,7 +162,10 @@ impl Sidebar {
         if !style::ForkLayout::on(cx) {
             return None;
         }
-        Some(mode_shortcuts(self.worktree_status(cx).as_ref(), self.mode))
+        let ref_selected =
+            self.mode == ContentMode::History && !self.model.read(cx).browsing_working_tree();
+        let active = (!ref_selected).then_some(self.mode);
+        Some(mode_shortcuts(self.worktree_status(cx).as_ref(), active))
     }
 
     /// The Pull Requests section.
