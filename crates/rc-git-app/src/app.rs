@@ -476,6 +476,7 @@ impl Shell {
             }
         };
         group.join(TABBING_IDENTIFIER);
+        sync_front_scale(cx);
         if let Err(error) = handle.update(cx, |_, window, cx| register_tab_group(window, cx)) {
             log::error(&format!(
                 "open window: could not list its tab group: {error:#}"
@@ -552,6 +553,9 @@ impl Shell {
                     }
                 }
                 WindowEvent::BecameFront => {
+                    if this.last_front != Some(id) {
+                        sync_front_scale(cx);
+                    }
                     this.last_front = Some(id);
                     let stop = view.read(cx).current_stop(cx);
                     if this.navigator.tab_came_to_front(&id, stop) {
@@ -1062,6 +1066,14 @@ fn register_tab_group(window: &gpui::Window, cx: &mut App) {
     if let Some(tabs) = window.tabbed_windows() {
         SystemWindowTabController::add_tab(cx, id, tabs);
     }
+}
+
+/// Makes GPUI re-read the front tab's backing scale, which it loses while the tab sits in the
+/// background (`rc_git_mac::window_tabs::sync_key_window_scale`). Runs in a task, because GPUI
+/// drops the new scale when the app is borrowed, as it is during this update.
+fn sync_front_scale(cx: &App) {
+    cx.spawn(async |_| rc_git_mac::window_tabs::sync_key_window_scale(TABBING_IDENTIFIER))
+        .detach();
 }
 
 fn px_of(value: f64) -> gpui::Pixels {
