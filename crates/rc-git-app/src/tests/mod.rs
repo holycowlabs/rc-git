@@ -13,6 +13,7 @@ mod new_build;
 mod panels;
 mod panels_ink;
 mod pull_requests;
+mod release_update;
 mod shell;
 mod support;
 mod update;

@@ -710,7 +710,7 @@ impl RepoWindow {
 
     /// The window's own changes: its size, whether it is in front, its appearance, and its
     /// tab group, which the tab bar draws.
-    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 5] {
+    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 6] {
         let id = window.window_handle().window_id();
         let mut shown = tab_bar::shown_tabs(id, cx);
         [
@@ -734,6 +734,7 @@ impl RepoWindow {
                 gpui_component::Theme::sync_system_appearance(Some(window), cx);
             }),
             cx.observe_global::<crate::new_build::NewBuildBanner>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::release_update::ReleaseBanner>(|_, cx| cx.notify()),
             cx.observe_global::<SystemWindowTabController>(move |_, cx| {
                 let now = tab_bar::shown_tabs(id, cx);
                 if now != shown {
@@ -999,6 +1000,7 @@ impl RepoWindow {
             .border_color(theme.border)
             .bg(theme.background)
             .children(Self::render_new_build(cx))
+            .children(Self::render_release(cx))
             .children(notice)
             .child(div().flex_1().min_h_0().child(content))
     }
@@ -1045,6 +1047,75 @@ impl RepoWindow {
                             }
                         }),
                 ),
+        )
+    }
+
+    /// The released app's update banner: a release found, its download, its install, or why
+    /// a step failed, with the step's button, Release Notes, and a close button where the
+    /// banner is only an answer.
+    fn render_release(cx: &gpui::App) -> Option<impl IntoElement + use<>> {
+        use rc_git_kit::release_update::BannerButton;
+        let banner = cx
+            .try_global::<crate::release_update::ReleaseBanner>()?
+            .0
+            .clone()?;
+        let shell = cx
+            .try_global::<crate::app::ShellGlobal>()
+            .map(|global| global.0.clone())?;
+        let page = shell.read(cx).release_page();
+        let theme = cx.theme();
+        let on_shell = move |run: fn(&mut crate::app::Shell, &mut Context<crate::app::Shell>)| {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                if let Some(shell) = cx.try_global::<crate::app::ShellGlobal>() {
+                    shell.0.clone().update(cx, run);
+                }
+            }
+        };
+        let primary = banner.primary.map(|button| {
+            let run: fn(&mut crate::app::Shell, &mut Context<crate::app::Shell>) = match button {
+                BannerButton::Update | BannerButton::TryAgain => |shell, cx| {
+                    shell.release_banner_pressed(BannerButton::Update, cx);
+                },
+                BannerButton::RelaunchNow => |shell, cx| {
+                    shell.release_banner_pressed(BannerButton::RelaunchNow, cx);
+                },
+            };
+            gpui_component::button::Button::new("release-update")
+                .label(button.title())
+                .on_click(on_shell(run))
+        });
+        let notes = page.map(|url| {
+            gpui_component::button::Button::new("release-notes")
+                .label("Release Notes")
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        });
+        let dismiss = (banner.primary.is_none() && notes.is_none()).then(|| {
+            gpui_component::button::Button::new("release-dismiss")
+                .label("OK")
+                .on_click(on_shell(crate::app::Shell::dismiss_release_banner))
+        });
+        Some(
+            div()
+                .id("release-banner")
+                .flex()
+                .items_center()
+                .gap(style::ROW_GAP)
+                .px(style::MARGIN)
+                .py(style::BAR_PADDING)
+                .border_b(style::HAIRLINE)
+                .border_color(theme.border)
+                .bg(theme.muted)
+                .text_size(style::TEXT_CAPTION)
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .text_color(theme.foreground)
+                        .child(banner.text),
+                )
+                .children(notes)
+                .children(primary)
+                .children(dismiss),
         )
     }
 

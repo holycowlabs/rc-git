@@ -194,3 +194,19 @@ fn automatic_checks_are_on_unless_turned_off() {
         .unwrap();
     assert!(checks.enabled(), "only a stored false turns checks off");
 }
+
+#[test]
+fn the_bundle_is_found_from_its_executable() {
+    assert_eq!(
+        bundle_of_executable(Path::new("/Applications/RCGit.app/Contents/MacOS/RCGit")),
+        Some(PathBuf::from("/Applications/RCGit.app"))
+    );
+    for outside in [
+        "/Users/a/rc-git/target/release/RCGit",
+        "/Applications/RCGit/Contents/MacOS/RCGit",
+        "/Applications/RCGit.app/Contents/Resources/RCGit",
+        "/RCGit",
+    ] {
+        assert_eq!(bundle_of_executable(Path::new(outside)), None, "{outside}");
+    }
+}

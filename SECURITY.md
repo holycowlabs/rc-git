@@ -21,6 +21,11 @@ codesign --display --verbose=2 RCGit.app   # TeamIdentifier: the team the releas
 
 `spctl` must print `accepted` and `source=Notarized Developer ID`.
 
+The app's own updater runs the same check before it installs an update: the bundle must be
+signed by the team in `RELEASE_TEAM_ID` (`crates/rc-git-kit/src/app_build.rs`) with a
+Developer ID certificate, carry the release bundle identifier, and be notarized; it must also be
+newer than the running version.
+
 ## What rc-git promises
 
 `docs/safety.md` is the full model: what the app reads and never writes, what each write

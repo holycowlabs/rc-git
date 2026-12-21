@@ -19,6 +19,7 @@ mod menus;
 mod new_build;
 mod palette;
 mod pull_requests;
+mod release_update;
 #[cfg(feature = "render")]
 pub mod render;
 mod search;
@@ -180,6 +181,13 @@ fn register_update_actions(shell: &Entity<Shell>, cx: &mut App) {
             about::show(&build, cx);
         }
     });
+    let released = update::BuildInfo::build(cx)
+        .is_some_and(|build| build.channel == rc_git_kit::app_build::Channel::Release);
+    if released {
+        on_shell(shell, cx, |shell, _: &menus::CheckForUpdates, cx| {
+            shell.check_for_updates(true, cx);
+        });
+    }
     if update::BuildInfo::updatable(cx).is_none() {
         return;
     }
@@ -232,6 +240,7 @@ fn start(services: Services, launch: &LaunchArgs, urls: Inbox<String>, cx: &mut 
         }
         shell.restore_tabs(cx);
         shell.watch_new_builds(cx);
+        shell.start_release_updates_if_released(cx);
     });
     cx.activate(true);
     let weak = shell.downgrade();

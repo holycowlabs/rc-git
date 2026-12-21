@@ -7,8 +7,15 @@
 //! A failed step keeps its banner and never retries by itself: the next scheduled check, or
 //! Check for Updates…, starts over.
 
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use rc_git_guard::actions::github::{
+    LatestRelease, ReleaseRepo, download_release_asset, latest_release,
+};
+
+use crate::guard_bridge::CancelToken;
 use crate::platform::keys;
 use crate::platform::settings::{SettingsError, Value};
 use crate::platform::stores::SharedSettings;
@@ -73,6 +80,136 @@ pub struct FoundRelease {
     pub notes: String,
     /// Its page on GitHub, as the guard vetted it.
     pub page: String,
+}
+
+/// Where releases come from: GitHub, through the guard, in the app; a fake in tests.
+pub trait ReleaseFeed: Send + Sync {
+    /// Asks for the newest release. Blocks; bounded by the guard's timeouts and `cancel`.
+    ///
+    /// # Errors
+    /// What failed, worded for the banner.
+    fn latest(&self, cancel: &CancelToken) -> Result<FoundRelease, String>;
+
+    /// Downloads the zip of the release the last [`Self::latest`] found, which must be
+    /// `version`, into `folder`, reporting bytes received and expected. Returns the file.
+    /// Blocks; bounded like [`Self::latest`].
+    ///
+    /// # Errors
+    /// What failed, worded for the banner: also when the last answer was another version.
+    fn fetch_zip(
+        &self,
+        version: ReleaseVersion,
+        folder: &Path,
+        cancel: &CancelToken,
+        progress: &(dyn Fn(u64, u64) + Sync),
+    ) -> Result<PathBuf, String>;
+}
+
+/// The repository every released copy updates from: upstream, whatever remote a user's own
+/// clone names.
+pub const RELEASE_REPOSITORY: (&str, &str) = ("holycowlabs", "rc-git");
+
+/// Where a release page link falls back to when GitHub's answer carried none rc-git would open.
+pub const RELEASES_PAGE: &str = "https://github.com/holycowlabs/rc-git/releases";
+
+/// [`ReleaseFeed`] on GitHub, through the guard's unauthenticated release read and download.
+#[derive(Debug)]
+pub struct GitHubReleases {
+    repo: ReleaseRepo,
+    last: Mutex<Option<LatestRelease>>,
+}
+
+impl GitHubReleases {
+    /// The feed of `repo`.
+    #[must_use]
+    pub fn new(repo: ReleaseRepo) -> Self {
+        Self {
+            repo,
+            last: Mutex::new(None),
+        }
+    }
+
+    /// The feed of [`RELEASE_REPOSITORY`] on github.com.
+    ///
+    /// # Errors
+    /// What the guard says is wrong with the repository's name.
+    pub fn upstream() -> Result<Self, String> {
+        let (owner, name) = RELEASE_REPOSITORY;
+        ReleaseRepo::new(owner, name)
+            .map(Self::new)
+            .map_err(|error| error.to_string())
+    }
+}
+
+impl ReleaseFeed for GitHubReleases {
+    fn latest(&self, cancel: &CancelToken) -> Result<FoundRelease, String> {
+        let release =
+            latest_release(&self.repo, cancel.remote()).map_err(|error| error.to_string())?;
+        let Some(version) = ReleaseVersion::from_tag(&release.tag) else {
+            return Err(format!(
+                "the newest release's tag {} is not v<major>.<minor>.<patch>",
+                release.tag
+            ));
+        };
+        let (major, minor, patch) = release.asset.version();
+        if (major, minor, patch) != (version.major, version.minor, version.patch) {
+            return Err(format!(
+                "release {} carries {}, a zip of another version",
+                release.tag,
+                release.asset.name()
+            ));
+        }
+        let found = FoundRelease {
+            version,
+            notes: release.notes.clone(),
+            page: release
+                .page
+                .as_ref()
+                .map_or_else(|| RELEASES_PAGE.to_owned(), |link| link.url().to_owned()),
+        };
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(release);
+        Ok(found)
+    }
+
+    fn fetch_zip(
+        &self,
+        version: ReleaseVersion,
+        folder: &Path,
+        cancel: &CancelToken,
+        progress: &(dyn Fn(u64, u64) + Sync),
+    ) -> Result<PathBuf, String> {
+        let asset = {
+            let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(release) = last.as_ref() else {
+                return Err("check for updates first".to_owned());
+            };
+            if ReleaseVersion::from_tag(&release.tag) != Some(version) {
+                return Err(format!(
+                    "the newest release is now {}, not {version}; check again",
+                    release.tag
+                ));
+            }
+            release.asset.clone()
+        };
+        download_release_asset(&asset, folder, cancel.remote(), &|now, of| {
+            progress(now, of);
+        })
+        .map_err(|error| error.to_string())
+    }
+}
+
+/// The bundle an executable runs from: `…/RCGit.app` for `…/RCGit.app/Contents/MacOS/RCGit`.
+/// `None` for an executable outside a bundle (`cargo run`, a test binary).
+#[must_use]
+pub fn bundle_of_executable(executable: &Path) -> Option<PathBuf> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    let named = |path: &Path, name: &str| path.file_name().is_some_and(|file| file == name);
+    let is_app = bundle
+        .extension()
+        .is_some_and(|extension| extension == "app");
+    (named(macos, "MacOS") && named(contents, "Contents") && is_app).then(|| bundle.to_path_buf())
 }
 
 /// The step a failure happened in.
