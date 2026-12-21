@@ -70,6 +70,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, the sidebar section names (Branches, Remotes, Tags) are 11 pt
   semibold in the secondary text color, as in Finder, so they no longer look like disabled rows.
+
+- With View ▸ Fork Layout on, the sidebar draws branch, remote, tag and folder icons in one
+  grey, as in Fork and Finder; only the branch you are on keeps a blue icon.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
