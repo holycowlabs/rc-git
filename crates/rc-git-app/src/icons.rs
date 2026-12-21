@@ -31,7 +31,9 @@ icon_assets!(
         ArrowDownToLine,
         ArrowUpFromLine,
         Archive,
-        GitBranchPlus
+        GitBranchPlus,
+        FilePen,
+        List
     ]
 );
 
@@ -219,6 +221,10 @@ pub enum Glyph {
     Warning,
     /// The working tree, in the ref list and on the banner.
     WorkingTree,
+    /// Fork sidebar: the Local Changes shortcut.
+    LocalChanges,
+    /// Fork sidebar: the All Commits shortcut.
+    AllCommits,
     /// One commit, or a detached `HEAD`.
     Commit,
     /// Toolbar: step back.
@@ -348,6 +354,8 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::Ref(RefKind::Other) => IconName::Circle,
         Glyph::Warning => IconName::TriangleAlert,
         Glyph::WorkingTree => IconName::HardDrive,
+        Glyph::LocalChanges => IconName::FilePen,
+        Glyph::AllCommits => IconName::List,
         Glyph::Commit => IconName::CircleDot,
         Glyph::Back => IconName::ChevronLeft,
         Glyph::Forward | Glyph::Collapsed => IconName::ChevronRight,
@@ -462,6 +470,8 @@ pub fn is_accented(glyph: Glyph) -> bool {
         Glyph::Entry(EntryKind::Tree | EntryKind::Submodule)
         | Glyph::Ref(_)
         | Glyph::WorkingTree
+        | Glyph::LocalChanges
+        | Glyph::AllCommits
         | Glyph::Commit => true,
         Glyph::Entry(EntryKind::Blob | EntryKind::ExecutableBlob | EntryKind::Symlink)
         | Glyph::File(_)
@@ -535,7 +545,7 @@ impl AssetSource for Assets {
 mod tests {
     use super::*;
 
-    const EVERY: [Glyph; 36] = [
+    const EVERY: [Glyph; 38] = [
         Glyph::File(FileIcon {
             name: "rust",
             tint: FileTint::Muted,
@@ -551,6 +561,8 @@ mod tests {
         Glyph::Ref(RefKind::Other),
         Glyph::Warning,
         Glyph::WorkingTree,
+        Glyph::LocalChanges,
+        Glyph::AllCommits,
         Glyph::Commit,
         Glyph::Back,
         Glyph::Forward,
