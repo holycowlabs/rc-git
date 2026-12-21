@@ -11,7 +11,9 @@
 #   - ruleset "release tags: create"   only a repository admin may create a v* tag
 #   - ruleset "release tags: frozen"   nobody may move or delete a v* tag, admins included
 #   - immutable releases               a published release's assets and tag never change
-#   - the "master" branch ruleset      active, with no bypass actors, requiring status checks
+#   - the "master" branch ruleset      active, with no bypass actors, and with the rules in
+#                                      MASTER_RULES: pull requests only, no force push, no
+#                                      deletion, linear history, required status checks
 #                                      (checked only: what it requires is the maintainer's call)
 #   - secret scanning and push protection, private vulnerability reporting
 #   - workflow token read-only by default, and unable to approve pull requests
@@ -37,6 +39,9 @@ fi
 ADMIN_ROLE=5
 CREATE_RULESET="release tags: create"
 FROZEN_RULESET="release tags: frozen"
+# The rules the master ruleset must hold. A release signs what master holds, so nothing may land
+# there except through a pull request that passed CI, and its history may not be rewritten.
+MASTER_RULES=(deletion non_fast_forward pull_request required_linear_history required_status_checks)
 
 drift=0
 report() {
@@ -110,13 +115,22 @@ check_ruleset "$CREATE_RULESET" creation "RepositoryRole:$ADMIN_ROLE:always"
 check_ruleset "$FROZEN_RULESET" "deletion,non_fast_forward,update" ""
 report "immutable releases" "$(gh api "repos/$repo/immutable-releases" --jq .enabled)" true
 # A release signs what master holds, so nobody, admins included, may land on master around it.
+# Prints the ruleset's enforcement, its bypass actor count and the MASTER_RULES it lacks; prints
+# nothing when GitHub cannot be read, which report counts as drift.
+master_state() {
+  local answer enforcement bypass types rule missing=""
+  answer="$(gh api "repos/$repo/rulesets/$1" --jq \
+    '"\(.enforcement) \(.bypass_actors | length) ,\([.rules[].type] | join(",")),"')" || return 1
+  read -r enforcement bypass types <<<"$answer"
+  for rule in "${MASTER_RULES[@]}"; do
+    [[ $types == *",$rule,"* ]] || missing+="${missing:+,}$rule"
+  done
+  echo "$enforcement, $bypass bypass actors, missing rules: ${missing:-none}"
+}
 master_id="$(ruleset_id master)"
 if [ -n "$master_id" ]; then
-  report "ruleset 'master' (enforcement, bypass actors, status checks)" \
-    "$(gh api "repos/$repo/rulesets/$master_id" --jq \
-      '[.enforcement, (.bypass_actors | length | tostring),
-        ([.rules[].type] | any(. == "required_status_checks") | tostring)] | join(" ")')" \
-    "active 0 true"
+  report "ruleset 'master' (enforcement, bypass actors, rules)" \
+    "$(master_state "$master_id")" "active, 0 bypass actors, missing rules: none"
 else
   report "ruleset 'master'" missing present
 fi

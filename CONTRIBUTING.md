@@ -66,6 +66,7 @@ the tests and the `rc-git` CLI.
 | Rule | Checked by |
 |---|---|
 | Linear history on `master` | GitHub ruleset |
+| Changes reach `master` only through a pull request; no force push or deletion | GitHub ruleset, read by `scripts/secure-repo.sh --check` |
 | CI green before a pull request merges | GitHub ruleset: Rust, macOS app, Scripts and workflows, cargo deny |
 | Commit subject format | `scripts/commit-subject-check.sh`: pre-push hook and CI; a squashed pull request's title only by CI on `master`, after it lands |
 | `feat`/`fix` commit updates `CHANGELOG.md` | `scripts/changelog-check.sh`: pre-push hook and CI |
