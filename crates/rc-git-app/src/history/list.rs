@@ -29,6 +29,7 @@ use rc_git_kit::uncommitted_row::{self, ListRow};
 
 use super::search::{Reveal, SearchControls};
 use super::{HistoryEvent, HistoryPane, UNCOMMITTED_MENU, graph};
+use crate::menus::NextPane;
 use crate::style;
 
 impl HistoryPane {
@@ -404,6 +405,7 @@ impl HistoryPane {
             .track_focus(&self.list_focus)
             .size_full()
             .on_key_down(cx.listener(Self::list_key))
+            .on_action(cx.listener(Self::next_pane))
             .child(
                 uniform_list(
                     "commits",
@@ -446,6 +448,16 @@ impl HistoryPane {
                     .child(Scrollbar::vertical(&self.list_scroll)),
             )
             .into_any_element()
+    }
+
+    /// Tab: under View ▸ Fork Layout the keyboard moves to the sidebar tree; otherwise to the
+    /// next tab stop, as the window root's Tab does.
+    fn next_pane(_: &mut Self, _: &NextPane, window: &mut Window, cx: &mut Context<Self>) {
+        if style::ForkLayout::on(cx) {
+            cx.emit(HistoryEvent::TabOut);
+        } else {
+            window.focus_next(cx);
+        }
     }
 
     /// Up and Down move the open commit through the list, as the Swift table's selection did.

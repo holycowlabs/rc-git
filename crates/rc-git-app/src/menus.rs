@@ -130,9 +130,21 @@ actions!(
         /// Merges every window into one tab group.
         MergeAllWindows,
         /// Brings every window to the front.
-        BringAllToFront
+        BringAllToFront,
+        /// Tab in the sidebar tree or the commit list: the keyboard moves to the other one.
+        NextPane
     ]
 );
+
+/// Tab in the Fork layout's sidebar tree and commit list. Their contexts sit under the window
+/// root's, so these win over its Tab, which walks the tab stops.
+#[must_use]
+pub fn pane_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("tab", NextPane, Some("RefTree")),
+        KeyBinding::new("tab", NextPane, Some("CommitList")),
+    ]
+}
 
 /// Opens one repository from Open Recent.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]

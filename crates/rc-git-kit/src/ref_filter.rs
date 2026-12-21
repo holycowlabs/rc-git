@@ -241,6 +241,65 @@ pub fn ref_rows(
     rows
 }
 
+/// An arrow key in the sidebar's focused ref tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutlineKey {
+    /// The up arrow: the row above.
+    Up,
+    /// The down arrow: the row below.
+    Down,
+    /// The left arrow: fold an open section or folder, else go to the one holding the row.
+    Left,
+    /// The right arrow: unfold a folded section or folder.
+    Right,
+}
+
+/// What an [`OutlineKey`] does to the ref tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutlineStep {
+    /// Select the row at this index.
+    Move(usize),
+    /// Fold or unfold the section or folder with this key.
+    Toggle(String),
+}
+
+/// What `key` does with the row at `at` selected, as a Finder outline: Up and Down step over
+/// the rows a key can select (refs, sections and folders; never the Working Tree row, which
+/// switches the window to Files, a flat heading or an unreadable ref), Left folds an open node
+/// or goes to the node holding the row, Right unfolds a folded node. `None` when the key does
+/// nothing there.
+#[must_use]
+pub fn outline_step(rows: &[RefRow], at: Option<usize>, key: OutlineKey) -> Option<OutlineStep> {
+    let selectable = |index: usize| match &rows[index] {
+        RefRow::Ref(_) | RefRow::Node(_) => true,
+        RefRow::WorkingTree | RefRow::Header(_) | RefRow::Unreadable(_) => false,
+    };
+    let node = at.and_then(|at| match rows.get(at) {
+        Some(RefRow::Node(node)) => Some(node),
+        _ => None,
+    });
+    let folds = node.filter(|node| !matches!(node.node, RefNode::Ref(_)));
+    match key {
+        OutlineKey::Up | OutlineKey::Down => {
+            let step = if key == OutlineKey::Up { -1 } else { 1 };
+            crate::picker::next_pickable(at, step, rows.len(), selectable).map(OutlineStep::Move)
+        }
+        OutlineKey::Right => folds
+            .filter(|node| !node.expanded)
+            .map(|node| OutlineStep::Toggle(node.key.clone())),
+        OutlineKey::Left => {
+            if let Some(node) = folds.filter(|node| node.expanded) {
+                return Some(OutlineStep::Toggle(node.key.clone()));
+            }
+            let (at, depth) = (at?, node?.depth);
+            rows[..at]
+                .iter()
+                .rposition(|row| matches!(row, RefRow::Node(parent) if parent.depth < depth))
+                .map(OutlineStep::Move)
+        }
+    }
+}
+
 /// The filter as matching uses it: trimmed and lowercased, or `None` when it is blank and so
 /// filters nothing.
 #[must_use]

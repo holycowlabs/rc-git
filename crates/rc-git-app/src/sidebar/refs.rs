@@ -9,9 +9,9 @@ use std::ops::Range;
 use gpui::MouseButton;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle, Window, div,
-    prelude::FluentBuilder as _, uniform_list,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, ScrollStrategy,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle,
+    Window, div, prelude::FluentBuilder as _, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
@@ -23,11 +23,14 @@ use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::picker;
 use rc_git_kit::platform::stores::RefTreeStore;
-use rc_git_kit::ref_filter::{RefList, RefRow as Row, query, ref_rows};
+use rc_git_kit::ref_filter::{
+    OutlineKey, OutlineStep, RefList, RefRow as Row, outline_step, query, ref_rows,
+};
 use rc_git_kit::ref_menu::{self, RefMenu, RefMenuAction, ref_menu};
 use rc_git_kit::ref_tree::{RefNode, RefTreeRow, RefTreeState};
 
 use crate::icons::{Glyph, icon, is_accented, ref_tint};
+use crate::menus::NextPane;
 use crate::search::{PanelKey, keys};
 use crate::style;
 
@@ -48,6 +51,8 @@ pub enum RefListEvent {
     Dismissed,
     /// The context menu asked for a mutating action on a ref.
     Action(RefMenuAction, RefEntry),
+    /// Tab in the focused tree: the keyboard moves on to the History list.
+    TabOut,
 }
 
 /// The ref list of one window.
@@ -67,6 +72,8 @@ pub struct RefListView {
     /// Whether this list is the ⌘B picker rather than the History sidebar.
     picker: bool,
     scroll: UniformListScrollHandle,
+    /// The sidebar tree's own focus under View ▸ Fork Layout, for the arrows and Return.
+    tree_focus: FocusHandle,
     branch_counts: Option<Entity<BranchCountsModel>>,
     head_tooltip: Option<HeadTooltip>,
     shown_branches: Vec<String>,
@@ -113,6 +120,7 @@ impl RefListView {
             highlight: None,
             picker: false,
             scroll: UniformListScrollHandle::new(),
+            tree_focus: cx.focus_handle(),
             branch_counts: None,
             head_tooltip: None,
             shown_branches: Vec::new(),
@@ -392,6 +400,84 @@ impl RefListView {
         self.click(index, event.click_count(), cx);
     }
 
+    /// Whether the sidebar tree takes the keyboard itself: View ▸ Fork Layout, not the picker.
+    fn keyed_tree(&self, cx: &gpui::App) -> bool {
+        !self.picker && style::ForkLayout::on(cx)
+    }
+
+    /// Puts the keyboard in the sidebar tree, as Tab from the History list does.
+    pub fn focus_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.tree_focus, cx);
+        cx.notify();
+    }
+
+    /// Whether the sidebar tree has the keyboard.
+    #[cfg(test)]
+    pub(crate) fn tree_focused(&self, window: &Window) -> bool {
+        self.tree_focus.is_focused(window)
+    }
+
+    /// The focused tree's keys, as a Finder outline: Up and Down select the row above or
+    /// below and browse it when it is a ref, Left and Right fold and unfold, and Return checks
+    /// out as a double-click does. Tab is [`NextPane`].
+    fn tree_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = match event.keystroke.key.as_str() {
+            "up" => OutlineKey::Up,
+            "down" => OutlineKey::Down,
+            "left" => OutlineKey::Left,
+            "right" => OutlineKey::Right,
+            "enter" => {
+                cx.stop_propagation();
+                self.tree_return(cx);
+                return;
+            }
+            _ => return,
+        };
+        cx.stop_propagation();
+        match outline_step(&self.rows, self.highlight, key) {
+            Some(OutlineStep::Move(row)) => {
+                self.highlight = Some(row);
+                self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                if self.is_pickable(row) {
+                    self.pick(row, cx);
+                }
+                cx.notify();
+            }
+            Some(OutlineStep::Toggle(key)) => self.fold(&key, cx),
+            None => {}
+        }
+    }
+
+    /// Folds or unfolds the node `key` and keeps it selected; a typed filter shows every match
+    /// unfolded, so it does nothing then.
+    fn fold(&mut self, key: &str, cx: &mut Context<Self>) {
+        if query(&self.filter.read(cx).value()).is_some() {
+            return;
+        }
+        self.change_tree(|state| state.toggle_collapsed(key), cx);
+        self.highlight = self
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Node(node) if node.key == key));
+        cx.notify();
+    }
+
+    /// Return in the focused tree: a ref checks out as its double-click does, a section or
+    /// folder folds or unfolds.
+    fn tree_return(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.highlight else {
+            return;
+        };
+        if let Some((action, entry)) = self.double_click_action(index, cx) {
+            cx.emit(RefListEvent::Action(action, entry));
+        } else if let Some(Row::Node(node)) = self.rows.get(index)
+            && !matches!(node.node, RefNode::Ref(_))
+        {
+            let key = node.key.clone();
+            self.fold(&key, cx);
+        }
+    }
+
     pub(crate) fn click(&mut self, index: usize, count: usize, cx: &mut Context<Self>) {
         // == 2, not >= 2: a triple click would queue a second checkout behind the first
         if count == 2
@@ -476,7 +562,12 @@ impl RefListView {
         row.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
     }
 
-    fn branch_count_label(&self, row: Option<&Row>, cx: &gpui::App) -> Option<gpui::Div> {
+    fn branch_count_label(
+        &self,
+        row: Option<&Row>,
+        blue: bool,
+        cx: &gpui::App,
+    ) -> Option<gpui::Div> {
         let entry = row?.entry()?;
         let text = self
             .branch_counts
@@ -487,13 +578,18 @@ impl RefListView {
             div()
                 .flex_none()
                 .text_size(style::TEXT_CAPTION)
-                .text_color(cx.theme().muted_foreground)
+                .text_color(on_blue(blue, cx.theme().muted_foreground))
                 .child(SharedString::from(text)),
         )
     }
 
-    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tertiary = crate::theme::tertiary(cx);
+    /// `focused`: whether the sidebar tree has the keyboard, so its selected row turns blue.
+    fn render_row(
+        &self,
+        index: usize,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let row = self.rows.get(index).cloned();
         let current = row.as_ref().is_some_and(|row| self.is_current(row, cx));
@@ -506,6 +602,8 @@ impl RefListView {
             && self
                 .highlight
                 .map_or(current, |highlight| highlight == index);
+        let blue = lit && focused && self.keyed_tree(cx);
+        let tertiary = on_blue(blue, crate::theme::tertiary(cx));
         let look = row.map(RowLook::for_row).unwrap_or_default();
         let group = SharedString::from(format!("ref-row-{index}"));
         let mut element = div()
@@ -534,7 +632,12 @@ impl RefListView {
         if look.clickable() {
             let fork = style::ForkLayout::on(cx) && !self.picker;
             element = crate::theme::row_hover(element, fork, theme.list_hover)
-                .on_click(cx.listener(move |this, event, _, cx| this.clicked(index, event, cx)))
+                .on_click(cx.listener(move |this, event, window, cx| {
+                    if this.keyed_tree(cx) {
+                        window.focus(&this.tree_focus, cx);
+                    }
+                    this.clicked(index, event, cx);
+                }))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, _, _| {
@@ -546,9 +649,7 @@ impl RefListView {
                     }),
                 );
         }
-        if lit {
-            element = element.bg(theme.list_active);
-        }
+        element = selected_fill(element, lit, blue, theme);
         if let Some(expanded) = look.disclosure {
             let glyph = if expanded {
                 Glyph::Expanded
@@ -566,7 +667,7 @@ impl RefListView {
         }
         if let Some(glyph) = look.glyph {
             let fork = style::ForkLayout::on(cx) && !self.picker;
-            let tint = glyph_tint(glyph, head, fork, theme);
+            let tint = on_blue(blue, glyph_tint(glyph, head, fork, theme));
             element = element.child(
                 Icon::new(icon(glyph))
                     .size(style::ICON_SIZE)
@@ -577,8 +678,8 @@ impl RefListView {
         }
         let mut element = element
             .child(label(look.label, look.hidden, head))
-            .children(self.branch_count_label(self.rows.get(index), cx))
-            .when(head, |row| row.child(tick(theme.foreground)));
+            .children(self.branch_count_label(self.rows.get(index), blue, cx))
+            .when(head, |row| row.child(tick(on_blue(blue, theme.foreground))));
         element = self.with_head_tooltip(element, head && !self.picker, cx);
         if look.tree {
             element = element.child(eye(index, look.hidden, group, theme.muted_foreground, cx));
@@ -591,6 +692,29 @@ impl RefListView {
 }
 
 const HIDDEN_OPACITY: f32 = 0.45;
+
+/// A selected row's fill: the blue selection with white text in a focused tree, else grey.
+fn selected_fill(
+    row: gpui::Stateful<gpui::Div>,
+    lit: bool,
+    blue: bool,
+    theme: &gpui_component::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    if blue {
+        row.debug_selector(|| "ref-selection-fill".to_owned())
+            .bg(crate::theme::selection_fill(theme))
+            .text_color(gpui::white())
+    } else if lit {
+        row.bg(theme.list_active)
+    } else {
+        row
+    }
+}
+
+/// `color`, or white on the blue fill of a focused tree's selected row.
+fn on_blue(blue: bool, color: gpui::Hsla) -> gpui::Hsla {
+    if blue { gpui::white() } else { color }
+}
 
 fn tick(color: gpui::Hsla) -> Icon {
     Icon::new(icon(Glyph::TickOn))
@@ -756,6 +880,14 @@ impl Render for RefListView {
         } else {
             div().flex_1().min_h_0()
         };
+        let list = if self.keyed_tree(cx) {
+            list.track_focus(&self.tree_focus)
+                .key_context("RefTree")
+                .on_key_down(cx.listener(Self::tree_key))
+                .on_action(cx.listener(|_, _: &NextPane, _, cx| cx.emit(RefListEvent::TabOut)))
+        } else {
+            list
+        };
         let root = div()
             .id("ref-list")
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.menu_target = None))
@@ -770,11 +902,12 @@ impl Render for RefListView {
                         uniform_list(
                             "refs",
                             self.rows.len(),
-                            cx.processor(|this, range: Range<usize>, _window, cx| {
+                            cx.processor(|this, range: Range<usize>, window, cx| {
                                 this.report_shown_branches(range.clone(), cx);
+                                let focused = this.tree_focus.is_focused(window);
                                 let mut rows = Vec::with_capacity(range.len());
                                 for index in range {
-                                    rows.push(this.render_row(index, cx));
+                                    rows.push(this.render_row(index, focused, cx));
                                 }
                                 rows
                             }),

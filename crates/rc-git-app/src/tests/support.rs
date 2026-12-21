@@ -296,7 +296,10 @@ fn harness_built(
     identity: Arc<dyn CodeIdentity>,
 ) -> Harness {
     cx.executor().allow_parking();
-    cx.update(gpui_component::init);
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.bind_keys(crate::menus::pane_bindings());
+    });
     let watchers = Arc::new(ManualWatchers::new());
     let services = Services {
         settings: settings.clone(),
