@@ -10,6 +10,7 @@ pub mod api_tokens;
 pub mod bundle;
 pub mod cf;
 pub mod code_identity;
+pub mod code_signature;
 pub mod config_dir;
 pub mod debug_log;
 pub mod fsevents;

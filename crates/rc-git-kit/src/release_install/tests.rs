@@ -125,8 +125,8 @@ fn plant_bundle(path: &Path, info: &HashMap<String, String>, marker: &str) {
     fs::write(path.join("marker"), marker).unwrap();
 }
 
-fn read_info(path: &Path) -> HashMap<String, String> {
-    let text = fs::read_to_string(path).unwrap_or_default();
+fn read_info(bundle: &Path) -> HashMap<String, String> {
+    let text = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
     text.lines()
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
@@ -449,4 +449,33 @@ fn the_backup_is_a_hidden_sibling_named_for_the_running_build() {
         backup_path(Path::new("/Users/a/Apps/rc-git.app"), 3),
         Path::new("/Users/a/Apps/.rc-git.app.replaced-3")
     );
+}
+
+#[test]
+fn the_requirement_pins_developer_id_the_team_the_identifier_and_notarization() {
+    let requirement = release_requirement("AB12CD34EF").unwrap();
+    for part in [
+        "anchor apple generic",
+        "certificate 1[field.1.2.840.113635.100.6.2.6] exists",
+        "certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
+        "certificate leaf[subject.OU] = \"AB12CD34EF\"",
+        "identifier \"com.timeturnback.rcgit\"",
+        "and notarized",
+    ] {
+        assert!(requirement.contains(part), "{requirement} lacks {part}");
+    }
+}
+
+#[test]
+fn no_requirement_exists_for_a_missing_or_malformed_team() {
+    for team in [
+        "",
+        "AB12CD34E",
+        "AB12CD34EFG",
+        "ab12cd34ef",
+        "AB12CD34E\"",
+        "AB12 D34EF",
+    ] {
+        assert_eq!(release_requirement(team), None, "team {team:?}");
+    }
 }

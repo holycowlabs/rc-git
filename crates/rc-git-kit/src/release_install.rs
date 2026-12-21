@@ -39,7 +39,31 @@ pub trait BundleVerifier: Send + Sync {
     fn verify(&self, bundle: &Path) -> Result<(), String>;
 }
 
-/// Reads a bundle's `Info.plist` string keys; an unreadable plist reads as empty.
+/// The code requirement a release must satisfy, in Apple's requirement language: a Developer
+/// ID Application certificate (the two Apple OIDs that mark one) issued to `team`, the release
+/// bundle identifier, and a notarization ticket. `None` for a team that is not ten uppercase
+/// letters and digits, such as the empty [`crate::app_build::RELEASE_TEAM_ID`] before a team
+/// exists, so nothing can be built to match it.
+#[must_use]
+pub fn release_requirement(team: &str) -> Option<String> {
+    let valid = team.len() == 10
+        && team
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+    valid.then(|| {
+        format!(
+            "anchor apple generic \
+             and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+             and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
+             and certificate leaf[subject.OU] = \"{team}\" \
+             and identifier \"{RELEASE_BUNDLE_IDENTIFIER}\" \
+             and notarized"
+        )
+    })
+}
+
+/// Reads the `Info.plist` string keys of the bundle at the path given; an unreadable plist reads
+/// as empty.
 pub type InfoReader<'a> = &'a (dyn Fn(&Path) -> HashMap<String, String> + Sync);
 
 /// What an install runs its steps through.
@@ -276,7 +300,7 @@ fn read_stamp(
     installer: Installer<'_>,
     running_build: u64,
 ) -> Result<(String, u64), InstallError> {
-    let info = (installer.read_info)(&staged.join("Contents/Info.plist"));
+    let info = (installer.read_info)(staged);
     let value = |key: &str| info.get(key).cloned().unwrap_or_default();
     let expect = |key: &'static str, expected: &str| {
         let found = value(key);
