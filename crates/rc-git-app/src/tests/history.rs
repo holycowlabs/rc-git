@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Entity, IntoElement, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, IntoElement, TestAppContext, VisualTestContext};
 use rc_git_core::{
     Blame, BlameRange, BlobDiff, ChangeKind, DiffHunk, DiffLine, DiffLineKind, EntryKind, LineEnd,
     Oid, TreeChange,
@@ -1474,4 +1474,53 @@ fn switching_unified_and_side_by_side_keeps_the_top_line(cx: &mut TestAppContext
         602,
         "side row 402 starts with removed line 601"
     );
+}
+
+#[gpui::test]
+fn fork_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut TestAppContext) {
+    let fake = history_repo(60);
+    fake.state()
+        .tree_of
+        .insert(commit_oid(0), oid(crate::tests::support::MAIN_TREE));
+    let harness = harness(cx, &[("/repo/a", fake)]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.dispatch_action(ShowHistory);
+    rows_shown(&window, &mut visual, cx);
+    let model = model(&window, cx);
+    let loaded = cx.read(|cx| model.read(cx).history().len());
+    let open = |visual: &mut VisualTestContext| {
+        visual.read(|cx| {
+            let history = model.read(cx).history();
+            let oid = model.read(cx).diff_commit()?.oid;
+            history.iter().position(|commit| commit.oid == oid)
+        })
+    };
+    let pane = cx.read(|cx| window.read(cx).history().clone());
+    visual.update(|window, cx| window.focus(&pane.focus_handle(cx), cx));
+    let press = |visual: &mut VisualTestContext, key: &str| {
+        visual.simulate_keystrokes(key);
+        visual.run_until_parked();
+    };
+    press(&mut visual, "end");
+    assert_eq!(
+        open(&mut visual),
+        Some(loaded - 1),
+        "End: the last loaded row"
+    );
+    press(&mut visual, "home");
+    assert_eq!(open(&mut visual), Some(0), "Home: the first row");
+    press(&mut visual, "pagedown");
+    let paged = open(&mut visual).unwrap();
+    assert!(paged > 1, "Page Down moves a screen, not a row: {paged}");
+    press(&mut visual, "pageup");
+    assert_eq!(open(&mut visual), Some(0));
+    press(&mut visual, "enter");
+    wait_until(cx, |cx| {
+        cx.read(|cx| window.read(cx).mode() == ContentMode::Files)
+    });
 }
