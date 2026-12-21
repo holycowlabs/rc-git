@@ -127,6 +127,8 @@ pub const PICKER_OFFSET: Pixels = px(4.);
 pub const TEXT_MONOSPACE: Rems = zoomed(12.);
 /// Captions: a header's detail, a section heading, a banner's second line.
 pub const TEXT_CAPTION: Rems = zoomed(12.);
+/// A sidebar section heading while View ▸ Fork Layout is on: the Mac source list's 11 pt.
+pub const TEXT_SECTION: Rems = zoomed(11.);
 /// Body text: rows, labels, buttons.
 pub const TEXT_BODY: Rems = zoomed(13.);
 
