@@ -491,16 +491,12 @@ impl RefListView {
                 .pr(style::ROW_GAP)
                 .pl(style::ROW_GAP + style::FOLDER_INDENT * f32::from(look.indent))
         };
-        if look.heading {
-            element = element
-                .text_size(style::TEXT_CAPTION)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(tertiary);
-        } else {
-            element = element
-                .text_size(style::TEXT_BODY)
-                .text_color(theme.foreground);
-        }
+        element = text_style(
+            element,
+            look.heading,
+            style::ForkLayout::on(cx) && !self.picker,
+            cx,
+        );
         if look.clickable() {
             let fork = style::ForkLayout::on(cx) && !self.picker;
             element = crate::theme::row_hover(element, fork, theme.list_hover)
@@ -583,6 +579,29 @@ fn label(text: String, hidden: bool, head: bool) -> impl IntoElement {
         .when(hidden, |label| label.opacity(HIDDEN_OPACITY))
         .when(head, |label| label.font_weight(FontWeight::BOLD))
         .child(SharedString::from(text))
+}
+
+fn text_style<E: Styled>(row: E, heading: bool, fork: bool, cx: &gpui::App) -> E {
+    let theme = cx.theme();
+    if heading {
+        let (size, weight, color) =
+            heading_look(fork, crate::theme::tertiary(cx), theme.muted_foreground);
+        row.text_size(size).font_weight(weight).text_color(color)
+    } else {
+        row.text_size(style::TEXT_BODY).text_color(theme.foreground)
+    }
+}
+
+fn heading_look(
+    fork: bool,
+    tertiary: gpui::Hsla,
+    secondary: gpui::Hsla,
+) -> (gpui::Rems, FontWeight, gpui::Hsla) {
+    if fork {
+        (style::TEXT_SECTION, FontWeight::SEMIBOLD, secondary)
+    } else {
+        (style::TEXT_CAPTION, FontWeight::MEDIUM, tertiary)
+    }
 }
 
 fn glyph_tint(glyph: Glyph, theme: &gpui_component::Theme) -> gpui::Hsla {
@@ -823,5 +842,23 @@ fn ref_context_menu(
             }
             menu
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fork_section_headings_are_11_pt_semibold_secondary() {
+        let (tertiary, secondary) = (gpui::black(), gpui::white());
+        assert_eq!(
+            heading_look(true, tertiary, secondary),
+            (style::TEXT_SECTION, FontWeight::SEMIBOLD, secondary)
+        );
+        assert_eq!(
+            heading_look(false, tertiary, secondary),
+            (style::TEXT_CAPTION, FontWeight::MEDIUM, tertiary)
+        );
     }
 }
