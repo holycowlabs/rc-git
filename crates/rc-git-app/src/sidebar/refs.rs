@@ -16,6 +16,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, Sizable};
 use rc_git_core::{EntryKind, Head, RefEntry, RefKind};
 use rc_git_kit::branch_counts::BranchCountsModel;
@@ -29,6 +30,9 @@ use rc_git_kit::ref_tree::{RefNode, RefTreeRow, RefTreeState};
 use crate::icons::{Glyph, icon, is_accented, ref_tint};
 use crate::search::{PanelKey, keys};
 use crate::style;
+
+/// The text of the tooltip on the branch row `HEAD` is on, read when the row draws.
+pub type HeadTooltip = std::rc::Rc<dyn Fn(&gpui::App) -> Option<String>>;
 
 /// The label of the Working Tree row; also what its filter matches.
 pub const WORKING_TREE: &str = "Working Tree";
@@ -64,6 +68,7 @@ pub struct RefListView {
     picker: bool,
     scroll: UniformListScrollHandle,
     branch_counts: Option<Entity<BranchCountsModel>>,
+    head_tooltip: Option<HeadTooltip>,
     shown_branches: Vec<String>,
     /// The last range the list drew this frame. gpui's list also renders `0..1` to measure a
     /// row before its own call, and only order tells the calls apart: the last one wins.
@@ -109,6 +114,7 @@ impl RefListView {
             picker: false,
             scroll: UniformListScrollHandle::new(),
             branch_counts: None,
+            head_tooltip: None,
             shown_branches: Vec::new(),
             drawn_range: None,
             publish_scheduled: false,
@@ -143,6 +149,11 @@ impl RefListView {
                 Row::Unreadable(broken) => broken.full_name.clone(),
             })
             .collect()
+    }
+
+    /// Where the tooltip of the branch row `HEAD` is on comes from.
+    pub fn set_head_tooltip(&mut self, tooltip: HeadTooltip) {
+        self.head_tooltip = Some(tooltip);
     }
 
     /// Shows `counts`' ahead/behind labels beside the local branches, and tells it which
@@ -445,6 +456,26 @@ impl RefListView {
         row.is_current(model.browsing_working_tree(), model.selected_ref())
     }
 
+    /// The tooltip text the branch row `HEAD` is on shows now.
+    #[cfg(test)]
+    pub(crate) fn head_tooltip_text(&self, cx: &gpui::App) -> Option<String> {
+        self.head_tooltip.as_ref().and_then(|tooltip| tooltip(cx))
+    }
+
+    fn with_head_tooltip(
+        &self,
+        row: gpui::Stateful<gpui::Div>,
+        head: bool,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let tooltip = self.head_tooltip.as_ref().filter(|_| head);
+        let Some(text) = tooltip.and_then(|tooltip| tooltip(cx)) else {
+            return row;
+        };
+        let text = SharedString::from(text);
+        row.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+    }
+
     fn branch_count_label(&self, row: Option<&Row>, cx: &gpui::App) -> Option<gpui::Div> {
         let entry = row?.entry()?;
         let text = self
@@ -547,14 +578,8 @@ impl RefListView {
         let mut element = element
             .child(label(look.label, look.hidden, head))
             .children(self.branch_count_label(self.rows.get(index), cx))
-            .when(head, |row| {
-                row.child(
-                    Icon::new(icon(Glyph::TickOn))
-                        .size(style::ICON_SIZE)
-                        .flex_none()
-                        .text_color(theme.foreground),
-                )
-            });
+            .when(head, |row| row.child(tick(theme.foreground)));
+        element = self.with_head_tooltip(element, head && !self.picker, cx);
         if look.tree {
             element = element.child(eye(index, look.hidden, group, theme.muted_foreground, cx));
         }
@@ -566,6 +591,13 @@ impl RefListView {
 }
 
 const HIDDEN_OPACITY: f32 = 0.45;
+
+fn tick(color: gpui::Hsla) -> Icon {
+    Icon::new(icon(Glyph::TickOn))
+        .size(style::ICON_SIZE)
+        .flex_none()
+        .text_color(color)
+}
 
 fn has_work_dir(model: &BrowserModel) -> bool {
     model

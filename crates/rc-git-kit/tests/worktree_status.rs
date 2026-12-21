@@ -20,8 +20,8 @@ use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
     AHEAD_BEHIND_SCAN, ALL_COMMITS, CommitLine, Comparison, FILES, HeaderComparison, LIST_LIMIT,
     LOCAL_CHANGES, LocalChanges, ModeShortcut, StatusRow, UNKNOWN_COUNT, UPSTREAM, WorktreeInputs,
-    WorktreeStatus, WorktreeStatusModel, count_text, header_comparisons, mainline_ref,
-    mode_shortcuts, more_label, not_pulled_from, not_pulled_title, not_pushed_title,
+    WorktreeStatus, WorktreeStatusModel, branch_tooltip, count_text, header_comparisons,
+    mainline_ref, mode_shortcuts, more_label, not_pulled_from, not_pulled_title, not_pushed_title,
 };
 
 const HEAD_COMMIT: u8 = 0x11;
@@ -189,6 +189,20 @@ fn the_block_names_the_folder_branch_both_comparisons_and_the_change_count() {
             changes_current: true,
         }
     );
+}
+
+#[test]
+fn the_branch_tooltip_lists_the_upstream_then_the_mainline() {
+    let head = on_branch("feature", oid(HEAD_COMMIT));
+    let tracking = upstream("refs/remotes/origin/feature", 2, 0);
+    let mainline = comparison("refs/remotes/origin/main", counts(2, 1, true));
+    let status = WorktreeStatus::new(&inputs(&head, Some(&tracking), Some(&mainline))).unwrap();
+    assert_eq!(
+        branch_tooltip(&status).as_deref(),
+        Some("vs origin/feature \u{2191}2 \u{2193}0\nvs origin/main \u{2191}2 \u{2193}1")
+    );
+    let unpublished = WorktreeStatus::new(&inputs(&head, None, None)).unwrap();
+    assert_eq!(branch_tooltip(&unpublished), None);
 }
 
 #[test]

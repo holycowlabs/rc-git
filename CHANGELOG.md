@@ -81,6 +81,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, Local Changes, All Commits and Files in the sidebar have icons
   like the rows under them, so their names line up with the Working Tree row.
+
+- With View ▸ Fork Layout on, the sidebar no longer repeats the folder and branch name at its
+  top: the toolbar already shows them. How far the branch you are on is ahead of or behind its
+  upstream and the main branch now shows when you hold the pointer over that branch in the
+  sidebar.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

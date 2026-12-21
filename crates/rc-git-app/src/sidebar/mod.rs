@@ -21,7 +21,7 @@ use rc_git_kit::branch_banner::BranchBanner;
 use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::worktree_status::{
-    ModeShortcut, WorktreeStatus, WorktreeStatusModel, mode_shortcuts,
+    ModeShortcut, WorktreeStatus, WorktreeStatusModel, branch_tooltip, mode_shortcuts,
 };
 
 use crate::changes::list::ChangeListView;
@@ -87,8 +87,13 @@ impl Sidebar {
         branch_counts
             .update(cx, |counts, cx| counts.set_enabled(fork_layout, cx))
             .detach();
+        let sidebar = cx.entity().downgrade();
         refs.update(cx, |refs, cx| {
             refs.set_branch_counts(branch_counts.clone(), cx);
+            refs.set_head_tooltip(std::rc::Rc::new(move |cx| {
+                let status = sidebar.upgrade()?.read(cx).worktree_status(cx)?;
+                branch_tooltip(&status)
+            }));
         });
         let shown_refs = refs.clone();
         cx.observe(&branch_counts, move |_, _, cx| {
@@ -304,9 +309,6 @@ impl Render for Sidebar {
                 ),
             },
         };
-        let block = self
-            .worktree_status(cx)
-            .map(|status| worktree::render(status, cx));
         let shortcuts = self.mode_shortcuts(cx).map(|shortcuts| {
             let sidebar = cx.entity().downgrade();
             worktree::render_shortcuts(
@@ -320,7 +322,6 @@ impl Render for Sidebar {
             )
         });
         column
-            .children(block)
             .children(shortcuts)
             .child(part)
             .child(div().flex_none().child(self.pull_requests.clone()))

@@ -1,12 +1,12 @@
-//! The worktree status block the Fork layout puts at the top of the sidebar in every mode:
-//! the folder, the branch, the upstream and mainline counts. Under it sit the mode shortcuts:
-//! Local Changes with the changed-file count, All Commits and Files. What they say is
-//! [`WorktreeStatus`] and [`ModeShortcut`]; this module only draws them.
+//! The mode shortcuts the Fork layout puts at the top of the sidebar in every mode: Local
+//! Changes with the changed-file count, All Commits and Files. The worktree status
+//! ([`WorktreeStatus`]) feeds the count and the tooltip of the branch row `HEAD` is on; this
+//! module reads it and draws the shortcuts ([`ModeShortcut`]).
 
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Div, Entity, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, Div, Entity, Hsla, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 use gpui_component::{ActiveTheme, Icon};
@@ -16,14 +16,11 @@ use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
 use rc_git_kit::sync::SyncModel;
 use rc_git_kit::worktree_status::{
-    LocalChanges, ModeShortcut, StatusRow, WorktreeInputs, WorktreeStatus, WorktreeStatusModel,
+    LocalChanges, ModeShortcut, WorktreeInputs, WorktreeStatus, WorktreeStatusModel,
 };
 
 use crate::icons::{Glyph, icon};
 use crate::style;
-
-/// The tag beside the folder of a linked worktree.
-pub const LINKED_TAG: &str = "worktree";
 
 /// What the block reads besides the browser: set when a repository opens.
 #[derive(Clone, Default)]
@@ -72,56 +69,6 @@ pub fn status(
         mainline: model.read(cx).mainline(),
         changes,
     })
-}
-
-/// The block for `status`.
-pub fn render(status: WorktreeStatus, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let foreground = theme.foreground;
-    let folder = row()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(style::TEXT_BODY)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(foreground)
-                .child(SharedString::from(status.folder)),
-        )
-        .when(status.linked, |row| {
-            row.child(
-                div()
-                    .flex_none()
-                    .px(style::SEGMENT_INSET * 2.)
-                    .rounded(style::RADIUS)
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_size(style::TEXT_CAPTION)
-                    .text_color(muted)
-                    .child(LINKED_TAG),
-            )
-        });
-    let branch = row().child(caption(status.branch, foreground));
-    div()
-        .id("worktree-status")
-        .flex_none()
-        .flex()
-        .flex_col()
-        .px(style::MARGIN)
-        .py(style::BAR_PADDING)
-        .border_b(style::HAIRLINE)
-        .border_color(theme.border)
-        .child(folder)
-        .child(branch)
-        .when_some(status.upstream, |block, upstream| {
-            block.child(comparison(upstream, muted, foreground))
-        })
-        .when_some(status.mainline, |block, mainline| {
-            block.child(comparison(mainline, muted, foreground))
-        })
-        .into_any_element()
 }
 
 /// The mode shortcut rows; `on_click` runs with the mode of the row clicked.
@@ -202,27 +149,10 @@ fn row() -> Div {
         .overflow_hidden()
 }
 
-fn caption(text: String, color: Hsla) -> Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .truncate()
-        .text_size(style::TEXT_CAPTION)
-        .text_color(color)
-        .child(SharedString::from(text))
-}
-
 fn count(text: String, color: Hsla) -> Div {
     div()
         .flex_none()
         .text_size(style::TEXT_CAPTION)
         .text_color(color)
         .child(SharedString::from(text))
-}
-
-fn comparison(row_text: StatusRow, muted: Hsla, foreground: Hsla) -> Div {
-    row()
-        .child(caption(row_text.label, muted))
-        .child(count(format!("\u{2191}{}", row_text.ahead), foreground))
-        .child(count(format!("\u{2193}{}", row_text.behind), foreground))
 }
