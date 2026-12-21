@@ -1086,8 +1086,8 @@ signing key can produce a zip the updater installs or Gatekeeper opens without a
 `release tags: create` ruleset lets only a repository admin create a `v*` tag, and
 `release tags: frozen` blocks moving or deleting one while it stands (an admin can lift it).
 Immutable releases stop a published release's assets from changing. `secure-repo.sh --check`
-also reads the `master` branch ruleset and fails unless it is active, has no bypass actors and
-holds the rules `MASTER_RULES` names: changes arrive only through a pull request, status checks
+also reads the `master` branch ruleset and fails unless it is active, has no bypass actors,
+applies to the default branch with no exclusions and holds the rules `MASTER_RULES` names: changes arrive only through a pull request, status checks
 pass first, history stays linear, and nobody may force push or delete `master`. A release signs
 what `master` holds, so no admin may land there around it or rewrite it. The ruleset asks for no
 approving review, so a writer can still merge their own pull request: who holds write access is

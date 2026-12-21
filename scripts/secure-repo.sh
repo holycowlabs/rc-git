@@ -11,9 +11,10 @@
 #   - ruleset "release tags: create"   only a repository admin may create a v* tag
 #   - ruleset "release tags: frozen"   nobody may move or delete a v* tag, admins included
 #   - immutable releases               a published release's assets and tag never change
-#   - the "master" branch ruleset      active, with no bypass actors, and with the rules in
-#                                      MASTER_RULES: pull requests only, no force push, no
-#                                      deletion, linear history, required status checks
+#   - the "master" branch ruleset      active, with no bypass actors, applied to the default
+#                                      branch only, and with the rules in MASTER_RULES: pull
+#                                      requests only, no force push, no deletion, linear
+#                                      history, required status checks
 #                                      (checked only: what it requires is the maintainer's call)
 #   - secret scanning and push protection, private vulnerability reporting
 #   - workflow token read-only by default, and unable to approve pull requests
@@ -115,22 +116,27 @@ check_ruleset "$FROZEN_RULESET" "deletion,non_fast_forward,update" ""
 report "immutable releases" "$(gh api "repos/$repo/immutable-releases" --jq .enabled)" true
 # A release signs what master holds, so nobody, admins included, may land on master except
 # through a pull request that passed CI, or rewrite its history.
-# Prints the ruleset's enforcement, its bypass actor count and the MASTER_RULES it lacks; prints
-# nothing when GitHub cannot be read, which report counts as drift.
+# Prints the ruleset's enforcement, its bypass actor count, the refs it applies to and the
+# MASTER_RULES it lacks; prints nothing when GitHub cannot be read, which report counts as drift.
 master_state() {
-  local answer enforcement bypass types rule missing=""
+  local answer enforcement bypass target include exclude types rule missing=""
   answer="$(gh api "repos/$repo/rulesets/$1" --jq \
-    '"\(.enforcement) \(.bypass_actors | length) ,\([.rules[].type] | join(",")),"')" || return 1
-  read -r enforcement bypass types <<<"$answer"
+    'def refs: . // [] | join(",") | if . == "" then "none" else . end;
+     [.enforcement, (.bypass_actors | length | tostring), .target,
+      (.conditions.ref_name.include | refs), (.conditions.ref_name.exclude | refs),
+      ",\([.rules[].type] | join(",")),"] | join(" ")')" || return 1
+  read -r enforcement bypass target include exclude types <<<"$answer"
   for rule in "${MASTER_RULES[@]}"; do
     [[ $types == *",$rule,"* ]] || missing+="${missing:+,}$rule"
   done
-  echo "$enforcement, $bypass bypass actors, missing rules: ${missing:-none}"
+  echo "$enforcement, $bypass bypass actors, $target $include excluding $exclude," \
+    "missing rules: ${missing:-none}"
 }
 master_id="$(ruleset_id master)"
 if [ -n "$master_id" ]; then
-  report "ruleset 'master' (enforcement, bypass actors, rules)" \
-    "$(master_state "$master_id")" "active, 0 bypass actors, missing rules: none"
+  report "ruleset 'master' (enforcement, bypass actors, refs, rules)" \
+    "$(master_state "$master_id")" \
+    "active, 0 bypass actors, branch ~DEFAULT_BRANCH excluding none, missing rules: none"
 else
   report "ruleset 'master'" missing present
 fi
