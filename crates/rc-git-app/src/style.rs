@@ -80,6 +80,20 @@ pub const CARD_INSET: Pixels = px(8.);
 pub const TAB_STRIP_HEIGHT: Pixels = px(36.);
 /// The height of a window tab.
 pub const TAB_HEIGHT: Pixels = px(26.);
+/// The tab strip's height while View ▸ Fork Layout is on.
+pub const FORK_TAB_STRIP_HEIGHT: Pixels = px(28.);
+/// A window tab's height while View ▸ Fork Layout is on.
+pub const FORK_TAB_HEIGHT: Pixels = px(22.);
+
+/// The tab strip's height: [`TAB_STRIP_HEIGHT`], or [`FORK_TAB_STRIP_HEIGHT`] while View ▸
+/// Fork Layout is on.
+pub fn tab_strip_height(cx: &App) -> Pixels {
+    if ForkLayout::on(cx) {
+        FORK_TAB_STRIP_HEIGHT
+    } else {
+        TAB_STRIP_HEIGHT
+    }
+}
 /// The widest a window tab gets; tabs share the strip equally below it.
 pub const TAB_MAX_WIDTH: Pixels = px(220.);
 /// The space between window tabs.

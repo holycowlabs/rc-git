@@ -5,8 +5,9 @@
 //! rounded pills on the window chrome: the selected one filled, the rest quiet until hovered,
 //! the close button showing on hover. They share the width equally up to
 //! [`style::TAB_MAX_WIDTH`], left-aligned, and a plus button right after the last opens a
-//! repository as Open (⌘O) does. The strip shows only while the group holds two or more tabs,
-//! as the native bar does by default, or always with View ▸ Fork Layout on.
+//! repository as Open (⌘O) does. With View ▸ Fork Layout on the tabs fill the strip with their
+//! titles centered, as Fork and Safari draw them. The strip shows only while the group holds
+//! two or more tabs, as the native bar does by default, or always with View ▸ Fork Layout on.
 
 use gpui::{
     AnyWindowHandle, App, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -56,7 +57,7 @@ pub(super) fn render(window: &Window, cx: &App) -> Option<impl IntoElement + use
         .debug_selector(|| "window-tabs".to_owned())
         .flex_none()
         .w_full()
-        .h(style::TAB_STRIP_HEIGHT)
+        .h(style::tab_strip_height(cx))
         .flex()
         .items_center()
         .gap(style::TAB_GAP)
@@ -90,19 +91,29 @@ fn render_tab(
     let theme = cx.theme();
     let (current, other, hover) = (theme.foreground, theme.muted_foreground, theme.list_hover);
     let group = SharedString::from(format!("window-tab-{index}"));
+    let fork = style::ForkLayout::on(cx);
     div()
         .id(("window-tab", index))
         .debug_selector(move || format!("window-tab-{index}"))
         .group(group.clone())
         .flex_1()
         .min_w_0()
-        .max_w(style::TAB_MAX_WIDTH)
-        .h(style::TAB_HEIGHT)
+        .map(|tab| {
+            if fork {
+                tab.relative().justify_center().h(style::FORK_TAB_HEIGHT)
+            } else {
+                tab.max_w(style::TAB_MAX_WIDTH).h(style::TAB_HEIGHT)
+            }
+        })
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
         .pl(style::BAR_PADDING)
-        .pr(style::SEGMENT_INSET)
+        .pr(if fork {
+            style::BAR_PADDING
+        } else {
+            style::SEGMENT_INSET
+        })
         .rounded(style::RADIUS)
         .border(style::HAIRLINE)
         .border_color(theme.transparent)
@@ -122,10 +133,18 @@ fn render_tab(
                 .flex_none()
                 .text_color(other),
         )
-        .child(div().flex_1().min_w_0().truncate().child(title))
+        .child(
+            div()
+                .debug_selector(move || format!("window-tab-title-{index}"))
+                .when(!fork, gpui::Styled::flex_1)
+                .min_w_0()
+                .truncate()
+                .child(title),
+        )
         .child(
             div()
                 .flex_none()
+                .when(fork, |close| close.absolute().right(style::SEGMENT_INSET))
                 .opacity(0.)
                 .group_hover(group, |close| close.opacity(1.))
                 .child(
