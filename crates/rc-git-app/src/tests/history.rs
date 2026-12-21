@@ -78,6 +78,17 @@ fn model(window: &Entity<RepoWindow>, cx: &TestAppContext) -> Entity<BrowserMode
     cx.read(|cx| window.read(cx).model().clone())
 }
 
+/// Waits for History's rows to load on their blocking thread, then draws them.
+fn rows_shown(
+    window: &Entity<RepoWindow>,
+    visual: &mut VisualTestContext,
+    cx: &mut TestAppContext,
+) {
+    let model = model(window, cx);
+    wait_until(cx, |cx| cx.read(|cx| model.read(cx).history_complete()));
+    visual.run_until_parked();
+}
+
 /// Opens `/repo/a` over `fake` and shows History.
 fn open_history(
     cx: &mut TestAppContext,
@@ -780,11 +791,11 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
 #[gpui::test]
 fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     let height = |visual: &mut VisualTestContext| {
         let bounds = visual
             .debug_bounds("commit-header")
@@ -822,11 +833,11 @@ fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppConte
 #[gpui::test]
 fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     let between = |visual: &mut VisualTestContext| {
         let author = visual.debug_bounds("author-column").unwrap();
         let date = visual.debug_bounds("date-column").unwrap();
@@ -858,11 +869,11 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
     let fake = history_repo(3);
     fake.state().commits.get_mut(&oid(MAIN_COMMIT)).unwrap()[0].oid = oid(MAIN_COMMIT);
     let harness = harness(cx, &[("/repo/a", fake)]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     let measure = |visual: &mut VisualTestContext| {
         let badge = visual
             .debug_bounds("ref-badge")
@@ -896,11 +907,11 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
 #[gpui::test]
 fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     assert_eq!(
         width_of(&mut visual, "hash-column").to_bits(),
         72.0_f64.to_bits(),
@@ -910,17 +921,20 @@ fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAp
         .shell
         .update(&mut visual, crate::app::Shell::toggle_fork_layout);
     visual.run_until_parked();
-    assert_eq!(width_of(&mut visual, "hash-column").to_bits(), 60.0_f64.to_bits());
+    assert_eq!(
+        width_of(&mut visual, "hash-column").to_bits(),
+        60.0_f64.to_bits()
+    );
 }
 
 #[gpui::test]
 fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     let heights = |visual: &mut VisualTestContext| {
         let title = visual.debug_bounds("commit-title").unwrap().size.height;
         let hash = visual.debug_bounds("hash-column").unwrap().size.height;
@@ -939,12 +953,15 @@ fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContex
 #[gpui::test]
 fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
-    assert!(visual.debug_bounds("initials").is_none(), "off: no initials");
+    rows_shown(&window, &mut visual, cx);
+    assert!(
+        visual.debug_bounds("initials").is_none(),
+        "off: no initials"
+    );
     harness
         .shell
         .update(&mut visual, crate::app::Shell::toggle_fork_layout);
@@ -959,11 +976,11 @@ fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
-    open_settled(&harness, cx, "/repo/a");
+    let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    rows_shown(&window, &mut visual, cx);
     let click_first_row = |visual: &mut VisualTestContext| {
         let header = visual.debug_bounds("commit-header").unwrap();
         let row = header.center() + gpui::point(gpui::px(0.), header.size.height);
