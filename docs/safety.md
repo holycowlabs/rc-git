@@ -1050,7 +1050,8 @@ attestation's certificate names the attest job's runner, not the build's, so the
 first reads the build job through the Actions API and fails unless it ran in the "GitHub
 Actions" runner group, on a GitHub-hosted runner.
 
-**The signature.** `scripts/sign-release.sh <tag>`, run by the maintainer:
+**The signature.** `scripts/release.sh` tags `origin/master`, waits for the build, then runs
+`scripts/sign-release.sh <tag>`, which:
 
 1. refuses a tag that is not on `origin/master`, whose origin copy differs from the local one,
    or that is not `v` plus its commit's version;
@@ -1116,12 +1117,14 @@ Each download attempt has a folder of its own, mode 0700, removed when the attem
 commit merged to `master`, or a compromised dependency or build script, ships inside a signed
 release; review, the `master` ruleset, the merged pull request check, the commit list
 `sign-release.sh` shows, pinned
-dependencies and `cargo deny` are the control there. Any process that runs as the maintainer's
-macOS user can use a key that user's keychain hands out without a prompt, and that user runs
-untrusted code every day: each dependency's build script in every dev build, and the checkout's
-own copy of `sign-release.sh`. One bad crate on that user can therefore sign, notarize and
-publish. `docs/development.md`, "Releases", recommends signing from a separate macOS user that
-builds nothing, from a clean checkout of the tag, with the keys in a keychain that locks.
+dependencies and `cargo deny` are the control there. The keys sit in the
+maintainer's login keychain, and that macOS user runs untrusted code every day: each
+dependency's build script in every dev build. The keychain asks before codesign uses the key
+unless the maintainer chose Always Allow, which `docs/development.md` says not to; the notary
+profile is usable without asking, but notarizing alone cannot sign. A process that can answer
+or bypass that prompt as the maintainer can sign, notarize and publish. A separate macOS user
+that only signs would close this, at the cost of switching accounts for each release; rc-git
+chose the single account.
 
 ### Incident runbook
 
