@@ -9,7 +9,8 @@ use gpui::{
     AnyElement, App, Div, Entity, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
-use gpui_component::ActiveTheme;
+use gpui_component::{ActiveTheme, Icon};
+use rc_git_core::EntryKind;
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
@@ -18,6 +19,7 @@ use rc_git_kit::worktree_status::{
     LocalChanges, ModeShortcut, StatusRow, WorktreeInputs, WorktreeStatus, WorktreeStatusModel,
 };
 
+use crate::icons::{Glyph, icon};
 use crate::style;
 
 /// The tag beside the folder of a linked worktree.
@@ -151,6 +153,12 @@ pub fn render_shortcuts(
             .map(|row| crate::theme::row_hover(row, fork, hover))
             .when(shortcut.active, |row| row.bg(active))
             .child(
+                Icon::new(icon(shortcut_glyph(mode)))
+                    .size(style::ICON_SIZE)
+                    .flex_none()
+                    .text_color(muted),
+            )
+            .child(
                 div()
                     .flex_1()
                     .min_w_0()
@@ -175,6 +183,14 @@ pub fn render_shortcuts(
         .border_color(theme.border)
         .children(rows)
         .into_any_element()
+}
+
+fn shortcut_glyph(mode: ContentMode) -> Glyph {
+    match mode {
+        ContentMode::Changes => Glyph::LocalChanges,
+        ContentMode::History => Glyph::AllCommits,
+        ContentMode::Files => Glyph::Entry(EntryKind::Tree),
+    }
 }
 
 fn row() -> Div {

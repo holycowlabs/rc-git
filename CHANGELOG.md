@@ -78,6 +78,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   branch you clicked in History, never both, and Working Tree no longer lights up beside them.
   The branch you are on keeps its bold name and check mark. Click All Commits to go back from a
   branch to the commits of the branch you are on.
+
+- With View ▸ Fork Layout on, Local Changes, All Commits and Files in the sidebar have icons
+  like the rows under them, so their names line up with the Working Tree row.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
