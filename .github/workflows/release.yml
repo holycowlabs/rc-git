@@ -135,6 +135,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
           zip="$RUNNER_TEMP/out/RCGit-$VERSION.zip"
           notes="$RUNNER_TEMP/notes.md"
@@ -143,10 +144,15 @@ jobs:
             echo
             echo "## Verify the download"
             echo
+            echo "Signed with Developer ID team \`$APPLE_TEAM_ID\` and notarized by Apple."
+            echo
             echo '```sh'
             echo "shasum -a 256 RCGit-$VERSION.zip   # $(cut -d' ' -f1 "$zip.sha256")"
             echo "gh attestation verify RCGit-$VERSION.zip -R $GITHUB_REPOSITORY"
             echo '```'
           } >"$notes"
-          gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" \
+          # A draft takes the assets first: with immutable releases on, nothing can be added
+          # to a release once it is published.
+          gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --draft \
             --verify-tag --title "rc-git $VERSION" --notes-file "$notes"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

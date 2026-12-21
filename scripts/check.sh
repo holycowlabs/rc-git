@@ -75,6 +75,7 @@ step "build script"
 scripts/tests/build-app.test.sh
 step "release scripts"
 scripts/tests/release-notes.test.sh
+scripts/tests/notary-audit.test.sh
 # A release is signed with no entitlements (docs/safety.md, "Release signing"): no signing
 # command may pass one, and no entitlements file may exist to pass.
 if grep -nE -- '--entitlements[ =]+[^- ]' scripts/*.sh .github/workflows/*.yml; then

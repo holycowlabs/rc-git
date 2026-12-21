@@ -78,11 +78,13 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -r "$work"' EXIT
-ditto -c -k --sequesterRsrc --keepParent "$app" "$work/submit.zip"
+# The submission keeps the file name, which scripts/notary-audit.sh matches to a release tag.
+submit="$work/RCGit-$version.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$submit"
 
 echo "notarizing (this waits for Apple)"
 notary=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
-xcrun notarytool submit "$work/submit.zip" "${notary[@]}" --wait --timeout 1h \
+xcrun notarytool submit "$submit" "${notary[@]}" --wait --timeout 1h \
   --output-format json >"$work/notary.json" || true
 status="$(plutil -extract status raw "$work/notary.json" 2>/dev/null)" || status=""
 submission="$(plutil -extract id raw "$work/notary.json" 2>/dev/null)" || submission=""

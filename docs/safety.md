@@ -1001,6 +1001,78 @@ rc-git's own checkout — never on a browsed repository — and `cargo build`, w
 crates when the lockfile moved. A rebuild therefore executes whatever the checkout holds:
 trust in the rebuild is trust in that checkout.
 
+## Release signing
+
+A release is `RCGit-<version>.zip` on a GitHub release of holycowlabs/rc-git: the release
+bundle (`scripts/build-app.sh --release`), signed with a Developer ID, notarized, stapled, and
+attested. Whoever holds the signing key can ship code that every installed copy trusts, so the
+key never meets code it did not have to.
+
+**Who can publish.** A pushed `v*` tag starts `.github/workflows/release.yml`; nothing else
+does, and no pull request event reaches it. The `release tags: create` ruleset lets only a
+repository admin create a `v*` tag; `release tags: frozen` stops anyone, admins included, from
+moving or deleting one; immutable releases stop a published release's assets from changing.
+The `release` environment deploys only from `v*` tags and waits for a required reviewer, so a
+stolen token or SSH key that can push a tag still cannot publish without that person's click
+in the web UI. `scripts/secure-repo.sh --check` reads every one of these settings and fails
+on drift; `--apply` sets them.
+
+**Where the secrets are.** Only in the `release` environment: `DEVELOPER_ID_P12` and its
+password (the CI-only Developer ID Application certificate), `NOTARY_KEY_P8`, `NOTARY_KEY_ID`,
+`NOTARY_ISSUER_ID` (an App Store Connect API key with the Developer role). `APPLE_TEAM_ID` is a
+variable, since the team id is public in every signature. The weekly notary audit
+(`.github/workflows/notary-audit.yml`) has its own key in its own `notary-audit` environment,
+which deploys only from `master`, so revoking either key leaves the other working. A copy of
+each key lives offline with the maintainer and nowhere else; the downloaded files are deleted
+once stored.
+
+**Two jobs.** The build job compiles the tagged commit with no secret in its environment and
+no Rust cache (a pull request run could have written one): every `build.rs` and dependency
+runs there. It checks that the tag is `v` plus `scripts/release-version.sh` of the commit and
+that the commit is on `master`, and hands the unsigned bundle on as an artifact. The publish job
+runs no `cargo`: it imports the certificate into a throwaway keychain with a random password,
+whose key only Apple's tools may use without a prompt (`set-key-partition-list`), and runs
+`scripts/sign-release.sh`. That script refuses a bundle whose identifier, channel, version or
+checkout stamp is wrong, signs with the hardened runtime and a secure timestamp, and refuses a
+signature naming another team, any entitlement, a notarization status other than `Accepted`,
+and a Gatekeeper verdict other than `Notarized Developer ID`. The keychain and key files are
+deleted whether the job passes or not. `actions/attest` then records build provenance with
+Sigstore, and the release is created as a draft, given its assets and published.
+
+**Entitlements.** None. Each one (`allow-jit`, `disable-library-validation`,
+`allow-unsigned-executable-memory`) widens what code injected into the app could do.
+`scripts/check.sh` fails on an `--entitlements` argument to a signing command or an
+entitlements file in the repository, and `sign-release.sh` fails on a signed one.
+
+**Detecting misuse.** Apple emails the account holder whenever a certificate is created.
+`scripts/notary-audit.sh` runs weekly and fails on any notarization submission that is not
+`RCGit-<version>.zip` with a matching `v<version>` tag.
+
+**The Apple account.** A dedicated Apple Account, not the maintainer's personal one, with a
+unique password and two hardware security keys (one kept offline), so a phished code or SMS
+cannot sign in. The release certificate is used only by CI; a manual signature uses a second
+certificate, so revoking one leaves the other working.
+
+**What this does not stop.** A malicious commit merged to `master` and then tagged ships, signed,
+because the pipeline signs what the tag names. Review and the `master` ruleset are the control
+there, not the pipeline.
+
+### Incident runbook
+
+When a key may have leaked, an unknown release or notarization appears, or the audit fails:
+
+1. Revoke the Developer ID certificate in the Apple Developer portal, and revoke the App Store
+   Connect API key (both keys, if the audit key may be involved too).
+2. Delete the environment secrets, so no queued run can use them.
+3. Delete any release and tag you did not publish (lift `release tags: frozen` for that one
+   deletion, then restore it with `scripts/secure-repo.sh --apply`).
+4. Issue a new certificate and key, store them, add them to the environment, and publish a
+   fixed release. Change the updater's pinned team only if the team id itself changed.
+5. Ask Apple Developer Support which revocation date they set: copies signed before it may
+   stop opening, depending on that date.
+6. Publish a GitHub Security Advisory saying which versions are affected and how to check a
+   download (`SECURITY.md`).
+
 ## Supply chain
 
 The GitHub client adds `curl` and `serde_json` as direct dependencies of `rc-git-guard`, at the
