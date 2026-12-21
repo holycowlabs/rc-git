@@ -26,7 +26,7 @@ use rc_git_kit::pull_requests::model::PullRequestsModel;
 use rc_git_kit::pull_requests::single_line;
 
 use crate::diff::{DiffContent, DiffView};
-use crate::status::change_color;
+use crate::status::{change_color, status_mark};
 use crate::style;
 
 /// What a phase offers: the button and the model call it makes.
@@ -253,20 +253,21 @@ fn file_row<T: 'static>(
     h_flex()
         .id(("pull-request-file", index))
         .w_full()
-        .h(style::LIST_ROW_HEIGHT)
+        .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
         .px(style::MARGIN)
         .gap(style::ROW_GAP)
         .when(active, |row| row.bg(list_active))
         .cursor_pointer()
-        .child(
+        .child(status_mark(
             div()
                 .w(style::ICON_SIZE)
                 .flex_none()
                 .text_size(style::TEXT_STATUS_MARK)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(change_color(change.kind, cx))
-                .child(change_letter(change.kind)),
-        )
+                .font_weight(gpui::FontWeight::SEMIBOLD),
+            change_letter(change.kind),
+            change_color(change.kind, cx),
+            cx,
+        ))
         .child(
             div()
                 .flex_1()

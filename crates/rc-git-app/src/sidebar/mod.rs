@@ -3,19 +3,26 @@
 //! mode's section. What the banner says comes from [`BranchBanner`] and nowhere else. Under
 //! every mode sits the Pull Requests section, which draws nothing for a repository whose
 //! remote names no GitHub repository. Under that sits Background Tasks, which draws nothing
-//! while the window has no task to show.
+//! while the window has no task to show. With View ▸ Fork Layout on, the worktree status block
+//! and the mode shortcuts sit on top of every mode.
 
 pub mod refs;
 pub mod tasks;
+pub mod worktree;
 
 use gpui::{
-    Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder,
 };
 use gpui_component::{ActiveTheme, Icon};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::branch_banner::BranchBanner;
+use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::BrowserModel;
+use rc_git_kit::worktree_status::{
+    ModeShortcut, WorktreeStatus, WorktreeStatusModel, mode_shortcuts,
+};
 
 use crate::changes::list::ChangeListView;
 use crate::files::tree::FileTreeView;
@@ -23,6 +30,7 @@ use crate::icons::{Glyph, banner_glyph, icon, ref_tint};
 use crate::pull_requests::section::PullRequestSection;
 use crate::sidebar::refs::RefListView;
 use crate::sidebar::tasks::TaskSection;
+use crate::sidebar::worktree::WorktreeSources;
 use crate::style;
 
 /// What the Changes section says while the window shows no repository.
@@ -33,6 +41,8 @@ pub const CHANGES_PENDING: &str = "Open a repository to see its changes.";
 pub enum SidebarEvent {
     /// The banner was clicked in Files: open the ref picker.
     BannerClicked,
+    /// A mode shortcut row was clicked: show its mode.
+    ModeClicked(ContentMode),
 }
 
 /// The sidebar of one window.
@@ -44,6 +54,9 @@ pub struct Sidebar {
     changes: Option<Entity<ChangeListView>>,
     pull_requests: Entity<PullRequestSection>,
     tasks: Entity<TaskSection>,
+    worktree_status: Entity<WorktreeStatusModel>,
+    branch_counts: Entity<BranchCountsModel>,
+    worktree: WorktreeSources,
 }
 
 /// The sections under every mode's navigation, top to bottom.
@@ -65,7 +78,26 @@ impl Sidebar {
         footer: FooterSections,
         cx: &mut Context<Self>,
     ) -> Self {
+        let worktree_status = cx.new(|cx| WorktreeStatusModel::new(model.clone(), cx));
+        let fork_layout = style::ForkLayout::on(cx);
+        worktree_status
+            .update(cx, |status, cx| status.set_enabled(fork_layout, cx))
+            .detach();
+        let branch_counts = cx.new(|cx| BranchCountsModel::new(model.clone(), cx));
+        branch_counts
+            .update(cx, |counts, cx| counts.set_enabled(fork_layout, cx))
+            .detach();
+        refs.update(cx, |refs, cx| {
+            refs.set_branch_counts(branch_counts.clone(), cx);
+        });
+        let shown_refs = refs.clone();
+        cx.observe(&branch_counts, move |_, _, cx| {
+            shown_refs.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&worktree_status, |_, _, cx| cx.notify())
+            .detach();
         Self {
             model,
             mode: ContentMode::Files,
@@ -74,7 +106,63 @@ impl Sidebar {
             changes: None,
             pull_requests: footer.pull_requests,
             tasks: footer.tasks,
+            worktree_status,
+            branch_counts,
+            worktree: WorktreeSources::default(),
         }
+    }
+
+    /// Turns the worktree status block's and the branch counts' reads on or off with the Fork
+    /// layout.
+    pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.worktree_status
+            .update(cx, |status, cx| status.set_enabled(on, cx))
+            .detach();
+        self.branch_counts
+            .update(cx, |counts, cx| counts.set_enabled(on, cx))
+            .detach();
+        cx.notify();
+    }
+
+    /// The comparisons the worktree status block and the Local Changes page show.
+    pub(crate) fn worktree_model(&self) -> &Entity<WorktreeStatusModel> {
+        &self.worktree_status
+    }
+
+    /// What the worktree status block reads besides the browser, for the repository shown.
+    pub fn set_worktree(&mut self, sources: WorktreeSources, cx: &mut Context<Self>) {
+        if let Some(sync) = &sources.sync {
+            cx.observe(sync, |_, _, cx| cx.notify()).detach();
+            let sync = sync.clone();
+            self.worktree_status
+                .update(cx, |status, cx| status.set_sync(sync.clone(), cx));
+            self.branch_counts
+                .update(cx, |counts, cx| counts.set_sync(sync, cx));
+        }
+        if let Some(changes) = &sources.changes {
+            cx.observe(changes, |_, _, cx| cx.notify()).detach();
+        }
+        self.worktree = sources;
+        cx.notify();
+    }
+
+    /// The worktree status block's text, `None` while the Fork layout is off or for a bare
+    /// repository.
+    #[must_use]
+    pub fn worktree_status(&self, cx: &gpui::App) -> Option<WorktreeStatus> {
+        if !style::ForkLayout::on(cx) {
+            return None;
+        }
+        worktree::status(&self.worktree, &self.model, &self.worktree_status, cx)
+    }
+
+    /// The mode shortcut rows, `None` while the Fork layout is off.
+    #[must_use]
+    pub fn mode_shortcuts(&self, cx: &gpui::App) -> Option<Vec<ModeShortcut>> {
+        if !style::ForkLayout::on(cx) {
+            return None;
+        }
+        Some(mode_shortcuts(self.worktree_status(cx).as_ref(), self.mode))
     }
 
     /// The Pull Requests section.
@@ -212,7 +300,24 @@ impl Render for Sidebar {
                 ),
             },
         };
+        let block = self
+            .worktree_status(cx)
+            .map(|status| worktree::render(status, cx));
+        let shortcuts = self.mode_shortcuts(cx).map(|shortcuts| {
+            let sidebar = cx.entity().downgrade();
+            worktree::render_shortcuts(
+                shortcuts,
+                move |mode, cx| {
+                    sidebar
+                        .update(cx, |_, cx| cx.emit(SidebarEvent::ModeClicked(mode)))
+                        .ok();
+                },
+                cx,
+            )
+        });
         column
+            .children(block)
+            .children(shortcuts)
             .child(part)
             .child(div().flex_none().child(self.pull_requests.clone()))
             .child(div().flex_none().child(self.tasks.clone()))

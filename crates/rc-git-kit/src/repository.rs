@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rc_git_core::{
-    Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage, CommitSummary,
-    ContentQuery, DefaultBranch, Head, HistoryWalk, LogCursor, MergeBase, Oid, RefListing,
-    SearchBatch, SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange, TreeEntry,
-    WorktreeFileList, WorktreeListing,
+    AheadBehind, Blame, BlobContent, BlobDiff, CommitDetail, CommitFilter, CommitPage,
+    CommitSummary, ContentQuery, DefaultBranch, Head, HistoryWalk, LogCursor, MergeBase, Oid,
+    RefListing, SearchBatch, SearchLimits, SkippedTip, StashEntry, StatusReport, TreeChange,
+    TreeEntry, WorktreeFileList, WorktreeListing,
 };
 
 /// The cap a full working-tree status scan stops at, matching the path-search cap.
@@ -157,6 +157,19 @@ pub trait RepositoryReading: Send + Sync {
     /// # Errors
     /// When either side, or a commit on the way, is missing or not a commit.
     fn merge_base(&self, one: Oid, two: Oid, max_scan: usize) -> ReadResult<MergeBase>;
+
+    /// How many commits each of two commits has that the other lacks, with the newest `list`
+    /// of each side, reading at most `max_scan` commits.
+    ///
+    /// # Errors
+    /// When either side, or a commit on the way, is missing or not a commit.
+    fn ahead_behind(
+        &self,
+        one: Oid,
+        two: Oid,
+        list: usize,
+        max_scan: usize,
+    ) -> ReadResult<AheadBehind>;
 
     /// The line diff of two blobs; `None` stands for an absent side.
     ///
@@ -392,6 +405,16 @@ impl RepositoryReading for LiveRepository {
 
     fn merge_base(&self, one: Oid, two: Oid, max_scan: usize) -> ReadResult<MergeBase> {
         Ok(self.repository.merge_base(one, two, max_scan)?)
+    }
+
+    fn ahead_behind(
+        &self,
+        one: Oid,
+        two: Oid,
+        list: usize,
+        max_scan: usize,
+    ) -> ReadResult<AheadBehind> {
+        Ok(self.repository.ahead_behind(one, two, list, max_scan)?)
     }
 
     fn diff_blobs(

@@ -36,8 +36,11 @@ pub const HISTORY_DETAIL_FLOOR: f64 = 200.0;
 pub const HISTORY_DETAIL_SHARE: f64 = 0.7;
 /// The width the changed-file list of History's Changes tab keeps beside the diff.
 pub const HISTORY_FILES_MIN_WIDTH: f64 = 200.0;
-/// The share of the Commit tab's width the changed-file list beside the header takes.
-pub const HISTORY_COMMIT_FILES_SHARE: f32 = 0.45;
+/// The share of the Commit tab's width the changed-file list beside the header opens at when
+/// it has no width of its own.
+pub const HISTORY_COMMIT_FILES_SHARE: f64 = 0.45;
+/// The width the commit header in History's Commit tab keeps beside the changed-file list.
+pub const HISTORY_COMMIT_INFO_MIN_WIDTH: f64 = 200.0;
 /// The width the diff of the picked file in History's Changes tab keeps.
 pub const HISTORY_DIFF_MIN_WIDTH: f64 = 340.0;
 /// The share of the Changes tab's width the diff opens at when it has no width of its own.
@@ -165,6 +168,19 @@ pub fn history_diff_width(available: f64, saved: Option<f64>) -> HistoryDiffWidt
         }
         _ => HistoryDiffWidth::Share(HISTORY_DIFF_SHARE),
     }
+}
+
+/// The changed-file list's width in History's Commit tab, out of the `available` width it
+/// shares with the commit header beside it.
+///
+/// `files_width` is the list's saved or dragged width, kept while both floors fit. `None` opens
+/// the list at [`HISTORY_COMMIT_FILES_SHARE`] of the width instead: a list below its floor has
+/// never been sized, and one that leaves the header under its floor no longer fits.
+#[must_use]
+pub fn history_commit_files_width(available: f64, files_width: f64) -> Option<f64> {
+    (files_width >= HISTORY_FILES_MIN_WIDTH
+        && available - files_width >= HISTORY_COMMIT_INFO_MIN_WIDTH)
+        .then_some(files_width)
 }
 
 /// A History commit list column a drag can size. The message column takes what they leave.

@@ -9,7 +9,7 @@ use gpui::{
     Window, div, prelude::FluentBuilder,
 };
 use gpui_component::ActiveTheme;
-use rc_git_kit::dates::list_date_time_samples;
+use rc_git_kit::dates::{fork_date_time_samples, list_date_time_samples};
 use rc_git_kit::layout_policy::{
     HistoryColumn, HistoryColumns, SavedHistoryColumns, dragged_history_column, history_columns,
 };
@@ -41,11 +41,19 @@ struct DragOrigin {
     moved: bool,
 }
 
+/// The width the widest date takes: measured at a text size, in the Fork layout or not.
+#[derive(Debug, Clone, Copy)]
+struct DateFit {
+    size: Pixels,
+    fork: bool,
+    width: f64,
+}
+
 /// The author and date widths: as saved or being dragged, and the date's fitted width.
 pub struct ColumnWidths {
     store: HistoryColumnsStore,
     saved: SavedHistoryColumns,
-    date_fit: Option<(Pixels, f64)>,
+    date_fit: Option<DateFit>,
     zoom: f64,
     drag: Option<DragOrigin>,
 }
@@ -63,26 +71,40 @@ impl ColumnWidths {
         }
     }
 
-    /// Measures the widest date the list can show, once per text size, and takes the text zoom.
+    /// Measures the widest date the list can show, once per text size and date style, and
+    /// takes the text zoom.
     pub fn fit_date(&mut self, window: &Window, cx: &App) {
         let size = style::pixels(style::TEXT_CAPTION, cx);
+        let fork = style::ForkLayout::on(cx);
         self.zoom = f64::from(cx.theme().font_size / style::REM);
-        if self.date_fit.is_some_and(|(measured, _)| measured == size) {
+        if self
+            .date_fit
+            .is_some_and(|fit| fit.size == size && fit.fork == fork)
+        {
             return;
         }
+        let samples = if fork {
+            fork_date_time_samples()
+        } else {
+            list_date_time_samples()
+        };
         let family = cx.theme().font_family.clone();
         let mut widest = Pixels::ZERO;
-        for sample in list_date_time_samples() {
+        for sample in samples {
             widest = widest.max(shaped_width(&sample, &family, size, window, cx));
         }
-        self.date_fit = Some((size, value(widest).ceil() + value(style::COLUMN_FIT_SLACK)));
+        self.date_fit = Some(DateFit {
+            size,
+            fork,
+            width: value(widest).ceil() + value(style::COLUMN_FIT_SLACK),
+        });
     }
 
     /// The widths the columns are drawn at now.
     pub fn current(&self) -> HistoryColumns {
         history_columns(
             self.saved,
-            self.date_fit.map_or(0.0, |(_, width)| width),
+            self.date_fit.map_or(0.0, |fit| fit.width),
             self.zoom,
         )
     }
@@ -149,21 +171,30 @@ impl HistoryPane {
     }
 
     /// The header over the commit rows: a label per column, with a drag handle on the left
-    /// edge of the author and date cells.
+    /// edge of the author and date cells. The Fork layout puts the message first and the
+    /// commit after the author.
     pub(super) fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let columns = self.columns.current();
+        let fork = style::ForkLayout::on(cx);
+        let commit = div()
+            .w(style::HASH_COLUMN_WIDTH)
+            .flex_none()
+            .child("Commit");
+        let message = div().flex_1().min_w_0().child("Message");
+        let author = Self::header_cell(HistoryColumn::Author, "Author", columns, cx);
         let theme = cx.theme();
         div()
             .id("commit-header")
+            .debug_selector(|| "commit-header".to_owned())
             .flex()
             .flex_none()
             .items_center()
             .gap(style::ROW_GAP)
             .w_full()
-            .h(style::LIST_ROW_HEIGHT)
+            .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pr(style::MARGIN)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -175,19 +206,13 @@ impl HistoryPane {
                 header.child(graph::empty(graph::width(lanes)))
             })
             .when(!graphed, |header| header.pl(style::MARGIN))
-            .child(
-                div()
-                    .w(style::HASH_COLUMN_WIDTH)
-                    .flex_none()
-                    .child("Commit"),
-            )
-            .child(div().flex_1().min_w_0().child("Message"))
-            .child(Self::header_cell(
-                HistoryColumn::Author,
-                "Author",
-                columns,
-                cx,
-            ))
+            .map(|header| {
+                if fork {
+                    header.child(message).child(author).child(commit)
+                } else {
+                    header.child(commit).child(message).child(author)
+                }
+            })
             .child(Self::header_cell(HistoryColumn::Date, "Date", columns, cx))
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<ColumnDrag>, _, cx| {

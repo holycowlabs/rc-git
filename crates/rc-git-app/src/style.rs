@@ -2,7 +2,7 @@
 //! and no view carries a layout number of its own. Colors are not here: every view resolves
 //! them from the active theme at render, so the window follows the system appearance.
 
-use gpui::{App, Pixels, Rems, px, rems};
+use gpui::{App, Global, Pixels, Rems, px, rems};
 use gpui_component::{ActiveTheme as _, Theme};
 use rc_git_kit::text_zoom::TextZoom;
 
@@ -25,6 +25,21 @@ pub fn pixels(size: Rems, cx: &App) -> Pixels {
 /// Sets every window's rem to `zoom` of [`REM`] and redraws them.
 pub fn apply_text_zoom(zoom: TextZoom, cx: &mut App) {
     Theme::update(cx, |theme| theme.font_size = REM * zoom.scale());
+}
+
+/// Whether View ▸ Fork Layout is on. The shell sets it from the saved preference; absent reads
+/// as off, the preference's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForkLayout(pub bool);
+
+impl Global for ForkLayout {}
+
+impl ForkLayout {
+    /// Whether the Fork layout is on now.
+    #[must_use]
+    pub fn on(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|fork| fork.0)
+    }
 }
 
 /// The horizontal margin inside the sidebar and in the bars across the top of a pane; a
@@ -114,6 +129,8 @@ pub const DIFF_TINT_OPACITY: f32 = 0.1;
 /// The extra tint on the line-number gutter of an added or removed row, over the row's own,
 /// so a change reads at the edge of the pane.
 pub const DIFF_GUTTER_TINT_OPACITY: f32 = 0.15;
+/// The opacity of the muted fill on the shorter side of a side-by-side change.
+pub const DIFF_PADDING_OPACITY: f32 = 0.6;
 /// The width of a History lane in the graph column.
 pub const GRAPH_LANE_WIDTH: Pixels = px(10.);
 /// The space either side of the graph's lanes.
@@ -126,6 +143,10 @@ pub const GRAPH_DOT: Pixels = px(3.);
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
 /// The History list's short-hash column.
 pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
+/// The side of a History author's initials square in the Fork layout.
+pub const INITIALS_SIZE: Rems = zoomed(14.);
+/// The letters in an initials square.
+pub const TEXT_INITIALS: Rems = zoomed(8.);
 /// The grab band straddling a History column edge.
 pub const COLUMN_HANDLE_WIDTH: Pixels = px(6.);
 /// Added to the widest date's shaped width so rounding never clips it.
@@ -152,6 +173,17 @@ pub const BLAME_DATE_WIDTH: Rems = zoomed(130.);
 pub const SIDEBAR_ROW_HEIGHT: Rems = zoomed(26.);
 /// The height of a History commit row and a changed-file row.
 pub const LIST_ROW_HEIGHT: Rems = zoomed(28.);
+/// The height of every sidebar and list row while View ▸ Fork Layout is on.
+pub const FORK_ROW_HEIGHT: Rems = zoomed(20.);
+
+/// A row's height: `height`, or [`FORK_ROW_HEIGHT`] while View ▸ Fork Layout is on.
+pub fn row_height(height: Rems, cx: &App) -> Rems {
+    if ForkLayout::on(cx) {
+        FORK_ROW_HEIGHT
+    } else {
+        height
+    }
+}
 
 /// A kit size in points as GPUI pixels.
 #[expect(
@@ -194,6 +226,8 @@ pub const BADGE_RADIUS: Pixels = px(4.);
 pub const BADGE_TINT: f32 = 0.18;
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
+/// The side of a status letter's colored square in the Fork layout.
+pub const STATUS_SQUARE_SIZE: Rems = zoomed(13.);
 /// The width a dialog's fields take.
 pub const SHEET_FIELD_WIDTH: Pixels = px(300.);
 /// Markdown preview: the body and code text sizes (`MarkdownRenderer.Theme`).

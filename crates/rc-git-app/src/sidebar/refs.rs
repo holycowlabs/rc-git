@@ -17,7 +17,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme, Icon, Sizable};
-use rc_git_core::{EntryKind, Head, RefEntry};
+use rc_git_core::{EntryKind, Head, RefEntry, RefKind};
+use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::{BrowserEvent, BrowserModel};
 use rc_git_kit::picker;
 use rc_git_kit::platform::stores::RefTreeStore;
@@ -62,6 +63,14 @@ pub struct RefListView {
     /// Whether this list is the ⌘B picker rather than the History sidebar.
     picker: bool,
     scroll: UniformListScrollHandle,
+    branch_counts: Option<Entity<BranchCountsModel>>,
+    shown_branches: Vec<String>,
+    /// The last range the list drew this frame. gpui's list also renders `0..1` to measure a
+    /// row before its own call, and only order tells the calls apart: the last one wins.
+    drawn_range: Option<Range<usize>>,
+    publish_scheduled: bool,
+    #[cfg(test)]
+    told: Vec<Vec<String>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -99,6 +108,12 @@ impl RefListView {
             highlight: None,
             picker: false,
             scroll: UniformListScrollHandle::new(),
+            branch_counts: None,
+            shown_branches: Vec::new(),
+            drawn_range: None,
+            publish_scheduled: false,
+            #[cfg(test)]
+            told: Vec::new(),
             _subscriptions: subscriptions,
         };
         view.reload(cx);
@@ -128,6 +143,75 @@ impl RefListView {
                 Row::Unreadable(broken) => broken.full_name.clone(),
             })
             .collect()
+    }
+
+    /// Shows `counts`' ahead/behind labels beside the local branches, and tells it which
+    /// branches are on screen.
+    pub fn set_branch_counts(&mut self, counts: Entity<BranchCountsModel>, cx: &mut Context<Self>) {
+        self.branch_counts = Some(counts);
+        cx.notify();
+    }
+
+    fn report_shown_branches(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.drawn_range = Some(range);
+        if self.publish_scheduled {
+            return;
+        }
+        self.publish_scheduled = true;
+        let view = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, Self::publish_shown_branches);
+        });
+    }
+
+    fn publish_shown_branches(&mut self, cx: &mut Context<Self>) {
+        self.publish_scheduled = false;
+        let Some(range) = self.drawn_range.take() else {
+            return;
+        };
+        let Some(counts) = self.branch_counts.clone() else {
+            return;
+        };
+        if self.picker || !style::ForkLayout::on(cx) {
+            return;
+        }
+        let shown: Vec<String> = self.rows
+            [range.start.min(self.rows.len())..range.end.min(self.rows.len())]
+            .iter()
+            .filter_map(Row::entry)
+            .filter(|entry| entry.kind == RefKind::LocalBranch)
+            .map(|entry| entry.full_name.clone())
+            .collect();
+        if shown == self.shown_branches {
+            return;
+        }
+        self.shown_branches.clone_from(&shown);
+        #[cfg(test)]
+        self.told.push(shown.clone());
+        counts
+            .update(cx, |counts, cx| counts.set_visible(shown, cx))
+            .detach();
+    }
+
+    /// Each list of branches told to the counts model as on screen since the last call.
+    #[cfg(test)]
+    pub(crate) fn take_told(&mut self) -> Vec<Vec<String>> {
+        std::mem::take(&mut self.told)
+    }
+
+    /// Calls the row renderer's range report as gpui's list does, once per `ranges` item in
+    /// one frame.
+    #[cfg(test)]
+    pub(crate) fn draw_ranges(&mut self, ranges: &[Range<usize>], cx: &mut Context<Self>) {
+        for range in ranges {
+            self.report_shown_branches(range.clone(), cx);
+        }
+    }
+
+    /// The ahead/behind label beside the local branch `full_name`, as drawn.
+    #[cfg(test)]
+    pub(crate) fn branch_count(&self, full_name: &str, cx: &gpui::App) -> Option<String> {
+        self.branch_counts.as_ref()?.read(cx).label(full_name)
     }
 
     /// Shows the refs as a folder tree whose state `store` keeps: the sidebar's list once a
@@ -361,6 +445,22 @@ impl RefListView {
         row.is_current(model.browsing_working_tree(), model.selected_ref())
     }
 
+    fn branch_count_label(&self, row: Option<&Row>, cx: &gpui::App) -> Option<gpui::Div> {
+        let entry = row?.entry()?;
+        let text = self
+            .branch_counts
+            .as_ref()?
+            .read(cx)
+            .label(&entry.full_name)?;
+        Some(
+            div()
+                .flex_none()
+                .text_size(style::TEXT_CAPTION)
+                .text_color(cx.theme().muted_foreground)
+                .child(SharedString::from(text)),
+        )
+    }
+
     fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tertiary = crate::theme::tertiary(cx);
         let theme = cx.theme();
@@ -387,7 +487,7 @@ impl RefListView {
             element.h(style::PANEL_ROW_HEIGHT).px(style::MARGIN)
         } else {
             element
-                .h(style::SIDEBAR_ROW_HEIGHT)
+                .h(style::row_height(style::SIDEBAR_ROW_HEIGHT, cx))
                 .pr(style::ROW_GAP)
                 .pl(style::ROW_GAP + style::FOLDER_INDENT * f32::from(look.indent))
         };
@@ -446,6 +546,7 @@ impl RefListView {
         }
         let mut element = element
             .child(label(look.label, look.hidden, head))
+            .children(self.branch_count_label(self.rows.get(index), cx))
             .when(head, |row| {
                 row.child(
                     Icon::new(icon(Glyph::TickOn))
@@ -608,6 +709,7 @@ impl Render for RefListView {
                             "refs",
                             self.rows.len(),
                             cx.processor(|this, range: Range<usize>, _window, cx| {
+                                this.report_shown_branches(range.clone(), cx);
                                 let mut rows = Vec::with_capacity(range.len());
                                 for index in range {
                                     rows.push(this.render_row(index, cx));

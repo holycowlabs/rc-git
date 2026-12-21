@@ -33,6 +33,7 @@ use rc_git_kit::back_forward::{ContentMode, Direction, NavigationStop};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, can_open_ref_picker};
 use rc_git_kit::platform::stores::{
     AllBranchesStore, DefaultScreenPreference, RefTreeStore, SharedSettings, WorktreeStateStore,
+    worktree_default_grouping,
 };
 use rc_git_kit::platform::watch::{Watcher, WatcherFactory};
 use rc_git_kit::restore_notice::RestoreNotice;
@@ -56,9 +57,11 @@ use crate::pull_requests::page::PullRequestPage;
 use crate::pull_requests::section::{PullRequestSection, SectionEvent};
 use crate::sheets::OpenSheet;
 use crate::sidebar::refs::{RefListEvent, RefListView};
+use crate::sidebar::worktree::WorktreeSources;
 use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
 use rc_git_kit::pull_requests::PullRequestService;
+use rc_git_kit::pull_requests::link::RepositoryLink;
 use rc_git_kit::pull_requests::model::{FlowEvent, PullRequestsModel};
 use rc_git_kit::repository_actions::RepositoryActions;
 
@@ -178,6 +181,7 @@ impl RepoWindow {
                 window,
                 |this, _, event: &SidebarEvent, window, cx| match event {
                     SidebarEvent::BannerClicked => this.toggle_picker(window, cx),
+                    SidebarEvent::ModeClicked(mode) => this.switch_mode(*mode, cx),
                 },
             ),
             cx.subscribe(&refs, |this, _, event: &RefListEvent, cx| {
@@ -247,6 +251,17 @@ impl RepoWindow {
         }
     }
 
+    /// Turns the Fork layout's reads on or off; the shell has set the global already.
+    pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_fork_layout(on, cx));
+        if let Some(changes) = &self.changes {
+            changes.model.update(cx, |model, cx| {
+                model.set_default_grouping(worktree_default_grouping(on), cx);
+            });
+        }
+    }
+
     /// Whether `window` is on screen now, as the visibility observer reports it later.
     fn visibility_of(window: &Window) -> gpui::WindowVisibility {
         if window.is_visible() {
@@ -289,7 +304,14 @@ impl RepoWindow {
             },
         )
         .detach();
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&model, |this, model, cx| {
+            let linked = matches!(model.read(cx).link(), Some(RepositoryLink::Linked(_)));
+            this.history.update(cx, |history, cx| {
+                history.set_pull_requests_linked(linked, cx);
+            });
+            cx.notify();
+        })
+        .detach();
         (model, section, page)
     }
 
@@ -406,12 +428,7 @@ impl RepoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let name = repository
-            .tab_path
-            .rsplit('/')
-            .find(|part| !part.is_empty())
-            .unwrap_or(&repository.tab_path)
-            .to_owned();
+        let name = rc_git_kit::fork_bar::repository_name(&repository.tab_path).to_owned();
         window.set_window_title(&name);
         SystemWindowTabController::update_tab_title(
             cx,
@@ -463,6 +480,17 @@ impl RepoWindow {
             .detach();
         }
         self.show_changes(changes_source, watchers, window, cx);
+        let sources = WorktreeSources {
+            work_dir: repository.reading.work_dir(),
+            linked: repository
+                .dirs
+                .as_ref()
+                .is_some_and(|(git_dir, common_dir)| git_dir != common_dir),
+            sync: self.sync.clone(),
+            changes: self.changes.as_ref().map(|parts| parts.model.clone()),
+        };
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_worktree(sources, cx));
         let saved =
             WorktreeStateStore::new(Arc::clone(&self.settings), &repository.tab_path).screen();
         let default = DefaultScreenPreference::new(Arc::clone(&self.settings)).screen();
@@ -775,6 +803,7 @@ impl RepoWindow {
                 Self::record_stop_after(browse, cx);
             }
             HistoryEvent::DetailBack => cx.emit(WindowEvent::Navigate(Direction::Back)),
+            HistoryEvent::OpenPullRequest(number) => self.open_pull_request(*number, cx),
         }
     }
 
@@ -926,7 +955,16 @@ impl RepoWindow {
         if self.mode == ContentMode::Changes
             && let Some(parts) = &self.changes
         {
-            return parts.pane.clone().into_any_element();
+            if !crate::style::ForkLayout::on(cx) {
+                return parts.pane.clone().into_any_element();
+            }
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_none().child(parts.status_page.clone()))
+                .child(div().flex_1().min_h_0().child(parts.pane.clone()))
+                .into_any_element();
         }
         match self.mode {
             ContentMode::Files => self.pane.clone().into_any_element(),

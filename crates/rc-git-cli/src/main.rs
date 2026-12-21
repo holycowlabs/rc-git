@@ -86,6 +86,10 @@ usage: rc-git [--time] <command> <repo> [args]
   merge-base <repo> <rev> <rev> [--max-scan N]  the best common ancestor, where a three-dot
                                           diff starts; reads at most N commits (default
                                           50000) and fails rather than guess when it needs more
+  ahead-behind <repo> <rev> <rev> [--max-scan N]  commits only the first has<TAB>commits
+                                          only the second has; reads at most N commits
+                                          (default 10000) and marks a count it could not
+                                          finish with a trailing +
   default-branch <repo>                   the mainline branch: a remote's HEAD, else master/main
   upstream <repo>                         the current branch's upstream:
                                           branch<TAB>remote<TAB>url<TAB>ahead<TAB>behind,
@@ -518,6 +522,7 @@ enum Verb {
     Stash,
     Resolve,
     MergeBase,
+    AheadBehind,
     DefaultBranch,
     Commit,
     StashPush,
@@ -560,6 +565,7 @@ impl Verb {
             "stash" => Some(Self::Stash),
             "resolve" => Some(Self::Resolve),
             "merge-base" => Some(Self::MergeBase),
+            "ahead-behind" => Some(Self::AheadBehind),
             "default-branch" => Some(Self::DefaultBranch),
             "commit" => Some(Self::Commit),
             "stash-push" => Some(Self::StashPush),
@@ -603,6 +609,7 @@ impl Verb {
             Self::Stash => "stash",
             Self::Resolve => "resolve",
             Self::MergeBase => "merge-base",
+            Self::AheadBehind => "ahead-behind",
             Self::DefaultBranch => "default-branch",
             Self::Commit => "commit",
             Self::StashPush => "stash-push",
@@ -1062,6 +1069,7 @@ fn dispatch(
         Verb::Stash => stash(repo, &invocation.args, out),
         Verb::Resolve => resolve(repo, &invocation.args, out),
         Verb::MergeBase => merge_base(repo, &invocation.args, out),
+        Verb::AheadBehind => ahead_behind(repo, &invocation.args, out),
         Verb::DefaultBranch => default_branch(repo, &invocation.args, out),
         Verb::Commit => commit_verb(repo, root, &invocation.args, out),
         Verb::StashPush => stash_push_verb(root, &invocation.args, out),
@@ -2299,6 +2307,23 @@ fn merge_base(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<E
              shallow; raise --max-scan or fetch more history"
         ),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn ahead_behind(repo: &Repository, args: &[String], out: &mut Vec<u8>) -> Result<ExitCode> {
+    let args = split_args("ahead-behind", args, &["--max-scan"], &[])?;
+    args.expect(2, 2, "<rev> <rev>")?;
+    let (Some(one), Some(two)) = (args.positional(0), args.positional(1)) else {
+        bail!("ahead-behind needs <rev> <rev>\n\n{USAGE}");
+    };
+    let budget = match args.number("--max-scan")? {
+        None => rc_git_kit::worktree_status::AHEAD_BEHIND_SCAN,
+        Some(0) => return Err(usage_error("--max-scan must be at least 1".to_owned())),
+        Some(budget) => budget,
+    };
+    let counted = repo.ahead_behind(repo.resolve(one)?, repo.resolve(two)?, 0, budget)?;
+    let more = if counted.complete { "" } else { "+" };
+    writeln!(out, "{}{more}\t{}{more}", counted.ahead, counted.behind)?;
     Ok(ExitCode::SUCCESS)
 }
 

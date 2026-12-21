@@ -4,6 +4,60 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ## 2026-12-20
 
+### Added
+
+- `rc-git ahead-behind <repo> <rev> <rev>` prints how many commits each side has that the other
+  lacks, like `git rev-list --left-right --count`. It reads at most 10 000 commits
+  (`--max-scan`) and marks a count it could not finish with a trailing `+`.
+- View ▸ Fork Layout switches on a layout closer to the Fork git client, and View ▸ Fork Layout
+  again switches it off. It is off by default, and the app remembers the choice.
+- With View ▸ Fork Layout on, the top of the sidebar shows the worktree you are in: its folder
+  (tagged "worktree" for a linked worktree), the branch, how many commits it is ahead of and
+  behind its upstream and the remote's main branch.
+- With View ▸ Fork Layout on, three rows under the worktree switch the window like Fork's
+  sidebar: Local Changes, with how many files changed, opens Changes, All Commits opens
+  History, and Files opens Files. The row of the view showing is highlighted.
+- With View ▸ Fork Layout on, each local branch in the History sidebar shows how many commits
+  it is ahead of (`2↑`) and behind (`1↓`) its remote branch, and nothing when they match.
+  Counts over 99 show as `99+`.
+- With View ▸ Fork Layout on, Changes lists above the diff the commits not pushed to the
+  upstream and the commits on the upstream and on the remote's main branch you have not
+  pulled yet, with title, author, short hash and date, the newest 50 of each. Click a
+  heading to fold its list.
+- With View ▸ Fork Layout on, a line at the top of Changes names the branch and how far it is
+  from its upstream and the remote's main branch, as in "↑2 ↓0 upstream  ↑2 ↓1 origin/main".
+- With View ▸ Fork Layout on, a diff can show side by side: old lines and numbers on the left,
+  new on the right, removed and added lines paired up and a muted fill on the shorter side.
+  Pick it with the Unified / Side by side buttons above the diff, View ▸ Side-by-Side Diff or
+  ⇧⌘D, in History and in Changes; the app remembers the choice. Selecting and copying text,
+  and wrapping long lines, still need the unified view.
+- In History's Commit tab, drag the line between the commit details and its changed files to
+  resize them; the app remembers the width.
+
+### Changed
+
+- With View ▸ Fork Layout on, rows are denser, 20 points tall at Actual Size: the sidebar's
+  branches, tags and tasks, the History commit list, the changed files and the Files tree.
+- With View ▸ Fork Layout on, the History list reads like Fork: the message first, then the
+  author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
+  01:41".
+- With View ▸ Fork Layout on, the window tab strip always shows, even with one tab open.
+- With View ▸ Fork Layout on, the toolbar reads like Fork's: labeled Fetch, Pull, Push and
+  Stash buttons on the left, the repository and current branch in the middle (click it to go
+  to a branch, as ⌘B does), and Branch, Back to Default and Sync on the right. Branch creates
+  a new branch from the current one. The Files / History / Changes switch, back and forward
+  and All Branches leave the toolbar; the sidebar rows, the menus and their shortcuts still
+  work.
+- With View ▸ Fork Layout on, the line over a commit's Changes tab starts with the author's
+  initials square and adds the date, as "15 Dec 2026 at 01:41". A title ending in a pull
+  request number such as "(#61)" makes that number a link that opens the pull request, when
+  the sidebar lists the repository's pull requests.
+- With View ▸ Fork Layout on, the changed files in History, Changes and a pull request's
+  Changes show their status letter in a small colored square: green for added or untracked,
+  orange for modified, red for deleted, blue for renamed.
+- With View ▸ Fork Layout on, Changes groups the changed files in folders, as History's
+  commit files already do, until you pick List or Tree yourself.
+
 ### Fixed
 
 - In History's Changes tab, the diff opens at its usual share of the tab beside the file list

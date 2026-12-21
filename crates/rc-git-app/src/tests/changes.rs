@@ -15,6 +15,7 @@ use rc_git_core::{
     StatusReport, WorktreeStatus,
 };
 use rc_git_kit::background_tasks::{BackgroundTask, TaskKind};
+use rc_git_kit::change_tree::ChangeGrouping;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
 use rc_git_kit::fake::{ActionCall, ActionKind, CallGate, FakeActions, FakeRepository, oid};
 use rc_git_kit::guard_actions::{
@@ -343,6 +344,41 @@ fn a_commit_sends_exactly_the_ticked_selections(cx: &mut TestAppContext) {
     assert_eq!(commit.kind, TaskKind::Guarded);
     assert_eq!(commit.failure(), None);
     assert!(!commit.was_stopped());
+}
+
+#[gpui::test]
+fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = cx.read(|cx| {
+        opened
+            .window
+            .read(cx)
+            .changes()
+            .map(|parts| parts.model.clone())
+    });
+    let model = model.unwrap_or_else(|| panic!("no Changes"));
+    let grouping = |cx: &mut TestAppContext| cx.read(|cx| model.read(cx).grouping());
+    assert_eq!(grouping(cx), ChangeGrouping::Flat);
+    let set_fork = |on: bool, cx: &mut TestAppContext| {
+        cx.update(|cx| cx.set_global(crate::style::ForkLayout(on)));
+        opened
+            .window
+            .update(cx, |window, cx| window.set_fork_layout(on, cx));
+    };
+    set_fork(true, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Folders);
+    set_fork(false, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Flat, "off: as before");
+    model
+        .update(cx, |model, cx| {
+            model.set_grouping(ChangeGrouping::Folders, cx)
+        })
+        .unwrap();
+    model
+        .update(cx, |model, cx| model.set_grouping(ChangeGrouping::Flat, cx))
+        .unwrap();
+    set_fork(true, cx);
+    assert_eq!(grouping(cx), ChangeGrouping::Flat, "the saved choice wins");
 }
 
 #[gpui::test]
@@ -998,4 +1034,114 @@ fn a_typed_commit_message_keeps_a_new_build_waiting(cx: &mut TestAppContext) {
         list.set_message("half a thought", window, cx);
     });
     assert!(cx.read(|cx| opened.window.read(cx).is_busy(cx)));
+}
+
+fn fork_layout(opened: &Opened1, on: bool, cx: &mut TestAppContext) -> VisualTestContext {
+    cx.update(|cx| cx.set_global(crate::style::ForkLayout(on)));
+    let mut visual = opened.visual(cx);
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    visual
+}
+
+#[gpui::test]
+fn the_fork_bar_replaces_the_mode_switch_and_navigation_until_turned_off(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    for selector in [
+        "fork-fetch",
+        "fork-pull",
+        "fork-push",
+        "fork-stash",
+        "fork-title",
+        "fork-branch",
+    ] {
+        assert!(visual.debug_bounds(selector).is_some(), "{selector} shows");
+    }
+    assert!(visual.debug_bounds("mode-switch").is_none());
+    assert!(visual.debug_bounds("navigation").is_none());
+
+    let mut visual = fork_layout(&opened, false, cx);
+    assert!(visual.debug_bounds("mode-switch").is_some());
+    assert!(visual.debug_bounds("navigation").is_some());
+    assert!(visual.debug_bounds("fork-fetch").is_none());
+}
+
+#[gpui::test]
+fn the_fork_bar_fetch_runs_the_guarded_fetch_the_menu_runs(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let sync = opened.sync(cx);
+    wait_until(cx, |cx| {
+        let sync = sync.clone();
+        cx.read(|cx| sync.read(cx).remote_status().is_some())
+    });
+    let mut visual = fork_layout(&opened, true, cx);
+    let fetch = visual
+        .debug_bounds("fork-fetch")
+        .unwrap_or_else(|| panic!("fork-fetch is drawn"));
+    visual.simulate_click(fetch.center(), gpui::Modifiers::none());
+    wait_until(cx, |_| opened.calls(ActionKind::Fetch).len() == 1);
+    let tasks = opened.tasks(cx);
+    let titles: Vec<_> = tasks
+        .0
+        .iter()
+        .chain(tasks.1.iter())
+        .map(|task| task.title.clone())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Fetch"],
+        "the same sync workflow as Repository > Fetch"
+    );
+}
+
+#[gpui::test]
+fn the_fork_bar_stash_stashes_the_ticked_files_as_the_commit_box_does(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    let ticked = cx.read(|cx| model.read(cx).ticked_paths());
+    assert!(!ticked.is_empty());
+    let mut visual = fork_layout(&opened, true, cx);
+    let stash = visual
+        .debug_bounds("fork-stash")
+        .unwrap_or_else(|| panic!("fork-stash is drawn"));
+    visual.simulate_click(stash.center(), gpui::Modifiers::none());
+    wait_until(cx, |cx| {
+        matches!(opened.sheet(cx), Some(OpenSheet::Challenge(_)))
+    });
+    assert!(
+        opened.calls(ActionKind::StashPush).is_empty(),
+        "the guard asks first"
+    );
+    let Some(OpenSheet::Challenge(sheet)) = opened.sheet(cx) else {
+        panic!("the stash challenge is on screen");
+    };
+    let sheet = sheet
+        .upgrade()
+        .unwrap_or_else(|| panic!("the sheet is alive"));
+    let mut visual = opened.visual(cx);
+    sheet.update_in(
+        &mut visual,
+        crate::sheets::challenge::ChallengeSheet::confirm,
+    );
+    wait_until(cx, |_| !opened.calls(ActionKind::StashPush).is_empty());
+    let stashes = opened.calls(ActionKind::StashPush);
+    let [ActionCall::StashPush { paths, message, .. }] = stashes.as_slice() else {
+        panic!("one stash: {stashes:?}");
+    };
+    assert_eq!(paths, &ticked);
+    assert_eq!(message, &None);
+}
+
+#[gpui::test]
+fn the_fork_bar_branch_asks_for_a_name_as_new_branch_does(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    let branch = visual
+        .debug_bounds("fork-branch")
+        .unwrap_or_else(|| panic!("fork-branch is drawn"));
+    visual.simulate_click(branch.center(), gpui::Modifiers::none());
+    wait_until(cx, |cx| {
+        matches!(opened.sheet(cx), Some(OpenSheet::RefName(_)))
+    });
 }

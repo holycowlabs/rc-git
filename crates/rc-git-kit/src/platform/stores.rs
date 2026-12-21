@@ -187,6 +187,75 @@ impl WrapLinesPreference {
     }
 }
 
+/// Whether View ▸ Fork Layout is on, remembered between launches. Off until set, so the default
+/// look stays what it was.
+pub struct ForkLayoutPreference {
+    settings: SharedSettings,
+}
+
+impl ForkLayoutPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// Whether the Fork layout is on; off until set.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.settings.bool(keys::FORK_LAYOUT)
+    }
+
+    /// Saves whether the Fork layout is on.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::FORK_LAYOUT`] when it could not be saved.
+    pub fn set(&self, on: bool) -> Result<(), SettingsError> {
+        self.settings
+            .set_value(keys::FORK_LAYOUT, Some(Value::Bool(on)))
+    }
+
+    /// Flips the preference and returns the new value.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::FORK_LAYOUT`] when it could not be saved.
+    pub fn toggle(&self) -> Result<bool, SettingsError> {
+        let flipped = !self.on();
+        self.settings
+            .set_value(keys::FORK_LAYOUT, Some(Value::Bool(flipped)))?;
+        Ok(flipped)
+    }
+}
+
+/// Whether diffs draw side by side rather than unified, remembered between launches. Unified
+/// until set; only View ▸ Fork Layout draws side by side.
+pub struct SideBySideDiffPreference {
+    settings: SharedSettings,
+}
+
+impl SideBySideDiffPreference {
+    /// The preference kept in `settings`.
+    #[must_use]
+    pub fn new(settings: SharedSettings) -> Self {
+        Self { settings }
+    }
+
+    /// Whether diffs draw side by side; unified until set.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.settings.bool(keys::SIDE_BY_SIDE_DIFF)
+    }
+
+    /// Saves whether diffs draw side by side.
+    ///
+    /// # Errors
+    /// [`SettingsError`] naming [`keys::SIDE_BY_SIDE_DIFF`] when it could not be saved.
+    pub fn set(&self, on: bool) -> Result<(), SettingsError> {
+        self.settings
+            .set_value(keys::SIDE_BY_SIDE_DIFF, Some(Value::Bool(on)))
+    }
+}
+
 /// The text zoom level, one for the whole app, remembered between launches. Actual Size until
 /// set.
 pub struct TextZoomPreference {
@@ -406,6 +475,17 @@ pub struct ChangeGroupingStore {
     fallback: ChangeGrouping,
 }
 
+/// The working tree's Changes list's default grouping: folders in the Fork layout, as Fork
+/// groups its changes, flat otherwise.
+#[must_use]
+pub const fn worktree_default_grouping(fork_layout: bool) -> ChangeGrouping {
+    if fork_layout {
+        ChangeGrouping::Folders
+    } else {
+        ChangeGrouping::Flat
+    }
+}
+
 impl ChangeGroupingStore {
     /// The working tree's Changes list: flat until the user picks folders.
     #[must_use]
@@ -425,6 +505,12 @@ impl ChangeGroupingStore {
             key: keys::COMMIT_CHANGES_GROUPING,
             fallback: ChangeGrouping::Folders,
         }
+    }
+
+    /// Makes `fallback` this list's default: what [`Self::grouping`] reads while the user has
+    /// saved no grouping.
+    pub fn set_fallback(&mut self, fallback: ChangeGrouping) {
+        self.fallback = fallback;
     }
 
     /// The stored grouping, or this list's default when none or an unknown one is stored.
@@ -1012,6 +1098,56 @@ mod tests {
     }
 
     #[test]
+    fn fork_layout_starts_off_and_each_toggle_flips_and_remembers() {
+        let settings = scratch();
+        let preference = ForkLayoutPreference::new(settings.clone());
+        assert!(!preference.on());
+        assert!(preference.toggle().unwrap());
+        assert!(ForkLayoutPreference::new(settings.clone()).on());
+        assert!(!preference.toggle().unwrap());
+        assert!(!ForkLayoutPreference::new(settings).on());
+    }
+
+    #[test]
+    fn fork_layout_remembers_what_is_set() {
+        let settings = scratch();
+        let preference = ForkLayoutPreference::new(settings.clone());
+        preference.set(true).unwrap();
+        assert!(ForkLayoutPreference::new(settings.clone()).on());
+        preference.set(false).unwrap();
+        assert!(!ForkLayoutPreference::new(settings).on());
+    }
+
+    #[test]
+    fn a_failed_fork_layout_write_names_the_key() {
+        let settings = scratch();
+        settings.fail_writes(true);
+        let error = ForkLayoutPreference::new(settings).toggle().unwrap_err();
+        assert_eq!(error.key, keys::FORK_LAYOUT);
+    }
+
+    #[test]
+    fn side_by_side_diff_starts_unified_and_remembers_what_is_set() {
+        let settings = scratch();
+        let preference = SideBySideDiffPreference::new(settings.clone());
+        assert!(!preference.on());
+        preference.set(true).unwrap();
+        assert!(SideBySideDiffPreference::new(settings.clone()).on());
+        preference.set(false).unwrap();
+        assert!(!SideBySideDiffPreference::new(settings).on());
+    }
+
+    #[test]
+    fn a_failed_side_by_side_diff_write_names_the_key() {
+        let settings = scratch();
+        settings.fail_writes(true);
+        let error = SideBySideDiffPreference::new(settings)
+            .set(true)
+            .unwrap_err();
+        assert_eq!(error.key, keys::SIDE_BY_SIDE_DIFF);
+    }
+
+    #[test]
     fn text_zoom_starts_at_actual_size_and_remembers_a_set_level() {
         let settings = scratch();
         let preference = TextZoomPreference::new(settings.clone());
@@ -1248,6 +1384,8 @@ mod tests {
     #[test]
     fn grouping_persists_and_each_list_keeps_its_own_default() {
         let settings = scratch();
+        assert_eq!(worktree_default_grouping(false), ChangeGrouping::Flat);
+        assert_eq!(worktree_default_grouping(true), ChangeGrouping::Folders);
         let worktree = ChangeGroupingStore::worktree(settings.clone());
         assert_eq!(worktree.grouping(), ChangeGrouping::Flat);
         let commit = ChangeGroupingStore::commit(settings.clone());

@@ -28,6 +28,10 @@ pub const COMMIT_CHANGES_GROUPING: &str = "rc-git.commitChangesGrouping";
 pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
 /// The text zoom level in percent, one for the whole app; rc-git's own key.
 pub const TEXT_ZOOM: &str = "rc-git.textZoom";
+/// Whether View ▸ Fork Layout is on; rc-git's own key.
+pub const FORK_LAYOUT: &str = "rc-git.forkLayout";
+/// Whether diffs draw side by side under View ▸ Fork Layout; rc-git's own key.
+pub const SIDE_BY_SIDE_DIFF: &str = "rc-git.sideBySideDiff";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
 /// in the keychain). rc-git's own key.
@@ -61,6 +65,8 @@ pub const SETTINGS_WINDOW_FRAME: &str = "rc-git.settings.v1";
 pub const MAIN_SPLIT: &str = "rc-git.main.v3";
 /// History's Changes tab file list | diff split's autosave name; rc-git's own key.
 pub const HISTORY_SPLIT: &str = "rc-git.history.v6";
+/// History's Commit tab header | file list split's autosave name; rc-git's own key.
+pub const HISTORY_COMMIT_SPLIT: &str = "rc-git.history-commit.v1";
 /// History's commit list over commit detail split's autosave name; rc-git's own key.
 pub const HISTORY_COLUMN_SPLIT: &str = "rc-git.history-column.v2";
 /// The History commit list's dragged author column width; rc-git's own key.
@@ -81,7 +87,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 20] = [
+pub const ALL: [&str; 22] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -102,6 +108,8 @@ pub const ALL: [&str; 20] = [
     WORKTREE_STATE,
     DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
+    FORK_LAYOUT,
+    SIDE_BY_SIDE_DIFF,
 ];
 
 #[cfg(test)]
@@ -133,6 +141,8 @@ mod tests {
                 "rc-git.worktreeState",
                 "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
+                "rc-git.forkLayout",
+                "rc-git.sideBySideDiff",
             ]
         );
     }
@@ -162,6 +172,10 @@ mod tests {
         assert_eq!(
             split_view_key(HISTORY_COLUMN_SPLIT),
             "NSSplitView Subview Frames rc-git.history-column.v2"
+        );
+        assert_eq!(
+            split_view_key(HISTORY_COMMIT_SPLIT),
+            "NSSplitView Subview Frames rc-git.history-commit.v1"
         );
     }
 }

@@ -20,7 +20,7 @@ use rc_git_kit::diff_text::worktree_letter;
 use crate::changes::list::ChangeListView;
 use crate::changes::{ChangesRequest, placeholder, tick_box};
 use crate::icons::{Glyph, icon};
-use crate::status::worktree_color;
+use crate::status::{status_mark, worktree_color};
 use crate::style;
 
 /// The node of `key` in `nodes`, children included.
@@ -150,15 +150,15 @@ impl ChangeListView {
                 )
         });
         let letter = row.node.entry.as_ref().map(|entry| {
-            div()
+            let cell = div()
                 .w(style::ICON_SIZE)
                 .flex_none()
                 .flex()
                 .justify_center()
                 .text_size(style::TEXT_STATUS_MARK)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(worktree_color(entry.status, cx))
-                .child(worktree_letter(entry.status).unwrap_or(" "))
+                .font_weight(FontWeight::SEMIBOLD);
+            let letter = worktree_letter(entry.status).unwrap_or(" ");
+            status_mark(cell, letter, worktree_color(entry.status, cx), cx)
         });
         let name_color = if row.node.is_folder() {
             theme.muted_foreground
@@ -168,7 +168,7 @@ impl ChangeListView {
         let clicked = row.key.clone();
         div()
             .id(("change", index))
-            .h(style::CHANGE_ROW_HEIGHT)
+            .h(style::row_height(style::CHANGE_ROW_HEIGHT, cx))
             .flex()
             .items_center()
             .gap(style::ROW_GAP)

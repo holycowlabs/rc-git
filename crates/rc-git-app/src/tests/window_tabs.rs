@@ -244,3 +244,17 @@ fn clicking_a_tab_brings_its_window_forward(cx: &mut TestAppContext) {
     let active = cx.update(|cx| cx.active_window().map(|window| window.window_id()));
     assert_eq!(active, Some(tabs[1].id()));
 }
+
+#[gpui::test]
+fn a_lone_window_draws_its_one_tab_with_the_fork_layout_on(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    let tabs = windows(&harness, cx);
+    cx.update(|cx| cx.set_global(style::ForkLayout(true)));
+    let mut visual = drawn(&tabs[0], cx);
+    assert!(visual.debug_bounds("window-tabs").is_some());
+    assert!(visual.debug_bounds("window-tab-0").is_some());
+    assert!(visual.debug_bounds("window-tab-1").is_none());
+    cx.update(|cx| cx.set_global(style::ForkLayout(false)));
+    assert!(!shows_strip(&tabs[0], cx));
+}

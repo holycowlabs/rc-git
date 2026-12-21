@@ -18,19 +18,19 @@ use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::{CommitDetail, CommitSummary, EntryKind, Oid, RefEntry, TreeChange};
 use rc_git_kit::browser::{BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, last_component};
+use rc_git_kit::dates::format_fork_date_time;
 use rc_git_kit::diff_text::change_letter;
 use rc_git_kit::history_text::{
     change_path_label, changes_count, commit_line, committer_differs, identity_line, parents_label,
-    short_hash,
+    short_hash, title_pull_request,
 };
-use rc_git_kit::layout_policy::{
-    HISTORY_COMMIT_FILES_SHARE, HISTORY_FILES_MIN_WIDTH, HistoryDiffWidth,
-};
+use rc_git_kit::layout_policy::{HISTORY_COMMIT_FILES_SHARE, HistoryDiffWidth};
 use rc_git_kit::models::FileDiffState;
 
+use super::list::initials_square;
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
 use crate::icons::{Glyph, entry_glyph, icon, listing_icon};
-use crate::status::change_color;
+use crate::status::{change_color, status_mark};
 use crate::style::{self, points};
 
 /// What the header shows for one detail state.
@@ -91,7 +91,7 @@ impl HistoryPane {
         let border = cx.theme().border;
         let bar = self.render_tab_bar(cx);
         let content = match self.detail_tab {
-            DetailTab::Commit => self.render_commit_tab(&header, cx),
+            DetailTab::Commit => self.render_commit_tab(&header, window, cx),
             DetailTab::Changes => self.render_changes_tab(&header, window, cx),
         };
         div()
@@ -165,33 +165,40 @@ impl HistoryPane {
             .on_click(cx.listener(move |this, _, _, cx| this.set_detail_tab(tab, cx)))
     }
 
-    /// The header on the left, scrolling when the body is long, and the files on the right.
-    fn render_commit_tab(&self, header: &Header, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
+    /// The header on the left, scrolling when the body is long, beside the files, split as last
+    /// dragged.
+    fn render_commit_tab(
+        &self,
+        header: &Header,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let info = self.render_header(header, cx);
         let files = self.render_file_column(&header.count, cx);
-        div()
+        let files_width = self.splits.commit_files_width(window, cx);
+        let info = div()
+            .id("commit-info")
             .size_full()
-            .flex()
-            .child(
-                div()
-                    .id("commit-info")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(info),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .flex_none()
-                    .w(relative(HISTORY_COMMIT_FILES_SHARE))
-                    .min_w(points(HISTORY_FILES_MIN_WIDTH))
-                    .border_l(style::HAIRLINE)
-                    .border_color(border)
-                    .child(files),
-            )
+            .overflow_y_scroll()
+            .child(info);
+        let info = resizable_panel()
+            .size_range(splits::commit_info_range())
+            .when(files_width.is_none(), |panel| panel.flex_basis(px(0.)))
+            .child(info);
+        let files = resizable_panel()
+            .size_range(splits::files_range())
+            .map(|panel| match files_width {
+                Some(width) => panel.size(width),
+                #[expect(clippy::cast_possible_truncation, reason = "a share near 0.45")]
+                None => panel
+                    .flex_grow_0()
+                    .flex_basis(relative(HISTORY_COMMIT_FILES_SHARE as f32)),
+            })
+            .child(files);
+        h_resizable("history-commit-split")
+            .with_state(self.splits.commit())
+            .child(info)
+            .child(files)
             .into_any_element()
     }
 
@@ -202,7 +209,7 @@ impl HistoryPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let summary_line = Self::render_summary_line(&header.summary, cx);
+        let summary_line = self.render_summary_line(&header.summary, cx);
         let files = self.render_file_column(&header.count, cx);
         let diff = self.render_diff(cx);
         let (saved, share) = match self.splits.diff_width(window, cx) {
@@ -242,13 +249,32 @@ impl HistoryPane {
             .into_any_element()
     }
 
-    /// The commit's short hash, author and title, so the Changes tab says what it shows.
+    /// The commit's short hash, author and title, so the Changes tab says what it shows. The
+    /// Fork layout leads with the author's initials square, adds the date, and makes a
+    /// title's trailing `(#61)` a link to that pull request when the window reads them.
     fn render_summary_line(
+        &self,
         summary: &CommitSummary,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let fork = style::ForkLayout::on(cx);
+        let pull_request = if fork && self.pull_requests_linked {
+            title_pull_request(&summary.title)
+        } else {
+            None
+        };
+        let title = pull_request.map_or(summary.title.as_str(), |(title, _)| title);
+        let date = fork.then(|| {
+            format_fork_date_time(summary.author_time, (self.offset_at)(summary.author_time))
+        });
+        let square = fork.then(|| initials_square(&summary.author_name, cx));
         let theme = cx.theme();
-        let (border, muted, foreground) = (theme.border, theme.muted_foreground, theme.foreground);
+        let (border, muted, foreground, link) = (
+            theme.border,
+            theme.muted_foreground,
+            theme.foreground,
+            theme.link,
+        );
         div()
             .flex()
             .flex_none()
@@ -261,6 +287,7 @@ impl HistoryPane {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_size(style::TEXT_CAPTION)
+            .children(square)
             .child(
                 div()
                     .flex_none()
@@ -280,19 +307,41 @@ impl HistoryPane {
                         short_hash(&summary.oid),
                     )),
             )
+            .children(date.map(|date| {
+                div()
+                    .debug_selector(|| "summary-date".to_owned())
+                    .flex_none()
+                    .text_color(muted)
+                    .child(SelectableText::new(
+                        selectable_id("summary-date", &summary.oid),
+                        date,
+                    ))
+            }))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(foreground)
+                    .when(pull_request.is_none(), Styled::flex_1)
                     .child(SelectableText::new(
                         selectable_id("summary-title", &summary.oid),
-                        summary.title.clone(),
+                        title.to_owned(),
                     )),
             )
+            .children(pull_request.map(|(_, number)| {
+                div()
+                    .id("summary-pull-request")
+                    .debug_selector(|| "summary-pull-request".to_owned())
+                    .flex_none()
+                    .text_color(link)
+                    .cursor_pointer()
+                    .child(SharedString::from(format!("(#{number})")))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(HistoryEvent::OpenPullRequest(number));
+                    }))
+            }))
     }
 
     /// The changed-file count and the List/Tree choice over the files.
@@ -528,17 +577,18 @@ impl HistoryPane {
                 .items_center()
                 .gap(style::ROW_GAP)
                 .overflow_hidden()
-                .child(
+                .child(status_mark(
                     div()
                         .w(style::ICON_SIZE)
                         .flex_none()
                         .flex()
                         .justify_center()
                         .text_size(style::TEXT_STATUS_MARK)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(change_color(change.kind, cx))
-                        .child(change_letter(change.kind)),
-                )
+                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                    change_letter(change.kind),
+                    change_color(change.kind, cx),
+                    cx,
+                ))
                 .child(listing_icon(
                     entry_glyph(change.entry, last_component(&row.name)),
                     cx,
@@ -575,7 +625,7 @@ impl HistoryPane {
             .id(("changed-file", index))
             .flex()
             .items_center()
-            .h(style::LIST_ROW_HEIGHT)
+            .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pl(style::MARGIN + indent)
             .pr(style::MARGIN)
             .overflow_hidden()

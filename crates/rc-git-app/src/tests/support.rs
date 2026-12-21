@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Entity, HeadlessAppContext, TestAppContext};
 use rc_git_core::{EntryKind, Head, RefKind, RefListing, TreeEntry};
-use rc_git_kit::fake::{FakeRepository, branch, oid, text_blob};
+use rc_git_kit::fake::{FakeActions, FakeRepository, branch, oid, text_blob};
 use rc_git_kit::platform::api_tokens::MemoryApiTokenStore;
 use rc_git_kit::platform::code_identity::CodeIdentity;
 use rc_git_kit::platform::credentials::MemoryCredentialStore;
@@ -234,6 +234,29 @@ pub fn harness_with_worktrees(
     )
 }
 
+/// [`harness_with`] whose repositories write and sync through `actions`.
+pub fn harness_with_actions(
+    cx: &mut TestAppContext,
+    repos: &[(&str, FakeRepository)],
+    settings: &Arc<MemorySettings>,
+    actions: &FakeActions,
+) -> Harness {
+    let hidden = rc_git_kit::fake::FakePullRequests::with_link(
+        rc_git_kit::pull_requests::link::RepositoryLink::Hidden,
+    );
+    let mut known = known(repos, &[]);
+    for (_, _, writes) in known.values_mut() {
+        *writes = Some(actions.clone());
+    }
+    harness_built(
+        cx,
+        known,
+        settings,
+        Arc::new(hidden),
+        Arc::new(rc_git_kit::platform::code_identity::Recognized),
+    )
+}
+
 /// A shell with no repositories whose code identity check answers through `identity`.
 pub fn harness_identified(cx: &mut TestAppContext, identity: Arc<dyn CodeIdentity>) -> Harness {
     let hidden = rc_git_kit::fake::FakePullRequests::with_link(
@@ -248,13 +271,15 @@ pub fn harness_identified(cx: &mut TestAppContext, identity: Arc<dyn CodeIdentit
     )
 }
 
-fn known(
-    repos: &[(&str, FakeRepository)],
-    worktrees: &[(&str, &str)],
-) -> HashMap<String, (FakeRepository, String)> {
-    let mut known: HashMap<String, (FakeRepository, String)> = repos
+type Known = HashMap<String, (FakeRepository, String, Option<FakeActions>)>;
+
+fn known(repos: &[(&str, FakeRepository)], worktrees: &[(&str, &str)]) -> Known {
+    let mut known: Known = repos
         .iter()
-        .map(|(path, repo)| ((*path).to_owned(), (repo.clone(), format!("{path}/.git"))))
+        .map(|(path, repo)| {
+            let common_dir = format!("{path}/.git");
+            ((*path).to_owned(), (repo.clone(), common_dir, None))
+        })
         .collect();
     for (path, main) in worktrees {
         let main = known[*main].clone();
@@ -265,7 +290,7 @@ fn known(
 
 fn harness_built(
     cx: &mut TestAppContext,
-    known: HashMap<String, (FakeRepository, String)>,
+    known: Known,
     settings: &Arc<MemorySettings>,
     pull_requests: Arc<dyn rc_git_kit::pull_requests::PullRequestService>,
     identity: Arc<dyn CodeIdentity>,
@@ -276,7 +301,7 @@ fn harness_built(
     let services = Services {
         settings: settings.clone(),
         opener: Rc::new(move |path: &str| {
-            let (repo, common_dir) = known
+            let (repo, common_dir, actions) = known
                 .get(path)
                 .ok_or_else(|| format!("{path} is not a repository"))?;
             Ok(Opened {
@@ -284,7 +309,7 @@ fn harness_built(
                 key: format!("{path}/.git"),
                 tab_path: path.to_owned(),
                 dirs: Some((format!("{path}/.git"), common_dir.clone())),
-                actions: None,
+                actions: actions.clone().map(|actions| Arc::new(actions) as Arc<_>),
             })
         }),
         watchers: watchers.clone(),

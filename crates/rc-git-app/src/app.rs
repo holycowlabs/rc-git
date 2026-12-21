@@ -21,8 +21,8 @@ use rc_git_kit::platform::credentials::CredentialStore;
 use rc_git_kit::platform::host_keys::HostKeyStore;
 use rc_git_kit::platform::keys::MAIN_WINDOW_FRAME;
 use rc_git_kit::platform::stores::{
-    HiddenFilesPreference, RecentRepositories, SettingsTabStore, SharedSettings,
-    TextZoomPreference, WindowFrame, WrapLinesPreference,
+    ForkLayoutPreference, HiddenFilesPreference, RecentRepositories, SettingsTabStore,
+    SharedSettings, SideBySideDiffPreference, TextZoomPreference, WindowFrame, WrapLinesPreference,
 };
 use rc_git_kit::platform::watch::WatcherFactory;
 use rc_git_kit::repository::{LiveRepository, RepositoryReading};
@@ -39,6 +39,7 @@ use rc_git_kit::window_geometry::{DEFAULT_HEIGHT, DEFAULT_WIDTH, restorable};
 use rc_git_mac::TabSession;
 use rc_git_mac::update::{LiveTabs, UpdateHooks};
 
+use crate::diff::SideBySideDiff;
 use crate::list_rows::WrapLines;
 use crate::log;
 use crate::menus::MenuState;
@@ -189,6 +190,8 @@ pub struct Shell {
     /// Whether hidden files show now; a failed save leaves the preference behind it.
     shows_hidden: bool,
     wrap: WrapLinesPreference,
+    fork: ForkLayoutPreference,
+    side_by_side: SideBySideDiffPreference,
     zoom: TextZoomPreference,
     /// The level on screen; a failed save leaves the preference behind it.
     text_zoom: TextZoom,
@@ -230,6 +233,10 @@ impl Shell {
         let wrap = WrapLinesPreference::new(Arc::clone(&settings));
         cx.set_global(WrapLines(wrap.wraps()));
         let hidden = HiddenFilesPreference::new(Arc::clone(&settings));
+        let fork = ForkLayoutPreference::new(Arc::clone(&settings));
+        cx.set_global(style::ForkLayout(fork.on()));
+        let side_by_side = SideBySideDiffPreference::new(Arc::clone(&settings));
+        cx.set_global(SideBySideDiff(side_by_side.on()));
         let zoom = TextZoomPreference::new(Arc::clone(&settings));
         let text_zoom = zoom.zoom();
         style::apply_text_zoom(text_zoom, cx);
@@ -240,6 +247,8 @@ impl Shell {
             shows_hidden: hidden.shows(),
             hidden,
             wrap,
+            fork,
+            side_by_side,
             zoom,
             text_zoom,
             closed: ClosedTabs::new(),
@@ -283,6 +292,8 @@ impl Shell {
             home: self.services.home.clone(),
             shows_hidden_files: self.shows_hidden,
             wraps_lines: WrapLines::on(cx),
+            fork_layout: style::ForkLayout::on(cx),
+            side_by_side_diff: SideBySideDiff::chosen(cx),
             diff_expanded: front.is_some_and(|tab| tab.view.read(cx).diff_expanded(cx)),
             all_branches: front.is_some_and(|tab| tab.view.read(cx).shows_all_branches(cx)),
             mode: front.map_or(ContentMode::Files, |tab| tab.view.read(cx).mode()),
@@ -638,6 +649,35 @@ impl Shell {
             log::error(&error.to_string());
         }
         cx.set_global(WrapLines(wraps));
+        cx.refresh_windows();
+        self.rebuild_menus(cx);
+    }
+
+    /// Turns the Fork layout on or off in every tab, and remembers the choice for next launch.
+    pub fn toggle_fork_layout(&mut self, cx: &mut Context<Self>) {
+        let on = !style::ForkLayout::on(cx);
+        if let Err(error) = self.fork.set(on) {
+            log::error(&error.to_string());
+        }
+        cx.set_global(style::ForkLayout(on));
+        for tab in &self.windows {
+            tab.view.update(cx, |view, cx| view.set_fork_layout(on, cx));
+        }
+        cx.refresh_windows();
+        self.rebuild_menus(cx);
+    }
+
+    /// Draws diffs side by side or unified in every tab, and remembers the choice for next
+    /// launch. Nothing happens while Fork Layout is off, the only layout that draws side by side.
+    pub fn toggle_side_by_side_diff(&mut self, cx: &mut Context<Self>) {
+        if !style::ForkLayout::on(cx) {
+            return;
+        }
+        let on = !SideBySideDiff::chosen(cx);
+        if let Err(error) = self.side_by_side.set(on) {
+            log::error(&error.to_string());
+        }
+        cx.set_global(SideBySideDiff(on));
         cx.refresh_windows();
         self.rebuild_menus(cx);
     }

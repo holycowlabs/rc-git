@@ -6,7 +6,7 @@
 //! the close button showing on hover. They share the width equally up to
 //! [`style::TAB_MAX_WIDTH`], left-aligned, and a plus button right after the last opens a
 //! repository as Open (⌘O) does. The strip shows only while the group holds two or more tabs,
-//! as the native bar does by default.
+//! as the native bar does by default, or always with View ▸ Fork Layout on.
 
 use gpui::{
     AnyWindowHandle, App, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -31,15 +31,27 @@ pub(super) fn shown_tabs(id: WindowId, cx: &App) -> Vec<(WindowId, SharedString)
         .unwrap_or_default()
 }
 
-/// The tab strip for `window`'s tab group, or `None` while it holds a single tab.
+/// The tab strip for `window`'s tab group, or `None` while it holds a single tab. With View ▸
+/// Fork Layout on it always shows, a lone window as its one tab.
 pub(super) fn render(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     let current = window.window_handle().window_id();
-    let tabs = cx
-        .try_global::<SystemWindowTabController>()?
-        .tabs(current)?;
-    if tabs.len() < 2 {
+    let grouped: Vec<(WindowId, SharedString, AnyWindowHandle)> = cx
+        .try_global::<SystemWindowTabController>()
+        .and_then(|controller| controller.tabs(current))
+        .map(|tabs| {
+            tabs.iter()
+                .map(|tab| (tab.id, tab.title.clone(), tab.handle))
+                .collect()
+        })
+        .unwrap_or_default();
+    let tabs = if grouped.len() >= 2 {
+        grouped
+    } else if style::ForkLayout::on(cx) {
+        let title = SharedString::from(window.window_title());
+        vec![(current, title, window.window_handle())]
+    } else {
         return None;
-    }
+    };
     let mut strip = div()
         .debug_selector(|| "window-tabs".to_owned())
         .flex_none()
@@ -49,15 +61,8 @@ pub(super) fn render(window: &Window, cx: &App) -> Option<impl IntoElement + use
         .items_center()
         .gap(style::TAB_GAP)
         .px(style::CARD_INSET);
-    for (index, tab) in tabs.iter().enumerate() {
-        let selected = tab.id == current;
-        strip = strip.child(render_tab(
-            index,
-            tab.title.clone(),
-            tab.handle,
-            selected,
-            cx,
-        ));
+    for (index, (id, title, handle)) in tabs.into_iter().enumerate() {
+        strip = strip.child(render_tab(index, title, handle, id == current, cx));
     }
     Some(
         strip.child(

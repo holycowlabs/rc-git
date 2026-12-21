@@ -15,11 +15,13 @@ use rc_git_kit::back_forward::{ContentMode, HistoryScope};
 use rc_git_kit::browser::{BrowserModel, FileState, HISTORY_PAGE_SIZE};
 use rc_git_kit::fake::{FakeRepository, commit_summary, oid};
 use rc_git_kit::layout_policy::{
-    HISTORY_AUTHOR_WIDTH, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE, HISTORY_DIFF_SHARE,
+    HISTORY_AUTHOR_WIDTH, HISTORY_COMMIT_FILES_SHARE, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE,
+    HISTORY_DIFF_SHARE,
 };
 use rc_git_kit::models::FileDiffState;
 use rc_git_kit::platform::keys::{
-    HISTORY_AUTHOR_COLUMN, HISTORY_COLUMN_SPLIT, HISTORY_DATE_COLUMN, HISTORY_SPLIT,
+    HISTORY_AUTHOR_COLUMN, HISTORY_COLUMN_SPLIT, HISTORY_COMMIT_SPLIT, HISTORY_DATE_COLUMN,
+    HISTORY_SPLIT,
 };
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::settings::SettingsStore;
@@ -311,6 +313,28 @@ fn an_unsized_commit_detail_opens_at_its_share_of_the_pane(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn an_unsized_commit_tab_opens_its_files_at_their_share(cx: &mut TestAppContext) {
+    let (_harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
+    let visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.run_until_parked();
+    let commit = visual.read(|cx| pane.read(cx).commit_split().clone());
+    let (container, files) = visual.read(|cx| {
+        let state = commit.read(cx);
+        (
+            f32::from(state.container_size()),
+            f32::from(state.sizes()[1]),
+        )
+    });
+    #[expect(clippy::cast_possible_truncation, reason = "a share near 0.45")]
+    let share = HISTORY_COMMIT_FILES_SHARE as f32;
+    let opened = files / container;
+    assert!(
+        (opened - share).abs() < 0.02,
+        "the files opened at {opened} of the tab, not {share}"
+    );
+}
+
+#[gpui::test]
 fn a_row_prefix_is_built_for_each_row_drawn(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let calls = Rc::new(Cell::new(0usize));
@@ -552,6 +576,12 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
     .unwrap();
     SubviewFrame::save_split(
         &*settings,
+        HISTORY_COMMIT_SPLIT,
+        &split_frames(SplitAxis::SideBySide, 400.0, 300.0, 700.0),
+    )
+    .unwrap();
+    SubviewFrame::save_split(
+        &*settings,
         HISTORY_COLUMN_SPLIT,
         &split_frames(SplitAxis::Stacked, 300.0, 250.0, 500.0),
     )
@@ -562,7 +592,7 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
     let pane = cx.read(|cx| window.read(cx).history().clone());
     assert_eq!(
         cx.read(|cx| pane.read(cx).saved_splits()),
-        (Some(360.0), Some(250.0))
+        (Some(360.0), Some(300.0), Some(250.0))
     );
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.dispatch_action(ShowHistory);
@@ -574,6 +604,26 @@ fn the_splits_open_at_the_saved_sizes_and_save_a_drag(cx: &mut TestAppContext) {
         model.load_commit_changes(first, cx).detach();
     });
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.run_until_parked();
+    let commit_split = visual.read(|cx| pane.read(cx).commit_split().clone());
+    let opened = visual.read(|cx| f32::from(commit_split.read(cx).sizes()[1]));
+    assert_eq!(
+        opened.to_bits(),
+        300.0_f32.to_bits(),
+        "the Commit tab's files open at the saved width"
+    );
+    commit_split.update_in(&mut visual, |state, window, cx| {
+        state.resize_panel(0, gpui::px(420.), window, cx);
+    });
+    visual.run_until_parked();
+    let saved = SubviewFrame::load_split(&*settings, HISTORY_COMMIT_SPLIT).unwrap();
+    let dragged = visual.read(|cx| pane.read(cx).saved_splits().1);
+    assert_eq!(
+        dragged.map(f64::to_bits),
+        Some(saved[1].frame.width.to_bits()),
+        "the drag is saved under rc-git.history-commit.v1"
+    );
+    assert_eq!(saved[0].frame.width.to_bits(), 420.0_f64.to_bits());
     pane.update(&mut visual, |pane, cx| {
         pane.set_detail_tab(DetailTab::Changes, cx);
     });
@@ -727,6 +777,165 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let height = |visual: &mut VisualTestContext| {
+        let bounds = visual
+            .debug_bounds("commit-header")
+            .unwrap_or_else(|| panic!("the commit header is drawn"));
+        f32::from(bounds.size.height)
+    };
+    assert_eq!(
+        height(&mut visual).to_bits(),
+        28.0_f32.to_bits(),
+        "off: today's rows"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert_eq!(height(&mut visual).to_bits(), 20.0_f32.to_bits());
+    harness.shell.update(&mut visual, |shell, cx| {
+        for _ in 0..10 {
+            shell.zoom_in(cx);
+        }
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        height(&mut visual).to_bits(),
+        40.0_f32.to_bits(),
+        "the row scales with the text"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert_eq!(height(&mut visual).to_bits(), 56.0_f32.to_bits());
+}
+
+#[gpui::test]
+fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let between = |visual: &mut VisualTestContext| {
+        let author = visual.debug_bounds("author-column").unwrap();
+        let date = visual.debug_bounds("date-column").unwrap();
+        f32::from(date.left() - author.right())
+    };
+    let gap = f32::from(crate::style::ROW_GAP);
+    assert_eq!(
+        between(&mut visual).to_bits(),
+        gap.to_bits(),
+        "off: date follows author"
+    );
+    let date = width_of(&mut visual, "date-column");
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(
+        between(&mut visual) > 72.0,
+        "the commit column sits between author and date"
+    );
+    assert!(
+        width_of(&mut visual, "date-column") > date,
+        "refitted to the longer Fork date"
+    );
+}
+
+#[gpui::test]
+fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
+    let fake = two_file_commit_repo();
+    {
+        let mut state = fake.state();
+        let commits = state.commits.get_mut(&oid(MAIN_COMMIT)).unwrap();
+        commits[0].title = "commit 0 (#61)".to_owned();
+    }
+    let (harness, window, tab, pane) = open_newest_commit(cx, fake);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+        pane.set_pull_requests_linked(true, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("summary-date").is_none(),
+        "off: no date"
+    );
+    assert!(visual.debug_bounds("summary-pull-request").is_none());
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("summary-date").is_some());
+    let link = visual.debug_bounds("summary-pull-request").unwrap();
+    visual.simulate_click(link.center(), gpui::Modifiers::none());
+    visual.run_until_parked();
+    let opened: Vec<u64> = visual.read(|cx| {
+        window
+            .read(cx)
+            .pull_requests()
+            .read(cx)
+            .tabs()
+            .iter()
+            .map(rc_git_kit::pull_requests::state::DetailState::number)
+            .collect()
+    });
+    assert_eq!(opened, [61]);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_pull_requests_linked(false, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("summary-pull-request").is_none(),
+        "no link without pull requests to open"
+    );
+}
+
+#[gpui::test]
+fn fork_layout_draws_change_letters_in_colored_squares(cx: &mut TestAppContext) {
+    let (harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("status-square").is_none(),
+        "off: plain letters"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let square = visual.debug_bounds("status-square").unwrap();
+    assert_eq!(square.size.width, square.size.height);
+}
+
+#[gpui::test]
+fn change_kinds_take_the_theme_green_yellow_red_and_blue(cx: &mut TestAppContext) {
+    let _harness = harness(cx, &[]);
+    cx.update(|cx| {
+        use gpui_component::ActiveTheme;
+        let theme = cx.theme().clone();
+        let color = |kind| crate::status::change_color(kind, cx);
+        assert_eq!(color(ChangeKind::Added), theme.green);
+        assert_eq!(color(ChangeKind::Modified), theme.yellow);
+        assert_eq!(color(ChangeKind::Deleted), theme.red);
+        assert_eq!(color(ChangeKind::Renamed), theme.blue);
+    });
+}
+
 fn history_titles(model: &Entity<BrowserModel>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         model
@@ -821,4 +1030,170 @@ fn all_branches_follows_a_switch_in_another_tab_of_the_same_repository(cx: &mut 
     visual.dispatch_action(ToggleAllBranches);
     visual.run_until_parked();
     assert!(!shows(&linked, cx), "turning it off follows too");
+}
+
+fn side_by_side_view(
+    fork_layout: bool,
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<DiffView>, VisualTestContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::style::ForkLayout(fork_layout));
+        cx.set_global(crate::diff::SideBySideDiff(true));
+    });
+    diff_view_showing(lines, cx)
+}
+
+#[gpui::test]
+fn side_by_side_pairs_the_rows_and_builds_only_the_ones_on_screen(cx: &mut TestAppContext) {
+    let (view, visual) = side_by_side_view(true, 5_000, cx);
+    let (pairs, built) = visual.read(|cx| {
+        let view = view.read(cx);
+        (view.side_row_count(), view.built_rows())
+    });
+    assert_eq!(
+        pairs,
+        Some(1 + 1_667 * 2),
+        "a header, then each context row and each removed and added pair"
+    );
+    assert!(built > 0 && built < 3_336, "{built} rows built");
+}
+
+#[gpui::test]
+fn side_by_side_waits_for_the_fork_layout(cx: &mut TestAppContext) {
+    let (view, visual) = side_by_side_view(false, 10, cx);
+    assert_eq!(visual.read(|cx| view.read(cx).side_row_count()), None);
+}
+
+#[gpui::test]
+fn a_side_by_side_header_press_names_its_hunk_and_selects_nothing(cx: &mut TestAppContext) {
+    let (view, mut visual) = side_by_side_view(true, 4, cx);
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = Rc::clone(&events);
+    visual.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &crate::diff::DiffViewEvent, _| {
+            seen.borrow_mut().push(*event);
+        })
+        .detach();
+    });
+    let copied = visual.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.press(0, &left_press(false), cx);
+            view.select_all(cx);
+            view.selected_text()
+        })
+    });
+    assert_eq!(copied, "");
+    assert_eq!(
+        *events.borrow(),
+        [
+            crate::diff::DiffViewEvent::RowClicked { row: 0, hunk: 0 },
+            crate::diff::DiffViewEvent::HeaderClicked { hunk: 0 },
+        ]
+    );
+}
+
+struct LabelAboveDiff {
+    diff: Entity<DiffView>,
+}
+
+impl gpui::Render for LabelAboveDiff {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(gpui_base::TextSelectionLayer)
+            .child(
+                gpui::div()
+                    .w(gpui::px(240.))
+                    .h(gpui::px(32.))
+                    .child(gpui_base::SelectableText::new("label", "alpha beta")),
+            )
+            .child(gpui::div().flex_1().child(self.diff.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_shift_press_on_a_side_row_drops_a_label_selection(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::diff::SideBySideDiff(true));
+    });
+    let window = cx.add_window(|_, cx| {
+        let diff = gpui::AppContext::new(cx, DiffView::new);
+        LabelAboveDiff { diff }
+    });
+    let host = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let diff = visual.read(|cx| host.read(cx).diff.clone());
+    diff.update(&mut visual, |view, cx| {
+        view.set_content(DiffContent::Hunks(hunks(4).into()), cx);
+    });
+    visual.run_until_parked();
+    let pressed = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&pressed);
+    visual.update(|_, cx| {
+        cx.subscribe(&diff, move |_, _: &crate::diff::DiffViewEvent, _| {
+            seen.set(true);
+        })
+        .detach();
+    });
+    let none = gpui::Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    visual.simulate_mouse_down(gpui::point(gpui::px(1.), gpui::px(12.)), left, none);
+    visual.simulate_mouse_move(gpui::point(gpui::px(220.), gpui::px(12.)), Some(left), none);
+    visual.simulate_mouse_up(gpui::point(gpui::px(220.), gpui::px(12.)), left, none);
+    let selected = visual.update(|window, cx| {
+        let _ = window.draw(cx);
+        gpui_base::TextSelection::has_selection(window, cx)
+    });
+    assert!(selected, "the label text is selected");
+    let shift = gpui::Modifiers::shift();
+    visual.simulate_mouse_down(gpui::point(gpui::px(100.), gpui::px(60.)), left, shift);
+    visual.simulate_mouse_up(gpui::point(gpui::px(100.), gpui::px(60.)), left, shift);
+    assert!(pressed.get(), "the press lands on a side row");
+    let selected = visual.update(gpui_base::TextSelection::has_selection);
+    assert!(!selected, "a shift press on a side row drops it");
+}
+
+#[gpui::test]
+fn switching_unified_and_side_by_side_keeps_the_top_line(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::diff::SideBySideDiff(false));
+    });
+    let (view, mut visual) = diff_view_showing(5_000, cx);
+    let redraw = |side: bool, visual: &mut VisualTestContext| {
+        visual.update(|window, cx| {
+            cx.set_global(crate::diff::SideBySideDiff(side));
+            window.refresh();
+        });
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    };
+    visual.update(|_, cx| view.read(cx).row_scroll().scroll_to_row(301));
+    redraw(false, &mut visual);
+    assert_eq!(visual.read(|cx| view.read(cx).row_scroll().top_row()), 301);
+
+    redraw(true, &mut visual);
+    assert_eq!(
+        visual.read(|cx| view.read(cx).side_top_row()),
+        201,
+        "context line 300 pairs into side row 201"
+    );
+
+    visual.update(|_, cx| view.read(cx).scroll_side_to(402));
+    redraw(true, &mut visual);
+    assert_eq!(visual.read(|cx| view.read(cx).side_top_row()), 402);
+
+    redraw(false, &mut visual);
+    assert_eq!(
+        visual.read(|cx| view.read(cx).row_scroll().top_row()),
+        602,
+        "side row 402 starts with removed line 601"
+    );
 }

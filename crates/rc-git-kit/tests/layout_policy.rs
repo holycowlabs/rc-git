@@ -7,12 +7,13 @@
 
 use rc_git_kit::layout_policy::{
     CHANGES_DIFF_FLOOR, CHANGES_FILES_FLOOR, CHANGES_MESSAGE_HEIGHT, CHANGES_STASH_HEIGHT,
-    CONTENT_MINIMUM_WIDTH, HISTORY_AUTHOR_MIN_WIDTH, HISTORY_AUTHOR_WIDTH, HISTORY_COMMITS_FLOOR,
-    HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_FLOOR, HISTORY_DETAIL_SHARE, HISTORY_DIFF_MIN_WIDTH,
-    HISTORY_DIFF_SHARE, HISTORY_FILES_MIN_WIDTH, HISTORY_MESSAGE_MIN_WIDTH, HistoryColumn,
-    HistoryColumns, HistoryDiffWidth, Layout, SIDEBAR_MAXIMUM_WIDTH, SIDEBAR_MINIMUM_WIDTH,
-    SIDEBAR_WINDOW_WIDTH, SavedHistoryColumns, SidebarCollapse, SidebarFit, Size,
-    WINDOW_MINIMUM_HEIGHT, WINDOW_MINIMUM_WIDTH, dragged_history_column, history_columns,
+    CONTENT_MINIMUM_WIDTH, HISTORY_AUTHOR_MIN_WIDTH, HISTORY_AUTHOR_WIDTH,
+    HISTORY_COMMIT_INFO_MIN_WIDTH, HISTORY_COMMITS_FLOOR, HISTORY_DATE_MIN_WIDTH,
+    HISTORY_DETAIL_FLOOR, HISTORY_DETAIL_SHARE, HISTORY_DIFF_MIN_WIDTH, HISTORY_DIFF_SHARE,
+    HISTORY_FILES_MIN_WIDTH, HISTORY_MESSAGE_MIN_WIDTH, HistoryColumn, HistoryColumns,
+    HistoryDiffWidth, Layout, SIDEBAR_MAXIMUM_WIDTH, SIDEBAR_MINIMUM_WIDTH, SIDEBAR_WINDOW_WIDTH,
+    SavedHistoryColumns, SidebarCollapse, SidebarFit, Size, WINDOW_MINIMUM_HEIGHT,
+    WINDOW_MINIMUM_WIDTH, dragged_history_column, history_columns, history_commit_files_width,
     history_commits_height, history_diff_width, is_user_drag, layout, sidebar_width, split_pane,
 };
 
@@ -226,6 +227,40 @@ fn history_keeps_both_panes_off_zero_in_a_narrow_content_pane() {
     assert!(diff > 0.0);
     let share = HISTORY_FILES_MIN_WIDTH / (HISTORY_FILES_MIN_WIDTH + HISTORY_DIFF_MIN_WIDTH);
     assert!((list - available * share).abs() < 0.001);
+}
+
+#[test]
+fn the_commit_tab_keeps_a_files_width_both_floors_allow() {
+    assert_eq!(history_commit_files_width(1000.0, 300.0), Some(300.0));
+    assert_eq!(
+        history_commit_files_width(1000.0, HISTORY_FILES_MIN_WIDTH),
+        Some(HISTORY_FILES_MIN_WIDTH)
+    );
+    assert_eq!(
+        history_commit_files_width(1000.0, 1000.0 - HISTORY_COMMIT_INFO_MIN_WIDTH),
+        Some(1000.0 - HISTORY_COMMIT_INFO_MIN_WIDTH)
+    );
+}
+
+#[test]
+fn the_commit_tab_opens_unsized_files_at_their_share() {
+    assert_eq!(history_commit_files_width(1000.0, 0.0), None);
+    assert_eq!(
+        history_commit_files_width(1000.0, HISTORY_FILES_MIN_WIDTH - 1.0),
+        None
+    );
+}
+
+#[test]
+fn the_commit_tab_opens_files_that_crowd_the_header_at_their_share() {
+    assert_eq!(
+        history_commit_files_width(1000.0, 1001.0 - HISTORY_COMMIT_INFO_MIN_WIDTH),
+        None
+    );
+    assert_eq!(
+        history_commit_files_width(CONTENT_MINIMUM_WIDTH, 300.0),
+        None
+    );
 }
 
 const WIDE: Layout = Layout {

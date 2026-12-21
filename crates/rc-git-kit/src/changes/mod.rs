@@ -354,6 +354,18 @@ impl ChangesModel {
         self.grouping_store.set_grouping(grouping)
     }
 
+    /// Makes `fallback` the list's default grouping, and switches to it unless the user saved
+    /// one.
+    pub fn set_default_grouping(&mut self, fallback: ChangeGrouping, cx: &mut Context<Self>) {
+        self.grouping_store.set_fallback(fallback);
+        let grouping = self.grouping_store.grouping();
+        if grouping != self.grouping {
+            self.grouping = grouping;
+            cx.emit(ChangesEvent::GroupingChanged);
+            cx.notify();
+        }
+    }
+
     /// The list's rows in its grouping, or none while no report is loaded. Rebuilt on each
     /// call: the view asks once per [`ChangesEvent::StatusChanged`] or
     /// [`ChangesEvent::GroupingChanged`].
