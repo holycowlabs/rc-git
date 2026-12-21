@@ -132,6 +132,8 @@ master_state() {
   echo "$enforcement, $bypass bypass actors, $target $include excluding $exclude," \
     "missing rules: ${missing:-none}"
 }
+# The ruleset names ~DEFAULT_BRANCH while the release scripts name master, so the two must agree.
+report "default branch" "$(gh api "repos/$repo" --jq .default_branch)" master
 master_id="$(ruleset_id master)"
 if [ -n "$master_id" ]; then
   report "ruleset 'master' (enforcement, bypass actors, refs, rules)" \
