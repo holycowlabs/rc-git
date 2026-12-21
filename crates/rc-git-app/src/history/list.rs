@@ -692,6 +692,7 @@ fn subject_cell(
     div()
         .flex_1()
         .min_w_0()
+        .overflow_hidden()
         .flex()
         .items_center()
         .gap(style::SEGMENT_INSET * 2.)

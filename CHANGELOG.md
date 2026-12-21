@@ -28,6 +28,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Fixed
 
+- In History, branch and tag labels no longer spill over the Author column when the Message
+  column is narrow; they are cut off at its edge.
 - Switching tabs, or opening a repository in a new tab, no longer draws the window at half or
   double size with black around it when a 1x and a Retina display are both connected.
 
