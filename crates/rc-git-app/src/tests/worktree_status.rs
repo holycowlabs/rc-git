@@ -110,6 +110,11 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
         })
     );
     assert_eq!(
+        cx.read(|cx| window.read(cx).refs().read(cx).head_tooltip_text(cx)),
+        Some("vs origin/main \u{2191}3 \u{2193}1".to_owned()),
+        "the vs-origin line moved from the header to the branch row's tooltip"
+    );
+    assert_eq!(
         repo.state().ahead_behind_calls,
         [(
             oid(FEATURE_COMMIT),

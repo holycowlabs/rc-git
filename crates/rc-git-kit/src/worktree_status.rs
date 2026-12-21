@@ -287,6 +287,18 @@ pub fn header_comparisons(status: &WorktreeStatus) -> Vec<HeaderComparison> {
     upstream.into_iter().chain(mainline).collect()
 }
 
+/// The tooltip of the branch row `HEAD` is on: one line per comparison, `vs origin/main ↑2 ↓0`,
+/// upstream first; `None` when there is nothing to compare with.
+#[must_use]
+pub fn branch_tooltip(status: &WorktreeStatus) -> Option<String> {
+    let lines: Vec<String> = [&status.upstream, &status.mainline]
+        .into_iter()
+        .flatten()
+        .map(|row| format!("{} \u{2191}{} \u{2193}{}", row.label, row.ahead, row.behind))
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// A Local Changes section's heading: `Not pushed (2)`.
 #[must_use]
 pub fn not_pushed_title(count: usize, complete: bool) -> String {
