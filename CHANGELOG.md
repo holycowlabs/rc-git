@@ -54,6 +54,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, list rows (History, Changes, the sidebar's refs, stashes and pull
   requests) no longer tint under the mouse pointer, as in Finder and Fork; buttons still do.
+
+- With View ▸ Fork Layout on, the mouse pointer stays an arrow over sidebar rows, pull request
+  rows and the ref banner; the pointing hand shows over links only, as on the Mac.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

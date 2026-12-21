@@ -127,6 +127,12 @@ pub fn row_fill(
     }
 }
 
+/// A clickable row's pointing-hand cursor, or the arrow while View ▸ Fork Layout is on: a Mac
+/// shows the hand over links only.
+pub fn row_cursor<E: gpui::Styled>(row: E, fork: bool) -> E {
+    if fork { row } else { row.cursor_pointer() }
+}
+
 /// A list row's `tint` under the pointer, or none while View ▸ Fork Layout is on, as Mac lists
 /// do not tint a row under the pointer.
 pub fn row_hover<E: gpui::InteractiveElement>(row: E, fork: bool, tint: Hsla) -> E {
