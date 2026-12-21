@@ -5,7 +5,8 @@ use rc_git_core::{ChangeKind, EntryKind, StatusEntry, WorktreeStatus};
 use rc_git_kit::commit_graph::{GraphEdge, GraphRow, Phase};
 use rc_git_kit::fake::oid;
 use rc_git_kit::uncommitted_row::{
-    RowInputs, count, graph_rows, stays_open, tree_change, type_chips,
+    ListRow, RowInputs, count, graph_rows, list_index, list_row, row_index, stays_open,
+    tree_change, type_chips,
 };
 use rc_git_kit::worktree_status::LocalChanges;
 
@@ -21,8 +22,7 @@ fn inputs() -> RowInputs {
     RowInputs {
         fork: true,
         filtered: false,
-        first: Some(oid(1)),
-        head: Some(oid(1)),
+        head_index: Some(0),
         changes: counted(3, true),
     }
 }
@@ -60,18 +60,52 @@ fn the_row_hides_over_a_search_or_a_path_scope() {
 }
 
 #[test]
-fn the_row_hides_when_the_list_does_not_start_at_head() {
-    let other = RowInputs {
-        first: Some(oid(2)),
+fn the_row_hides_while_heads_commit_is_not_loaded() {
+    let unloaded = RowInputs {
+        head_index: None,
         ..inputs()
     };
-    let unborn = RowInputs {
-        head: None,
-        first: None,
+    assert_eq!(count(&unloaded), None);
+    assert_eq!(row_index(&unloaded), None);
+}
+
+#[test]
+fn the_row_sits_right_above_heads_commit_wherever_it_is() {
+    let below_a_newer_branch = RowInputs {
+        head_index: Some(2),
         ..inputs()
     };
-    assert_eq!(count(&other), None);
-    assert_eq!(count(&unborn), None);
+    assert_eq!(count(&below_a_newer_branch).as_deref(), Some("3"));
+    assert_eq!(row_index(&below_a_newer_branch), Some(2));
+    let clean = RowInputs {
+        changes: counted(0, true),
+        ..below_a_newer_branch
+    };
+    assert_eq!(row_index(&clean), None);
+}
+
+#[test]
+fn rows_after_the_uncommitted_row_move_down_one() {
+    let at = Some(2);
+    let rows: Vec<_> = (0..5).map(|index| list_row(index, at)).collect();
+    assert_eq!(
+        rows,
+        [
+            ListRow::Commit(0),
+            ListRow::Commit(1),
+            ListRow::Uncommitted,
+            ListRow::Commit(2),
+            ListRow::Commit(3),
+        ]
+    );
+    for commit in 0..4 {
+        assert_eq!(
+            list_row(list_index(commit, at), at),
+            ListRow::Commit(commit)
+        );
+    }
+    assert_eq!(list_row(3, None), ListRow::Commit(3));
+    assert_eq!(list_index(3, None), 3);
 }
 
 #[test]
@@ -102,7 +136,13 @@ fn the_row_hangs_off_heads_lane() {
     let (row, joined) = graph_rows(&head);
     assert_eq!(row.commit_lane, 1);
     assert_eq!(row.color_index, 4);
-    assert_eq!(row.edges, vec![GraphEdge::new(1, 1, 4, Phase::Out)]);
+    assert_eq!(
+        row.edges,
+        vec![
+            GraphEdge::new(0, 0, 2, Phase::Through),
+            GraphEdge::new(1, 1, 4, Phase::Out)
+        ]
+    );
     assert_eq!(joined.edges[0], GraphEdge::new(1, 1, 4, Phase::Into));
     assert_eq!(joined.edges[1..], head.edges[..]);
     assert_eq!(joined.commit_lane, head.commit_lane);
@@ -130,6 +170,29 @@ fn worktree_entries_read_as_changes_from_head() {
     assert_eq!(untracked.old_entry, None);
     assert_eq!(deleted.kind, ChangeKind::Deleted);
     assert_eq!(deleted.entry, EntryKind::Blob);
+}
+
+#[test]
+fn lanes_entering_heads_row_pass_straight_through_the_row() {
+    let head = GraphRow {
+        commit_lane: 0,
+        color_index: 1,
+        edges: vec![
+            GraphEdge::new(2, 1, 3, Phase::Through),
+            GraphEdge::new(1, 0, 5, Phase::Into),
+            GraphEdge::new(0, 0, 1, Phase::Out),
+        ],
+        is_merge: false,
+    };
+    let (row, _) = graph_rows(&head);
+    assert_eq!(
+        row.edges,
+        vec![
+            GraphEdge::new(2, 2, 3, Phase::Through),
+            GraphEdge::new(1, 1, 5, Phase::Through),
+            GraphEdge::new(0, 0, 1, Phase::Out),
+        ]
+    );
 }
 
 #[test]

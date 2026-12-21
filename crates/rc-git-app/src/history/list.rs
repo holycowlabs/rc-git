@@ -25,7 +25,7 @@ use rc_git_kit::history_text::{
 };
 use rc_git_kit::picker;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
-use rc_git_kit::uncommitted_row;
+use rc_git_kit::uncommitted_row::{self, ListRow};
 
 use super::search::{Reveal, SearchControls};
 use super::{HistoryEvent, HistoryPane, graph};
@@ -395,8 +395,8 @@ impl HistoryPane {
                 .child(text)
                 .into_any_element();
         }
-        let extra = usize::from(self.uncommitted_count(cx).is_some());
-        let count = self.displayed(cx).len() + extra;
+        let row_at = self.uncommitted_at(cx);
+        let count = self.displayed(cx).len() + usize::from(row_at.is_some());
         let header = self.render_column_header(cx);
         let list = div()
             .id("commit-list")
@@ -411,20 +411,20 @@ impl HistoryPane {
                     cx.processor(|this, range: Range<usize>, window, cx| {
                         this.built_rows.set(this.built_rows.get() + range.len());
                         let focused = this.list_focus.is_focused(window);
-                        let uncommitted = this.uncommitted_count(cx);
-                        let extra = usize::from(uncommitted.is_some());
+                        let row_at = this.uncommitted_at(cx);
+                        let extra = usize::from(row_at.is_some());
                         this.page_if_near_end(range.end.saturating_sub(extra), cx);
                         let mut rows = Vec::with_capacity(range.len());
                         for index in range {
-                            match (index.checked_sub(extra), &uncommitted) {
-                                (Some(commit), _) => {
-                                    rows.push(this.render_row(commit, extra > 0, focused, cx));
+                            rows.push(match uncommitted_row::list_row(index, row_at) {
+                                ListRow::Commit(commit) => {
+                                    let joined = row_at == Some(commit);
+                                    this.render_row(commit, joined, focused, cx)
                                 }
-                                (None, Some(_)) => {
-                                    rows.push(this.render_uncommitted_row(focused, cx));
+                                ListRow::Uncommitted => {
+                                    this.render_uncommitted_row(row_at, focused, cx)
                                 }
-                                (None, None) => {}
-                            }
+                            });
                         }
                         rows
                     }),
@@ -468,16 +468,18 @@ impl HistoryPane {
             }
             _ => return,
         };
-        let extra = usize::from(self.uncommitted_count(cx).is_some());
+        let row_at = self.uncommitted_at(cx);
+        let anchor = self.uncommitted_anchor(cx);
+        let extra = usize::from(anchor.is_some());
         let displayed = self.displayed(cx);
-        let current = if self.worktree_open() && extra > 0 {
-            Some(0)
+        let current = if self.worktree_open() && anchor.is_some() {
+            anchor
         } else {
             self.model
                 .read(cx)
                 .diff_commit()
                 .and_then(|open| displayed.iter().position(|commit| commit.oid == open.oid))
-                .map(|index| index + extra)
+                .map(|index| uncommitted_row::list_index(index, anchor))
         };
         let from = if matches!(delta, isize::MIN | isize::MAX) {
             current.or(Some(0))
@@ -490,15 +492,18 @@ impl HistoryPane {
         if current == Some(next) {
             return;
         }
-        let commit = match next.checked_sub(extra) {
-            Some(index) => match displayed.get(index) {
-                Some(commit) => Some(commit.clone()),
+        let (commit, shown_at) = match uncommitted_row::list_row(next, anchor) {
+            ListRow::Commit(index) => match displayed.get(index) {
+                Some(commit) => (
+                    Some(commit.clone()),
+                    uncommitted_row::list_index(index, row_at),
+                ),
                 None => return,
             },
-            None => None,
+            ListRow::Uncommitted => (None, next),
         };
         self.list_scroll
-            .scroll_to_item(next, gpui::ScrollStrategy::Nearest);
+            .scroll_to_item(shown_at, gpui::ScrollStrategy::Nearest);
         cx.stop_propagation();
         match commit {
             Some(commit) => self.select_commit(commit, cx),
@@ -530,9 +535,9 @@ impl HistoryPane {
             return;
         };
         let commit = displayed[index].clone();
-        let extra = usize::from(self.uncommitted_count(cx).is_some());
+        let row = uncommitted_row::list_index(index, self.uncommitted_at(cx));
         self.list_scroll
-            .scroll_to_item(index + extra, gpui::ScrollStrategy::Nearest);
+            .scroll_to_item(row, gpui::ScrollStrategy::Nearest);
         self.select_commit(commit, cx);
     }
 
@@ -546,12 +551,17 @@ impl HistoryPane {
 
     /// The Uncommitted Changes row over `HEAD`'s commit: a ring in `HEAD`'s lane and the
     /// label, its other columns empty. A click opens the working tree's files in the detail.
-    /// `focused`: whether the list has focus, so a selected row draws the selection fill.
-    fn render_uncommitted_row(&self, focused: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// `at`: `HEAD`'s commit index, whose graph row it hangs off. `focused`: whether the list has
+    /// focus, so a selected row draws the selection fill.
+    fn render_uncommitted_row(
+        &self,
+        at: Option<usize>,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let model = self.model.read(cx);
-        let graph_row = model
-            .graph_rows()
-            .first()
+        let graph_row = at
+            .and_then(|head| model.graph_rows().get(head))
             .map(|head| uncommitted_row::graph_rows(head).0);
         let width = graph::width(model.graph_max_lane_count());
         let selected = self.worktree_open();
@@ -621,7 +631,7 @@ impl HistoryPane {
         let model = self.model.read(cx);
         let selected = model.diff_commit().map(|open| open.oid) == Some(commit.oid);
         let graph_row = model.graph_rows().get(index).map(|row| {
-            if joined && index == 0 {
+            if joined {
                 uncommitted_row::graph_rows(row).1
             } else {
                 row.clone()
