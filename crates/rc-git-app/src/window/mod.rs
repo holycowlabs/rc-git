@@ -41,11 +41,12 @@ use rc_git_kit::sync::{SyncEvent, SyncModel};
 
 use crate::app::OpenedRepository;
 use crate::blame::BlamePanel;
+use crate::changes::ChangesRequest;
 use crate::files::pane::FilePane;
 use crate::files::tree::FileTreeView;
 use crate::fixed_rem::fixed_rem;
 use crate::history::search::Clock;
-use crate::history::{HistoryEvent, HistoryPane};
+use crate::history::{HistoryEvent, HistoryPane, UncommittedAction};
 use crate::inbox::Inbox;
 use crate::menus::{
     CloseTab, GoToBranch, MergeAllWindows, Minimize, MoveTabToNewWindow, NextTab, PreviousTab,
@@ -60,6 +61,7 @@ use crate::sidebar::refs::{RefListEvent, RefListView};
 use crate::sidebar::worktree::WorktreeSources;
 use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
+use rc_git_kit::fork_bar::BarAction;
 use rc_git_kit::pull_requests::PullRequestService;
 use rc_git_kit::pull_requests::link::RepositoryLink;
 use rc_git_kit::pull_requests::model::{FlowEvent, PullRequestsModel};
@@ -775,9 +777,13 @@ impl RepoWindow {
             };
             HistoryPane::new(model.clone(), Arc::clone(settings), clock, window, cx)
         });
-        let history_events = cx.subscribe(&history, |this, _, event: &HistoryEvent, cx| {
-            this.history_event(event, cx);
-        });
+        let history_events = cx.subscribe_in(
+            &history,
+            window,
+            |this, _, event: &HistoryEvent, window, cx| {
+                this.history_event(event, window, cx);
+            },
+        );
         let blame_events = cx.subscribe_in(model, window, |this, _, event, window, cx| {
             if *event == BrowserEvent::BlameChanged {
                 this.blame_changed(window, cx);
@@ -809,7 +815,7 @@ impl RepoWindow {
             .update(cx, |history, cx| history.set_detail_can_go_back(can, cx));
     }
 
-    fn history_event(&mut self, event: &HistoryEvent, cx: &mut Context<Self>) {
+    fn history_event(&mut self, event: &HistoryEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             HistoryEvent::BrowseCommit(commit) => {
                 self.set_mode(ContentMode::Files, cx);
@@ -821,6 +827,28 @@ impl RepoWindow {
             }
             HistoryEvent::DetailBack => cx.emit(WindowEvent::Navigate(Direction::Back)),
             HistoryEvent::OpenPullRequest(number) => self.open_pull_request(*number, cx),
+            HistoryEvent::Uncommitted(action) => self.uncommitted_action(*action, window, cx),
+        }
+    }
+
+    fn uncommitted_action(
+        &mut self,
+        action: UncommittedAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            UncommittedAction::Commit => self.switch_mode(ContentMode::Changes, cx),
+            UncommittedAction::Stash => self.fork_action(BarAction::Stash, cx),
+            UncommittedAction::DiscardAll => {
+                let Some(parts) = &self.changes else {
+                    return;
+                };
+                let paths = parts.model.read(cx).listed_paths();
+                if !paths.is_empty() {
+                    self.changes_request(ChangesRequest::Discard(paths), window, cx);
+                }
+            }
         }
     }
 

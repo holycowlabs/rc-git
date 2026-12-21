@@ -31,7 +31,7 @@ pub use state::{
     StashListState, TickState, TickSummary, WorktreeDiffState,
 };
 
-use crate::change_tree::{self, ChangeGrouping, ChangeNode};
+use crate::change_tree::{self, ChangeGrouping, ChangeListEntry, ChangeNode};
 use crate::guard_bridge::{CommitSelection, GuardFailure, HunkStamp, failure_response};
 use crate::models::path_refusal;
 use crate::platform::settings::SettingsError;
@@ -466,6 +466,18 @@ impl ChangesModel {
     #[must_use]
     pub fn tick_summary(&self) -> TickSummary {
         self.ticks.summary(self.report())
+    }
+
+    /// Every listed path, ticked or not, as the change list names them: for Discard All
+    /// Changes.
+    #[must_use]
+    pub fn listed_paths(&self) -> Vec<String> {
+        self.status_state()
+            .listed_entries()
+            .unwrap_or_default()
+            .iter()
+            .map(|entry| ChangeListEntry::path(entry).into_owned())
+            .collect()
     }
 
     /// The ticked paths, for stash and discard.

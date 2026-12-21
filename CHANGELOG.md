@@ -17,6 +17,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, History takes Home and End to jump to the first and last loaded
   commit, Page Up and Page Down to move one screen, and Return to browse the selected commit's
   files, as a double-click does.
+
+- With View ▸ Fork Layout on, right-click the Uncommitted Changes row in History for Commit…
+  (opens Local Changes), Stash Changes, and Discard All Changes…, which asks before it throws
+  any change away.
 - rc-git ships as a download: each GitHub release has `RCGit-<version>.zip`, signed with a
   Developer ID and notarized by Apple, so it opens without a Gatekeeper warning.
 - A downloaded copy keeps itself up to date. It checks for a newer release 10 seconds after

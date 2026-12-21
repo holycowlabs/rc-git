@@ -68,7 +68,27 @@ pub enum HistoryEvent {
     DetailBack,
     /// A pull request number in the Fork layout's commit header line was clicked.
     OpenPullRequest(u64),
+    /// An item of the Uncommitted Changes row's context menu.
+    Uncommitted(UncommittedAction),
 }
+
+/// What the Uncommitted Changes row's context menu asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UncommittedAction {
+    /// Commit...: open Local Changes, where the commit box is.
+    Commit,
+    /// Stash Changes: the ticked changes, as the toolbar's Stash.
+    Stash,
+    /// Discard All Changes...: every listed file, through the guard's confirmation.
+    DiscardAll,
+}
+
+/// The Uncommitted Changes row's context menu, top to bottom.
+pub const UNCOMMITTED_MENU: [(UncommittedAction, &str); 3] = [
+    (UncommittedAction::Commit, "Commit\u{2026}"),
+    (UncommittedAction::Stash, "Stash Changes"),
+    (UncommittedAction::DiscardAll, "Discard All Changes\u{2026}"),
+];
 
 /// The tab an open commit's detail shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
