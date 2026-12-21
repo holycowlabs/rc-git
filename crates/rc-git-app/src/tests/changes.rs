@@ -14,6 +14,7 @@ use rc_git_core::{
     BlobDiff, DiffHunk, DiffLine, DiffLineKind, EntryKind, LineEnd, StashEntry, StatusEntry,
     StatusReport, WorktreeStatus,
 };
+use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::background_tasks::{BackgroundTask, TaskKind};
 use rc_git_kit::change_tree::ChangeGrouping;
 use rc_git_kit::changes::{ChangesModel, ChangesState};
@@ -32,6 +33,7 @@ use rc_git_kit::sync::{SyncModel, SyncState, reconcile_command};
 
 use crate::app::{Opened, Services, Shell};
 use crate::changes::list::ChangeListView;
+use crate::history::{HistoryEvent, UncommittedAction};
 use crate::menus::{CancelSync, Fetch, ShowChanges};
 use crate::sheets::OpenSheet;
 use crate::sheets::credentials::CredentialSheet;
@@ -1223,4 +1225,50 @@ fn the_fork_bar_branch_asks_for_a_name_as_new_branch_does(cx: &mut TestAppContex
     wait_until(cx, |cx| {
         matches!(opened.sheet(cx), Some(OpenSheet::RefName(_)))
     });
+}
+
+#[gpui::test]
+fn the_uncommitted_row_menu_opens_local_changes_and_discards_every_listed_file(
+    cx: &mut TestAppContext,
+) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    wait_until(cx, |cx| {
+        let model = model.clone();
+        cx.read(|cx| !model.read(cx).listed_paths().is_empty())
+    });
+    let listed = cx.read(|cx| model.read(cx).listed_paths());
+    let history = cx.read(|cx| opened.window.read(cx).history().clone());
+    let emit = |cx: &mut TestAppContext, action| {
+        history.update(cx, |_, cx| cx.emit(HistoryEvent::Uncommitted(action)));
+        cx.run_until_parked();
+    };
+    opened.window.update(cx, |window, cx| {
+        window.switch_mode(ContentMode::History, cx);
+    });
+    emit(cx, UncommittedAction::Commit);
+    assert_eq!(
+        cx.read(|cx| opened.window.read(cx).mode()),
+        ContentMode::Changes
+    );
+
+    emit(cx, UncommittedAction::DiscardAll);
+    let Some(OpenSheet::Challenge(sheet)) = opened.sheet(cx) else {
+        panic!("discarding asks first");
+    };
+    assert!(opened.calls(ActionKind::DiscardFiles).is_empty());
+    let sheet = sheet
+        .upgrade()
+        .unwrap_or_else(|| panic!("the sheet is alive"));
+    let mut visual = opened.visual(cx);
+    sheet.update_in(
+        &mut visual,
+        super::super::sheets::challenge::ChallengeSheet::confirm,
+    );
+    wait_until(cx, |_| !opened.calls(ActionKind::DiscardFiles).is_empty());
+    let calls = opened.calls(ActionKind::DiscardFiles);
+    let [ActionCall::DiscardFiles { paths, .. }] = calls.as_slice() else {
+        panic!("one discard: {calls:?}");
+    };
+    assert_eq!(*paths, listed);
 }

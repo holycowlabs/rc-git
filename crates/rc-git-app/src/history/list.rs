@@ -28,7 +28,7 @@ use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
 use rc_git_kit::uncommitted_row::{self, ListRow};
 
 use super::search::{Reveal, SearchControls};
-use super::{HistoryEvent, HistoryPane, graph};
+use super::{HistoryEvent, HistoryPane, UNCOMMITTED_MENU, graph};
 use crate::style;
 
 impl HistoryPane {
@@ -559,6 +559,7 @@ impl HistoryPane {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let weak = cx.entity().downgrade();
         let model = self.model.read(cx);
         let graph_row = at
             .and_then(|head| model.graph_rows().get(head))
@@ -612,6 +613,16 @@ impl HistoryPane {
                 window.focus(&this.list_focus, cx);
                 this.open_worktree(cx);
             }))
+            .context_menu(move |mut menu, _, _| {
+                for (action, title) in UNCOMMITTED_MENU {
+                    let weak = weak.clone();
+                    menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
+                        weak.update(cx, |_, cx| cx.emit(HistoryEvent::Uncommitted(action)))
+                            .ok();
+                    }));
+                }
+                menu
+            })
             .into_any_element()
     }
 
