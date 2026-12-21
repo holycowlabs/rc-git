@@ -269,7 +269,7 @@ fn history_shows_ahead_and_behind_beside_a_local_branch_on_screen(cx: &mut TestA
     wait_until(cx, |cx| count("refs/heads/feature", cx).is_some());
     assert_eq!(
         count("refs/heads/feature", cx).as_deref(),
-        Some("3\u{2191} 1\u{2193}")
+        Some("\u{2191}3 \u{2193}1")
     );
     assert_eq!(count("refs/heads/main", cx), None, "level with origin/main");
     assert!(repo.state().ahead_behind_calls.contains(&(

@@ -26,19 +26,19 @@ pub const COUNT_CAP: usize = 99;
 /// Answers kept before the ones for branches off screen are dropped.
 pub const CACHE_LIMIT: usize = 512;
 
-/// A branch row's counts: `2↑`, `1↓`, `2↑ 1↓`; `None` when the branch is level with its
-/// upstream. A count past [`COUNT_CAP`] reads `99+`, and one the walk could not finish
-/// reads as a floor (`5+`).
+/// A branch row's counts, arrow first as everywhere else: `↑2`, `↓1`, `↑2 ↓1`; `None` when
+/// the branch is level with its upstream. A count past [`COUNT_CAP`] reads `↑99+`, and one the
+/// walk could not finish reads as a floor (`↑5+`).
 #[must_use]
 pub fn counts_label(counts: &AheadBehind) -> Option<String> {
     let side = |count: usize, arrow: char| {
         (count > 0).then(|| {
             if count > COUNT_CAP {
-                format!("{COUNT_CAP}+{arrow}")
+                format!("{arrow}{COUNT_CAP}+")
             } else if counts.complete {
-                format!("{count}{arrow}")
+                format!("{arrow}{count}")
             } else {
-                format!("{count}+{arrow}")
+                format!("{arrow}{count}+")
             }
         })
     };
