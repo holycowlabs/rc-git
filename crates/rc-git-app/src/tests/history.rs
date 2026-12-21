@@ -854,6 +854,46 @@ fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut Te
 }
 
 #[gpui::test]
+fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppContext) {
+    let fake = history_repo(3);
+    fake.state().commits.get_mut(&oid(MAIN_COMMIT)).unwrap()[0].oid = oid(MAIN_COMMIT);
+    let harness = harness(cx, &[("/repo/a", fake)]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let measure = |visual: &mut VisualTestContext| {
+        let badge = visual
+            .debug_bounds("ref-badge")
+            .unwrap_or_else(|| panic!("the newest commit carries a ref badge"));
+        let author = visual.debug_bounds("author-column").unwrap();
+        let date = visual.debug_bounds("date-column").unwrap();
+        (
+            f32::from(badge.size.height),
+            f32::from(date.left() - author.right()),
+        )
+    };
+    let (off_badge, off_gap) = measure(&mut visual);
+    assert!(off_badge > 14.0, "off: the badge spans the text line");
+    assert_eq!(
+        off_gap.to_bits(),
+        f32::from(crate::style::ROW_GAP).to_bits()
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let (badge, gap) = measure(&mut visual);
+    assert_eq!(badge.to_bits(), 14.0_f32.to_bits());
+    assert_eq!(
+        gap.to_bits(),
+        (72.0_f32 + 2.0 * 12.0).to_bits(),
+        "the commit column with a 12 point gap on each side"
+    );
+}
+
+#[gpui::test]
 fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
     let fake = two_file_commit_repo();
     {

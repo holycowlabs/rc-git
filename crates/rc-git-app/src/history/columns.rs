@@ -161,13 +161,14 @@ impl HistoryPane {
     /// gap (or the left margin, with no graph), the hash, the three gaps between the hash and
     /// the date, and the right margin.
     fn leading_width(&self, cx: &App) -> Pixels {
+        let gap = style::column_gap(cx);
         let model = self.model.read(cx);
         let lead = if model.graph_rows().is_empty() {
             style::MARGIN
         } else {
-            graph::width(model.graph_max_lane_count()) + style::ROW_GAP
+            graph::width(model.graph_max_lane_count()) + gap
         };
-        lead + style::pixels(style::HASH_COLUMN_WIDTH, cx) + style::ROW_GAP * 3. + style::MARGIN
+        lead + style::pixels(style::HASH_COLUMN_WIDTH, cx) + gap * 3. + style::MARGIN
     }
 
     /// The header over the commit rows: a label per column, with a drag handle on the left
@@ -192,7 +193,7 @@ impl HistoryPane {
             .flex()
             .flex_none()
             .items_center()
-            .gap(style::ROW_GAP)
+            .gap(style::column_gap(cx))
             .w_full()
             .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pr(style::MARGIN)
@@ -232,6 +233,7 @@ impl HistoryPane {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let line = cx.theme().border;
+        let gap = style::column_gap(cx);
         let (id, cell) = match column {
             HistoryColumn::Author => ("author-column-handle", "author-column"),
             HistoryColumn::Date => ("date-column-handle", "date-column"),
@@ -242,7 +244,7 @@ impl HistoryPane {
             .absolute()
             .top_0()
             .bottom_0()
-            .left(-(style::ROW_GAP + style::COLUMN_HANDLE_WIDTH) / 2.)
+            .left(-(gap + style::COLUMN_HANDLE_WIDTH) / 2.)
             .w(style::COLUMN_HANDLE_WIDTH)
             .flex()
             .justify_center()

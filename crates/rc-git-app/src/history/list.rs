@@ -486,7 +486,7 @@ impl HistoryPane {
             .id("uncommitted-row")
             .flex()
             .items_center()
-            .gap(style::ROW_GAP)
+            .gap(style::column_gap(cx))
             .w_full()
             .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pr(style::MARGIN)
@@ -545,7 +545,7 @@ impl HistoryPane {
         let author = author_cell(&commit.author_name, columns.author, fork, cx);
         let theme = cx.theme();
         let badges = model.row_badges(commit.oid);
-        let subject = subject_cell(badges, &commit.title, theme);
+        let subject = subject_cell(badges, &commit.title, fork, theme);
         let width = graph::width(lanes);
         let weak = cx.entity().downgrade();
         let menu_commit = commit.clone();
@@ -554,7 +554,7 @@ impl HistoryPane {
             .id(("commit", index))
             .flex()
             .items_center()
-            .gap(style::ROW_GAP)
+            .gap(style::column_gap(cx))
             .w_full()
             .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
             .pr(style::MARGIN)
@@ -633,7 +633,11 @@ fn type_chip(text: String, theme: &gpui_component::Theme) -> gpui::Div {
         .child(SharedString::from(text))
 }
 
-fn ref_badge(badge: &RefBadge, theme: &gpui_component::Theme) -> impl IntoElement + use<> {
+fn ref_badge(
+    badge: &RefBadge,
+    fork: bool,
+    theme: &gpui_component::Theme,
+) -> impl IntoElement + use<> {
     let color = match badge.kind {
         BadgeKind::Head => theme.blue,
         BadgeKind::Local => theme.green,
@@ -641,9 +645,23 @@ fn ref_badge(badge: &RefBadge, theme: &gpui_component::Theme) -> impl IntoElemen
         BadgeKind::Tag => theme.yellow,
     };
     div()
+        .debug_selector(|| "ref-badge".to_owned())
         .flex_none()
-        .px(style::SEGMENT_INSET * 2.)
-        .rounded(style::BADGE_RADIUS)
+        .map(|badge| {
+            if fork {
+                badge
+                    .flex()
+                    .items_center()
+                    .h(style::FORK_BADGE_HEIGHT)
+                    .px(style::FORK_BADGE_INSET)
+                    .rounded(style::FORK_BADGE_RADIUS)
+                    .text_size(style::TEXT_FORK_BADGE)
+            } else {
+                badge
+                    .px(style::SEGMENT_INSET * 2.)
+                    .rounded(style::BADGE_RADIUS)
+            }
+        })
         .bg(color.opacity(style::BADGE_TINT))
         .text_color(color)
         .child(SharedString::from(badge.label.clone()))
@@ -687,18 +705,27 @@ pub(super) fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + 
 fn subject_cell(
     badges: &[RefBadge],
     title: &str,
+    fork: bool,
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
+    let badged = fork && !badges.is_empty();
     div()
         .flex_1()
         .min_w_0()
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(style::SEGMENT_INSET * 2.)
-        .children(badges.iter().map(|badge| ref_badge(badge, theme)))
+        .gap(if fork {
+            style::FORK_BADGE_GAP
+        } else {
+            style::SEGMENT_INSET * 2.
+        })
+        .children(badges.iter().map(|badge| ref_badge(badge, fork, theme)))
         .child(
             div()
+                .when(badged, |title| {
+                    title.pl(style::FORK_BADGE_TITLE_GAP - style::FORK_BADGE_GAP)
+                })
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
