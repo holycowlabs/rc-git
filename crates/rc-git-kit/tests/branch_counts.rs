@@ -35,19 +35,19 @@ fn the_label_shows_each_side_that_is_not_level_capped_and_floored() {
     assert_eq!(counts_label(&counts(0, 0, true)), None);
     assert_eq!(
         counts_label(&counts(2, 0, true)).as_deref(),
-        Some("2\u{2191}")
+        Some("\u{2191}2")
     );
     assert_eq!(
         counts_label(&counts(0, 1, true)).as_deref(),
-        Some("1\u{2193}")
+        Some("\u{2193}1")
     );
     assert_eq!(
         counts_label(&counts(2, 1, true)).as_deref(),
-        Some("2\u{2191} 1\u{2193}")
+        Some("\u{2191}2 \u{2193}1")
     );
     assert_eq!(
         counts_label(&counts(100, 3, false)).as_deref(),
-        Some("99+\u{2191} 3+\u{2193}")
+        Some("\u{2191}99+ \u{2193}3+")
     );
 }
 
@@ -190,7 +190,7 @@ async fn only_branches_on_screen_are_read_once_until_a_tip_moves(cx: &mut TestAp
     assert_eq!(calls(&repo), [feature]);
     assert_eq!(
         label(cx, &model, "refs/heads/feature").as_deref(),
-        Some("2\u{2191}")
+        Some("\u{2191}2")
     );
     assert_eq!(label(cx, &model, "refs/heads/main"), None, "off screen");
 
@@ -204,7 +204,7 @@ async fn only_branches_on_screen_are_read_once_until_a_tip_moves(cx: &mut TestAp
     assert_eq!(calls(&repo), [feature, main]);
     assert_eq!(
         label(cx, &model, "refs/heads/main").as_deref(),
-        Some("1\u{2193}")
+        Some("\u{2193}1")
     );
 
     browser.update(cx, BrowserModel::refresh_refs).await;
@@ -214,7 +214,7 @@ async fn only_branches_on_screen_are_read_once_until_a_tip_moves(cx: &mut TestAp
     repo.state().listing.refs[0].target = oid(MOVED_TIP);
     browser.update(cx, BrowserModel::refresh_refs).await;
     wait_until(cx, |cx| {
-        label(cx, &model, "refs/heads/feature").as_deref() == Some("3\u{2191}")
+        label(cx, &model, "refs/heads/feature").as_deref() == Some("\u{2191}3")
     });
     assert_eq!(calls(&repo).len(), 3);
 
@@ -274,7 +274,7 @@ async fn a_failed_read_is_reported_until_a_read_succeeds(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         label(cx, &model, "refs/heads/feature").as_deref(),
-        Some("2\u{2191}")
+        Some("\u{2191}2")
     );
     assert_eq!(
         cx.read(|cx| model.read(cx).error().map(str::to_owned)),

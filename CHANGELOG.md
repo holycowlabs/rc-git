@@ -64,6 +64,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, the content area runs flat to the window's right and bottom edges
   instead of floating as a rounded card, with one thin line between it and the sidebar, as in
   Finder and Fork.
+
+- With View ▸ Fork Layout on, a branch row in the sidebar writes how far it is ahead of or
+  behind its upstream arrow first (`↑3 ↓1`), the same way as everywhere else.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
