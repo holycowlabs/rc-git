@@ -347,10 +347,11 @@ libcurl directly.
   has no safe setter for curl's protocol list and `unsafe` is forbidden outside rc-git-mac, so
   that URL check, with redirects off, is the restriction: curl connects to that URL alone.
   Redirects are never followed and a 3xx is an error, so a redirect target receives nothing.
-  The one exception is a job log's download, one hop followed by hand without the token ("Job
-  logs" below); `scripts/check.sh` fails a second caller of the function that reads a
-  `Location`, a second writer of the `Authorization` header, and a token in the download's
-  request type or its headers.
+  The two exceptions are a job log's download and the updater's release asset download, each
+  one hop followed by hand without the token ("Job logs" and "Updater" below);
+  `scripts/check.sh` fails a third caller of the functions that read a `Location`, a second
+  writer of the `Authorization` header, and a token in either download's request type, the job
+  log's download headers, or the release reads' request type.
   Peer and host verification stay on. `clippy.toml` bans the curl constructors outside the
   client, and everywhere the setters that would turn verification off (DoH's included), add a
   CA, lower the TLS version or ciphers, load a crypto engine or entropy source, print the
@@ -935,10 +936,11 @@ it follows; so it is three steps (four requests at most), and it stops at the fi
    job logs for a workflow run"), with the token, to the account's host like every API call.
    GitHub documents a `302 Found` whose `Location` is the log, a link that "expires after 1
    minute". curl follows nothing: `Session::job_log_location` is the only caller of
-   `send_reading_redirect`, the only code that reads a `Location`, and it hands the address back
+   `send_reading_redirect`, the only call with a token whose `Location` is read (the updater's
+   token-free asset read is the other, "Updater" below), and it hands the address back
    unjudged. A 301, 302, 303, 307 or 308 with a `Location` is taken; any other answer is an
    error.
-3. **The one hop.** The address becomes a `LogDownloadUrl` (`github/download.rs`), a type apart
+3. **The one hop.** The address becomes a `DownloadUrl` (`github/download.rs`), a type apart
    from `ApiUrl` that only its validation builds: `https://` only (plain `http://` to a loopback
    host only under the dev allowance `PLAIN_HTTP` decides); at most 4096 bytes; printable ASCII
    only, so no control character, space, CR/LF or backslash; no userinfo, no bracketed address;
@@ -977,7 +979,7 @@ it follows; so it is three steps (four requests at most), and it stops at the fi
    it is a link: the page shows it in the file viewer as plain text, and nothing listens for the
    viewer's link events, so no URL in a log opens, loads or runs.
 
-The download address is a secret while it is valid: `LogDownloadUrl` and the `Location` print
+The download address is a secret while it is valid: `DownloadUrl` and the `Location` print
 their host or length only under `Debug`, every transport error names `https://<host>/…`, curl's
 words are scrubbed of the address, its path and query and each long query value, and the CLI
 prints neither it nor the token (a test checks stdout and stderr). A DNS name can still resolve
@@ -1000,6 +1002,27 @@ a login `/bin/zsh -lc`, so the user's shell profile runs too. That script calls 
 rc-git's own checkout — never on a browsed repository — and `cargo build`, which may fetch
 crates when the lockfile moved. A rebuild therefore executes whatever the checkout holds:
 trust in the rebuild is trust in that checkout.
+
+**Release downloads.** A released copy of rc-git (Developer ID signed, from GitHub's releases)
+updates itself from rc-git's own GitHub releases; the guard holds the two network reads it
+makes (`github/release.rs`). Both are unauthenticated and read-only: the request types they
+go out as, `PublicRequest` and `FileDownload`, have no token field, so no account's token can
+reach them, and they change nothing on GitHub. They go only to github.com's API
+(`GET https://api.github.com/repos/{owner}/{repo}/releases/latest`, then the one
+`RCGit-<major>.<minor>.<patch>.zip` asset's API address, which must be exactly the address
+rc-git builds from the asset's id on that host) and to the asset storage host GitHub's `302`
+names (`objects.githubusercontent.com` or `release-assets.githubusercontent.com` today). That
+redirect is followed once, by hand, through the same validation as a job log's (a
+`DownloadUrl`: `https://`, a public DNS name, no IP literal, userinfo or network-internal name);
+a refused address gets no request, and a redirect from the storage host is an error, never a
+second hop. The body streams into a new file, created exclusively with mode 0600 in a folder
+that must be a real folder the user owns and no one else can write to (made with mode 0700 when
+missing); this is the guard's one write outside a repository (`DownloadFile` in
+`actions/write.rs`). The download is capped at the size the release declares (at most 1 GiB): a
+declared length over it, a body that runs past it, and a body shorter than it are refused, and
+on any error or cancel the partial file is removed. The signed storage address never appears in
+a message. What the file holds is not judged here: the updater checks its signature before it
+installs anything.
 
 ## Release signing
 

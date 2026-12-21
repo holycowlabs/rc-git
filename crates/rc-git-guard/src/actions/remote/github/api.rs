@@ -113,7 +113,7 @@ impl<'a> Session<'a> {
     /// repos/<owner>/<name>/actions/jobs/<job>/logs` with the token, to this session's host like
     /// every API call, whose answer is a redirect to the log. This is the only call whose
     /// redirect rc-git reads instead of refusing ([`send_reading_redirect`]); nothing here
-    /// follows it, and the `Location` comes back unjudged, a secret, for [`LogDownloadUrl::parse`]
+    /// follows it, and the `Location` comes back unjudged, a secret, for [`DownloadUrl::parse`]
     /// (`super::download`).
     ///
     /// # Errors
@@ -122,7 +122,7 @@ impl<'a> Session<'a> {
     /// [`GitHubError::Malformed`] when it is a 2xx; [`GitHubError::Malformed`] for a 3xx other
     /// than 301, 302, 303, 307 and 308 or one with no `Location`.
     ///
-    /// [`LogDownloadUrl::parse`]: super::download::LogDownloadUrl::parse
+    /// [`DownloadUrl::parse`]: super::download::DownloadUrl::parse
     pub(super) fn job_log_location(
         &self,
         op: &'static str,

@@ -146,8 +146,10 @@ if [[ $loopback_users != 'crates/rc-git-guard/src/actions/remote/github/host.rs'
 fi
 step "one token header writer, one redirect reader, two storage requests at most"
 # The token reaches a request only through api_headers in github/http.rs. The job log's download
-# goes to a host GitHub names, so its request type (DownloadRequest) has no token field and its
-# header builder reads none; a second Authorization writer, or a token in either, fails here.
+# and the updater's release asset download go to a host GitHub names, so their request types
+# (DownloadRequest, FileDownload) have no token field and the job log's header builder reads none;
+# the updater's release reads go to the API host as a PublicRequest, which has no token field
+# either. A second Authorization writer, or a token in any of them, fails here.
 http_rs=crates/rc-git-guard/src/actions/remote/github/http.rs
 auth_writers="$(git grep -c 'Authorization: Bearer {' -- 'crates/*.rs' || true)"
 if [[ $auth_writers != "$http_rs:1" ]]; then
@@ -173,10 +175,13 @@ if [[ $(wc -l <<<"$auth_text") -ne 1 || $auth_text != "$http_rs:"*'Authorization
 fi
 download_request="$(awk '/^pub\(super\) struct DownloadRequest/,/^}/' "$http_rs")"
 download_headers="$(awk '/^fn download_headers/,/^}/' "$http_rs")"
-if [[ -z $download_request || -z $download_headers ||
-  $download_request$download_headers == *[Tt]oken* ||
+file_download="$(awk '/^pub\(super\) struct FileDownload \{/,/^}/' "$http_rs")"
+public_request="$(awk '/^pub\(super\) struct PublicRequest/,/^}/' "$http_rs")"
+if [[ -z $download_request || -z $download_headers || -z $file_download || -z $public_request ||
+  $download_request$download_headers$file_download$public_request == *[Tt]oken* ||
   $download_headers == *Authorization* ]]; then
-  echo "error: $http_rs DownloadRequest and download_headers must carry no token" >&2
+  echo "error: $http_rs DownloadRequest, download_headers, FileDownload and PublicRequest" \
+    "must carry no token" >&2
   exit 1
 fi
 # The storage host gets at most two requests per log read: the ranged GET, and one GET without a
@@ -192,14 +197,35 @@ if [[ $download_calls != "$logs_rs:2" || $log_calls != 2 ]]; then
   echo "error: only $logs_rs download_log may call download, twice at most" >&2
   exit 1
 fi
-# Only the job log's call reads a redirect's Location; every other call refuses a 3xx.
+# The release asset's storage host gets exactly one request per download: http's
+# download_to_file, called by release.rs's download_release_asset alone, from exactly one line.
+release_rs=crates/rc-git-guard/src/actions/remote/github/release.rs
+file_download_calls="$(git grep -c 'download_to_file(' -- 'crates/*.rs' | paste -sd ' ' - || true)"
+download_release="$(awk '/^pub fn download_release_asset/,/^}/' "$release_rs")"
+release_download_calls="$(grep -c 'download_to_file(' <<<"$download_release" || true)"
+if [[ $file_download_calls != "$http_rs:1 $release_rs:1" || $release_download_calls != 1 ]]; then
+  printf '%s\n' "$file_download_calls"
+  echo "error: only $release_rs download_release_asset may call download_to_file, once" >&2
+  exit 1
+fi
+# Two calls read a redirect's Location, each through its own entry point, each called from one
+# place: the job log's (Session::job_log_location) and the release asset's, without a token
+# (release.rs asset_location). read_redirect in http.rs is the one reader behind both; every
+# other call refuses a 3xx.
 redirect_callers="$(git grep -c 'send_reading_redirect(' -- 'crates/*.rs' | paste -sd ' ' - || true)"
+public_redirect_callers="$(git grep -c 'send_public_reading_redirect(' -- 'crates/*.rs' |
+  paste -sd ' ' - || true)"
+asset_location="$(awk '/^fn asset_location/,/^}/' "$release_rs")"
+asset_redirect_calls="$(grep -c 'send_public_reading_redirect(' <<<"$asset_location" || true)"
 location_readers="$(git grep -c 'header("location")' -- 'crates/rc-git-guard/*.rs' || true)"
 api_rs=crates/rc-git-guard/src/actions/remote/github/api.rs
-if [[ $redirect_callers != "$api_rs:1 $http_rs:1" || $location_readers != "$http_rs:1" ]]; then
-  printf '%s\n%s\n' "$redirect_callers" "$location_readers"
-  echo "error: only Session::job_log_location may call send_reading_redirect, and only it may" \
-    "read a Location header" >&2
+if [[ $redirect_callers != "$api_rs:1 $http_rs:1" ||
+  $public_redirect_callers != "$http_rs:1 $release_rs:1" || $asset_redirect_calls != 1 ||
+  $location_readers != "$http_rs:1" ]]; then
+  printf '%s\n%s\n%s\n' "$redirect_callers" "$public_redirect_callers" "$location_readers"
+  echo "error: only Session::job_log_location may call send_reading_redirect, only release.rs" \
+    "asset_location may call send_public_reading_redirect, and only http.rs read_redirect" \
+    "may read a Location header" >&2
   exit 1
 fi
 step "rust doc comment width"

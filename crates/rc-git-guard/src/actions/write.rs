@@ -2,7 +2,8 @@
 //! working tree, and the reflogs a ref transaction does not keep. A `Writer` can only be built
 //! from a [`Confirmation`], which only the policy mints, so an entry point that skips the
 //! policy has nothing to write with and does not compile. Each method carries its own
-//! `#[expect(clippy::disallowed_methods)]` opt-out; nothing else in the crate writes.
+//! `#[expect(clippy::disallowed_methods)]` opt-out; nothing else in the crate writes. The one
+//! write outside a repository, the updater's download file ([`DownloadFile`]), lives here too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -806,6 +807,184 @@ fn slot_taken(error: &ActionError) -> bool {
         .is_some()
 }
 
+/// A new file a download streams into, in a folder no other user can write to: the one file
+/// rc-git writes outside a repository, the updater's release asset (`remote/github/release.rs`).
+/// It is not a [`Writer`] method, since it touches no repository and needs no [`Confirmation`]:
+/// it creates one new file of the caller's naming and never replaces, moves or deletes anything
+/// it did not create. [`discard_download`] removes it when the download fails.
+pub(crate) struct DownloadFile {
+    file: std::fs::File,
+    path: PathBuf,
+}
+
+impl std::fmt::Debug for DownloadFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DownloadFile")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why [`DownloadFile::create`] made no file: the folder or file it refused, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DownloadFileRefused {
+    /// The folder, or the file when the folder was fine.
+    pub path: PathBuf,
+    /// What is wrong.
+    pub reason: String,
+}
+
+impl DownloadFile {
+    /// Creates `name` in `dir`, exclusively and readable by the user alone (mode 0600). `dir` is
+    /// created with mode 0700 (its missing parents too) when it does not exist; an existing one
+    /// must be a real folder (not a symbolic link), owned by the user and writable by no one
+    /// else, and still the same folder once the file is made.
+    ///
+    /// # Errors
+    /// [`DownloadFileRefused`] naming the folder or the file: `name` is not a plain file name, the
+    /// folder is refused as above or cannot be read or made, the file already exists or cannot
+    /// be created. A file made before a check refused is removed again.
+    pub(crate) fn create(dir: &Path, name: &str) -> Result<Self, DownloadFileRefused> {
+        let refuse = |path: &Path, reason: String| DownloadFileRefused {
+            path: path.to_owned(),
+            reason,
+        };
+        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
+            return Err(refuse(dir, "the file name is not a plain name".to_owned()));
+        }
+        let folder = private_folder(dir).map_err(|reason| refuse(dir, reason))?;
+        let path = dir.join(name);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the updater's download file is the guard's one write outside a repository; \
+                      see docs/safety.md, \"Updater\""
+        )]
+        let opened = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+        };
+        let file = opened.map_err(|error| {
+            let reason = if error.kind() == std::io::ErrorKind::AlreadyExists {
+                "it already exists".to_owned()
+            } else {
+                format!("it could not be created: {error}")
+            };
+            refuse(&path, reason)
+        })?;
+        let created = Self { file, path };
+        if let Err(reason) = created.still_private(dir, &folder) {
+            let path = created.path.clone();
+            drop(created);
+            let reason = match discard_download(&path) {
+                Ok(()) => reason,
+                Err(error) => format!("{reason}; the file it made could not be removed: {error}"),
+            };
+            return Err(refuse(dir, reason));
+        }
+        Ok(created)
+    }
+
+    /// Whether `dir` is still `folder` and owned by whoever owns the new file, which is this
+    /// process's user: std reads no user id, so the file rc-git just made stands in for it.
+    fn still_private(&self, dir: &Path, folder: &std::fs::Metadata) -> Result<(), String> {
+        use std::os::unix::fs::MetadataExt;
+        let own = self
+            .file
+            .metadata()
+            .map_err(|error| format!("the new file could not be read: {error}"))?;
+        let again = std::fs::symlink_metadata(dir)
+            .map_err(|error| format!("the folder could not be read again: {error}"))?;
+        if again.file_type().is_symlink()
+            || (again.dev(), again.ino()) != (folder.dev(), folder.ino())
+        {
+            return Err("the folder was replaced while the file was made".to_owned());
+        }
+        match owner_refusal(folder.uid(), own.uid()) {
+            Some(reason) => Err(reason.to_owned()),
+            None => Ok(()),
+        }
+    }
+
+    /// Where the file is.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Appends `bytes` to the file.
+    ///
+    /// # Errors
+    /// The write's error, naming the file.
+    pub(crate) fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+        use std::io::Write as _;
+        self.file
+            .write_all(bytes)
+            .map_err(|error| format!("could not write {}: {error}", self.path.display()))
+    }
+}
+
+/// The folder a download goes into, made with mode 0700 when missing, or why it is refused.
+fn private_folder(dir: &Path) -> Result<std::fs::Metadata, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the updater's download folder is the guard's one write outside a \
+                          repository; see docs/safety.md, \"Updater\""
+            )]
+            let made = {
+                use std::os::unix::fs::DirBuilderExt;
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir)
+            };
+            made.map_err(|error| format!("the folder could not be made: {error}"))?;
+            std::fs::symlink_metadata(dir)
+                .map_err(|error| format!("the folder could not be read: {error}"))?
+        }
+        Err(error) => return Err(format!("the folder could not be read: {error}")),
+    };
+    if meta.file_type().is_symlink() {
+        return Err("the folder is a symbolic link".to_owned());
+    }
+    if !meta.is_dir() {
+        return Err("it is not a folder".to_owned());
+    }
+    if meta.permissions().mode() & 0o022 != 0 {
+        return Err("other users can write to the folder".to_owned());
+    }
+    Ok(meta)
+}
+
+/// Why a folder owned by `folder_uid` is refused to the user `own_uid`, if it is.
+fn owner_refusal(folder_uid: u32, own_uid: u32) -> Option<&'static str> {
+    (folder_uid != own_uid).then_some("the folder is not owned by you")
+}
+
+/// Removes a download file [`DownloadFile::create`] made, after its download failed. A file
+/// already gone is not an error.
+///
+/// # Errors
+/// The removal's error.
+pub(crate) fn discard_download(path: &Path) -> std::io::Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the updater removes only the download file it made; see docs/safety.md, \
+                  \"Updater\""
+    )]
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -897,5 +1076,105 @@ mod tests {
             std::fs::read(fx.path().join("kept.txt")).unwrap(),
             b"uncommitted work\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod download_file_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::symlink_metadata(path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    }
+
+    #[test]
+    fn a_missing_folder_is_made_private_and_the_file_is_new_and_private() {
+        let fx = rc_git_testkit::Fixture::empty_dir();
+        let dir = fx.path().join("updates/1.2.3");
+        let mut file = DownloadFile::create(&dir, "RCGit-1.2.3.zip").unwrap();
+        file.append(b"zip").unwrap();
+        let path = file.path().to_owned();
+        drop(file);
+        assert_eq!(path, dir.join("RCGit-1.2.3.zip"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"zip");
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&fx.path().join("updates")), 0o700);
+        let again = DownloadFile::create(&dir, "RCGit-1.2.3.zip").unwrap_err();
+        assert_eq!(again.path, path);
+        assert_eq!(again.reason, "it already exists");
+        assert_eq!(std::fs::read(&path).unwrap(), b"zip", "never replaced");
+        discard_download(&path).unwrap();
+        assert!(!path.exists());
+        discard_download(&path).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_is_a_link_a_file_or_open_to_others_is_refused() {
+        let fx = rc_git_testkit::Fixture::empty_dir();
+        fx.write("real/keep", b"");
+        fx.write("plain", b"");
+        fx.symlink("real", "link");
+        fx.write("open/keep", b"");
+        fx.set_mode("open", 0o777);
+        fx.write("group/keep", b"");
+        fx.set_mode("group", 0o770);
+        for (folder, why) in [
+            ("link", "the folder is a symbolic link"),
+            ("plain", "it is not a folder"),
+            ("open", "other users can write to the folder"),
+            ("group", "other users can write to the folder"),
+        ] {
+            let dir = fx.path().join(folder);
+            let refused = DownloadFile::create(&dir, "RCGit-1.0.0.zip").unwrap_err();
+            assert_eq!(
+                (refused.path, refused.reason.as_str()),
+                (dir, why),
+                "{folder}"
+            );
+        }
+        assert!(!fx.path().join("real/RCGit-1.0.0.zip").exists());
+        assert!(!fx.path().join("open/RCGit-1.0.0.zip").exists());
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_plain_file_name_is_refused() {
+        let fx = rc_git_testkit::Fixture::empty_dir();
+        for name in ["", ".", "..", "a/b", "../x", "a\0b"] {
+            let refused = DownloadFile::create(fx.path(), name).unwrap_err();
+            assert_eq!(
+                refused.reason, "the file name is not a plain name",
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_another_user_owns_is_refused() {
+        assert_eq!(owner_refusal(501, 501), None);
+        assert_eq!(
+            owner_refusal(0, 501),
+            Some("the folder is not owned by you")
+        );
+        let refused = DownloadFile::create(Path::new("/usr"), "RCGit-1.0.0.zip").unwrap_err();
+        assert_eq!(refused.path, Path::new("/usr/RCGit-1.0.0.zip"));
+        assert!(
+            refused.reason.starts_with("it could not be created"),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_debug_names_the_path_only() {
+        let fx = rc_git_testkit::Fixture::empty_dir();
+        let file = DownloadFile::create(fx.path(), "RCGit-1.0.0.zip").unwrap();
+        let printed = format!("{file:?}");
+        assert!(printed.contains("RCGit-1.0.0.zip"), "{printed}");
     }
 }

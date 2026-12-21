@@ -15,9 +15,14 @@
 //! head branch ([`delete_head_branch`]) once a backup ref in the local repository holds its
 //! commit.
 //!
-//! It reads a GitHub Actions job's log ([`read_job_log`]): the one request rc-git sends to a host
-//! other than the account's, to the address GitHub's redirect names, followed by hand once,
-//! `https://` only, without the token, and size-capped.
+//! It reads a GitHub Actions job's log ([`read_job_log`]): a request to a host other than the
+//! account's, to the address GitHub's redirect names, followed by hand once, `https://` only,
+//! without the token, and size-capped.
+//!
+//! For the updater it reads rc-git's own latest release on github.com ([`latest_release`]) and
+//! downloads its app archive into a new file ([`download_release_asset`]): token-free reads whose
+//! request types have no token field, the download following GitHub's redirect by hand once, as
+//! a job log's does, and refused past the size the release declares.
 //!
 //! No curl or serde type crosses the public API. Secrets travel as [`ApiToken`] and
 //! [`RefreshToken`], whose `Debug` is redacted and which have no `Display`.
@@ -38,6 +43,7 @@ mod mutation;
 mod oauth;
 mod pull_types;
 mod pulls;
+mod release;
 pub(super) mod repository;
 mod rerun;
 mod secret;
@@ -67,6 +73,9 @@ mod logs_tests;
 
 #[cfg(test)]
 mod delete_branch_tests;
+
+#[cfg(test)]
+mod release_tests;
 
 pub use auto_merge::{
     AutoMergeAfter, AutoMergeChange, AutoMergeDisable, AutoMergeEnable, AutoMergeOutcome,
@@ -105,6 +114,10 @@ pub use pull_types::{
     ViewerAbilities,
 };
 pub use pulls::{MAX_CHECKS, PAGE_SIZE, list_open_pull_requests, read_pull_request};
+pub use release::{
+    LatestRelease, MAX_ASSET_BYTES, ReleaseAsset, ReleaseError, ReleaseRepo,
+    download_release_asset, latest_release,
+};
 pub use repository::{PullRequestRemote, pull_request_base_ref, pull_request_remote};
 pub use rerun::{
     FailedRun, FailedRuns, MAX_RERUN_RUNS, PullRequestRerun, RerunReport, RerunRequest, RunId,

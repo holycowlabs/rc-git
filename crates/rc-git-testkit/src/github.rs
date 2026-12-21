@@ -38,6 +38,13 @@
 //! or a stall. A workflow run's read (`GET .../actions/runs/<id>`) answers as scripted too. An
 //! unscripted job, log or run read is a `404`.
 //!
+//! rc-git's own releases are served as GitHub serves them to the updater, without a token: the
+//! latest release's read (`GET .../releases/latest`) answers as scripted, and a release asset's
+//! API address (`GET .../releases/assets/<id>`, asking for `application/octet-stream`) answers a
+//! scripted redirect ([`LogsAnswer`]) to a [`StorageServer`]. Both answer only a request that
+//! carries the API headers and no `Authorization` header at all; anything else is a `400`. An
+//! unscripted release or asset is a `404`.
+//!
 //! One pull request's head branch can be scripted to be deleted ([`BranchScript`]): its read
 //! answers from the branch's state (there, changed, deleted), the read of the pull requests based
 //! on it answers as scripted, and its one delete mutation deletes, is refused, meets a branch that
@@ -278,6 +285,11 @@ struct State {
     actions: BTreeMap<String, (&'static str, String)>,
     /// The logs endpoints' answers, by their exact path under `/api/v3`.
     logs: BTreeMap<String, LogsAnswer>,
+    /// The latest release reads, by their exact path under `/api/v3`: the status line and the
+    /// body.
+    releases: BTreeMap<String, (&'static str, String)>,
+    /// The release asset addresses' answers, by their exact path under `/api/v3`.
+    assets: BTreeMap<String, LogsAnswer>,
     /// The head branch a delete acts on, when scripted.
     branch: Option<BranchState>,
     /// Run when the delete mutation arrives.
@@ -285,7 +297,8 @@ struct State {
     requests: Vec<RecordedRequest>,
 }
 
-/// What the fake's logs endpoint (`GET .../actions/jobs/<id>/logs`) answers.
+/// What the fake's logs endpoint (`GET .../actions/jobs/<id>/logs`) or a release asset's address
+/// (`GET .../releases/assets/<id>`) answers.
 #[derive(Debug, Clone)]
 pub enum LogsAnswer {
     /// A redirect: `status` (e.g. `302 Found`) with `Location: location` and no body.
@@ -659,6 +672,38 @@ impl GitHubServer {
         );
     }
 
+    /// Answers the read of `repository`'s (`owner/name`) latest release with `status` and `body`
+    /// (a JSON document) from now on.
+    pub fn script_latest_release(&self, repository: &str, status: &'static str, body: &str) {
+        self.state().releases.insert(
+            format!("/repos/{repository}/releases/latest"),
+            (status, body.to_owned()),
+        );
+    }
+
+    /// Answers the API address of release asset `asset` of `repository` as `answer` says from now
+    /// on.
+    pub fn script_release_asset(&self, repository: &str, asset: u64, answer: LogsAnswer) {
+        self.state().assets.insert(
+            format!("/repos/{repository}/releases/assets/{asset}"),
+            answer,
+        );
+    }
+
+    /// How many requests arrived at the latest release's read of `repository`.
+    #[must_use]
+    pub fn release_reads(&self, repository: &str) -> usize {
+        self.requests_to(&format!("/api/v3/repos/{repository}/releases/latest"))
+    }
+
+    /// How many requests arrived at the API address of release asset `asset` of `repository`.
+    #[must_use]
+    pub fn asset_requests(&self, repository: &str, asset: u64) -> usize {
+        self.requests_to(&format!(
+            "/api/v3/repos/{repository}/releases/assets/{asset}"
+        ))
+    }
+
     /// How many requests arrived at job `job`'s read of `repository`.
     #[must_use]
     pub fn job_reads(&self, repository: &str, job: u64) -> usize {
@@ -855,6 +900,7 @@ fn serve(stream: TcpStream, port: u16, state: &Mutex<State>, stop: &AtomicBool) 
         },
         ("GET", target) if target.ends_with(".git/info/refs") => git_challenge(),
         ("GET", target) if is_actions_read(target) => actions_read(&request, target, state),
+        ("GET", target) if is_release_read(target) => release_read(&request, target, state),
         (method, target) if method == "GET" && target.starts_with("/api/v3/repos/") => {
             repository(&request, target, state)
         }
@@ -1485,6 +1531,55 @@ fn actions_read(request: &RecordedRequest, target: &str, state: &Mutex<State>) -
     }
 }
 
+/// Whether `target` is a latest release's read or a release asset's API address:
+/// `/api/v3/repos/<owner>/<name>/releases/latest` or `.../releases/assets/<id>`.
+fn is_release_read(target: &str) -> bool {
+    let Some(rest) = target.strip_prefix("/api/v3/repos/") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts.as_slice() {
+        [_, _, "releases", "latest"] => true,
+        [_, _, "releases", "assets", id] => {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// The answer to a latest release's read or a release asset's address: only with the API headers
+/// (`application/octet-stream` for an asset) and no `Authorization` header, and only as scripted
+/// for exactly that path; anything else scripted nowhere is a `404`.
+fn release_read(request: &RecordedRequest, target: &str, state: &Mutex<State>) -> Answer {
+    let path = target.trim_start_matches("/api/v3");
+    let accept = if path.contains("/releases/assets/") {
+        "application/octet-stream"
+    } else {
+        "application/vnd.github+json"
+    };
+    if request.header("accept") != Some(accept)
+        || request.header("x-github-api-version") != Some(API_VERSION)
+        || request.header("user-agent").is_none_or(str::is_empty)
+        || request.header("authorization").is_some()
+    {
+        return bad_request("a release read carries the API headers and no token");
+    }
+    let state = lock(state);
+    if let Some((status, body)) = state.releases.get(path) {
+        return json(status, body.clone());
+    }
+    match state.assets.get(path) {
+        Some(LogsAnswer::Redirect { status, location }) => Answer {
+            status,
+            headers: vec![("Location".to_owned(), location.clone())],
+            body: Vec::new(),
+            streamed: false,
+        },
+        Some(LogsAnswer::Answer { status, body }) => json(status, body.clone()),
+        None => not_found(),
+    }
+}
+
 fn repository(request: &RecordedRequest, target: &str, state: &Mutex<State>) -> Answer {
     let state = lock(state);
     if authorized(request, &state, "application/vnd.github+json").is_none() {
@@ -1532,6 +1627,14 @@ pub enum StorageBehaviour {
     },
     /// Holds the connection open without answering until the server stops.
     Stall,
+    /// `200 OK` declaring `length` bytes (`Content-Length`), sends `body` (fewer), then holds the
+    /// connection open until the server stops: a download caught partway.
+    PartThenStall {
+        /// The bytes sent.
+        body: Vec<u8>,
+        /// The length declared.
+        length: usize,
+    },
 }
 
 #[derive(Debug)]
@@ -1670,6 +1773,15 @@ fn serve_storage(stream: TcpStream, state: &Mutex<StorageState>, stop: &AtomicBo
             streamed: false,
         },
         StorageBehaviour::Stall => {
+            stall(stop);
+            return;
+        }
+        StorageBehaviour::PartThenStall { body, length } => {
+            let mut writer = stream;
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+            drop(writer.write_all(head.as_bytes()));
+            drop(writer.write_all(&body));
+            drop(writer.flush());
             stall(stop);
             return;
         }

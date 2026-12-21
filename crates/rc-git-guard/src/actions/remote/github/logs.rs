@@ -18,7 +18,7 @@
 //!    GitHub answers `302 Found` with the log's address in `Location`, a link it says expires
 //!    after a minute. This is the only call whose redirect rc-git reads
 //!    (`Session::job_log_location`); curl follows none.
-//! 3. **The one hop.** The address must pass [`LogDownloadUrl::parse`] (`super::download`):
+//! 3. **The one hop.** The address must pass [`DownloadUrl::parse`] (`super::download`):
 //!    `https://`, a public DNS name, no userinfo, no IP literal, nothing that is not printable
 //!    ASCII, at most 4096 bytes. Then one `GET` goes there ([`download`]), with no token and no
 //!    GitHub API header (the request type has no token field), following no redirect, asking for
@@ -45,7 +45,7 @@ use rc_git_core::Oid;
 use serde_json::Value;
 
 use super::api::Session;
-use super::download::LogDownloadUrl;
+use super::download::DownloadUrl;
 use super::host::{GitHubHost, PLAIN_HTTP};
 use super::http::{DownloadRequest, Downloaded, download};
 use super::rerun::RunId;
@@ -224,7 +224,7 @@ pub fn read_job_log(request: JobLogRequest<'_>, cancel: &Cancel) -> Result<JobLo
     let location = session
         .job_log_location(OP, request.target, request.job, cancel)
         .map_err(JobLogError::Failed)?;
-    let url = LogDownloadUrl::parse(location.text(), PLAIN_HTTP).map_err(|refused| {
+    let url = DownloadUrl::parse(location.text(), PLAIN_HTTP).map_err(|refused| {
         JobLogError::Failed(GitHubError::LogDownloadRefused {
             host: refused
                 .host
@@ -262,11 +262,7 @@ pub fn read_job_log(request: JobLogRequest<'_>, cancel: &Cancel) -> Result<JobLo
 ///
 /// # Errors
 /// What [`download`] returns for either request.
-fn download_log(
-    op: &'static str,
-    url: &LogDownloadUrl,
-    cancel: &Cancel,
-) -> GitHubResult<Downloaded> {
+fn download_log(op: &'static str, url: &DownloadUrl, cancel: &Cancel) -> GitHubResult<Downloaded> {
     let request = |tail| DownloadRequest {
         op,
         url: url.clone(),
