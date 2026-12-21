@@ -531,7 +531,8 @@ impl RefListView {
             element = element.child(div().w(style::ICON_SIZE).flex_none());
         }
         if let Some(glyph) = look.glyph {
-            let tint = glyph_tint(glyph, theme);
+            let fork = style::ForkLayout::on(cx) && !self.picker;
+            let tint = glyph_tint(glyph, head, fork, theme);
             element = element.child(
                 Icon::new(icon(glyph))
                     .size(style::ICON_SIZE)
@@ -604,7 +605,14 @@ fn heading_look(
     }
 }
 
-fn glyph_tint(glyph: Glyph, theme: &gpui_component::Theme) -> gpui::Hsla {
+fn glyph_tint(glyph: Glyph, head: bool, fork: bool, theme: &gpui_component::Theme) -> gpui::Hsla {
+    if fork && glyph != Glyph::Warning {
+        return if head {
+            crate::theme::selection_fill(theme)
+        } else {
+            theme.muted_foreground
+        };
+    }
     if let Glyph::Ref(kind) = glyph {
         ref_tint(kind, theme)
     } else if is_accented(glyph) {
@@ -859,6 +867,36 @@ mod tests {
         assert_eq!(
             heading_look(false, tertiary, secondary),
             (style::TEXT_CAPTION, FontWeight::MEDIUM, tertiary)
+        );
+    }
+
+    #[test]
+    fn fork_ref_glyphs_are_grey_but_the_head_branch() {
+        let theme = gpui_component::Theme::default();
+        let grey = theme.muted_foreground;
+        for kind in [
+            RefKind::LocalBranch,
+            RefKind::RemoteBranch,
+            RefKind::Tag,
+            RefKind::Other,
+        ] {
+            assert_eq!(glyph_tint(Glyph::Ref(kind), false, true, &theme), grey);
+        }
+        assert_eq!(
+            glyph_tint(Glyph::Entry(EntryKind::Tree), false, true, &theme),
+            grey
+        );
+        assert_eq!(
+            glyph_tint(Glyph::Ref(RefKind::LocalBranch), true, true, &theme),
+            crate::theme::selection_fill(&theme)
+        );
+        assert_eq!(
+            glyph_tint(Glyph::Warning, false, true, &theme),
+            theme.warning
+        );
+        assert_eq!(
+            glyph_tint(Glyph::Ref(RefKind::Tag), false, false, &theme),
+            ref_tint(RefKind::Tag, &theme)
         );
     }
 }
