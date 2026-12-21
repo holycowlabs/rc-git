@@ -8,6 +8,11 @@ use std::collections::HashMap;
 /// `scripts/check.sh` fails when this and the script's `RELEASE_BUNDLE_ID` differ.
 pub const RELEASE_BUNDLE_IDENTIFIER: &str = "com.timeturnback.rcgit";
 
+/// The Apple Developer team whose Developer ID signs every release. The updater installs only
+/// a bundle this team signed, and `scripts/sign-release.sh` signs only as this team, reading
+/// it from this line. Empty until the team exists: the updater then installs nothing.
+pub const RELEASE_TEAM_ID: &str = "";
+
 /// The bundle identifier of a dev build (`scripts/build-app.sh` with no `--release`), so a dev
 /// bundle and a released copy keep separate tabs and settings. The CLI is built from the
 /// checkout too, so it reads and writes the GitHub accounts in this domain and shares them

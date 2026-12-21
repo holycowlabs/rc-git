@@ -62,6 +62,7 @@ pub mod recent_repositories;
 pub mod ref_filter;
 pub mod ref_menu;
 pub mod ref_tree;
+pub mod release_install;
 pub mod repo_path;
 pub mod repository;
 pub mod repository_actions;
