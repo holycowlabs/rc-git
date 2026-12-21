@@ -27,6 +27,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, the selected row in History and in the Changes file list is blue
   with white text while that list has the keyboard, and turns grey when you click elsewhere, as
   in Finder and Mail.
+- With View ▸ Fork Layout on, the toolbar's Pull and Push keep their labels and show the
+  commit count in a small blue badge instead ("Pull 1 Commit" no longer widens the button), so
+  the repository title stays put. Back to Default Branch and Sync are labeled "Default" and
+  "Sync" there too.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

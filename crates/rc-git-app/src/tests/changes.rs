@@ -1113,6 +1113,40 @@ fn the_fork_bar_replaces_the_mode_switch_and_navigation_until_turned_off(cx: &mu
 }
 
 #[gpui::test]
+fn the_fork_bar_puts_the_push_count_in_a_badge(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let sync = opened.sync(cx);
+    wait_until(cx, |cx| {
+        let sync = sync.clone();
+        cx.read(|cx| sync.read(cx).remote_status().is_some())
+    });
+    let mut visual = fork_layout(&opened, true, cx);
+    assert!(
+        visual.debug_bounds("count-badge").is_none(),
+        "nothing to push"
+    );
+    opened.actions.state().upstream = Some(UpstreamStatus {
+        ahead: 3,
+        ..upstream()
+    });
+    cx.update(|cx| sync.update(cx, SyncModel::refresh_status).detach());
+    wait_until(cx, |cx| {
+        let sync = sync.clone();
+        cx.read(|cx| {
+            sync.read(cx)
+                .remote_status()
+                .is_some_and(|status| status.ahead == 3)
+        })
+    });
+    let mut visual = fork_layout(&opened, true, cx);
+    let badge = visual
+        .debug_bounds("count-badge")
+        .unwrap_or_else(|| panic!("the push count shows in a badge"));
+    let push = visual.debug_bounds("fork-push").unwrap();
+    assert!(push.contains(&badge.center()), "the badge sits in Push");
+}
+
+#[gpui::test]
 fn the_fork_bar_fetch_runs_the_guarded_fetch_the_menu_runs(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let sync = opened.sync(cx);

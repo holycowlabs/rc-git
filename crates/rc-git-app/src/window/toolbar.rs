@@ -69,7 +69,7 @@ impl RepoWindow {
             .child(modes)
             .child(self.all_branches_button(cx))
             .child(div().flex_1())
-            .child(self.sync_controls(cx))
+            .child(self.sync_controls(false, cx))
             .into_any_element()
     }
 
@@ -110,7 +110,7 @@ impl RepoWindow {
             .child(self.fork_title(cx))
             .child(div().flex_1())
             .child(self.new_branch_button(cx))
-            .child(self.sync_controls(cx))
+            .child(self.sync_controls(true, cx))
     }
 
     fn fork_buttons(&self, cx: &gpui::App) -> [BarButton; 4] {
@@ -290,7 +290,8 @@ impl RepoWindow {
             )
     }
 
-    fn sync_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Back to Default and Sync; `labeled` names them, as the Fork bar labels every button.
+    fn sync_controls(&self, labeled: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let availability = self.sync_availability(cx);
         let (tooltip, default_title, busy) = match &self.sync {
             Some(sync) => {
@@ -314,6 +315,7 @@ impl RepoWindow {
                     .small()
                     .ghost()
                     .icon(Icon::new(icon(Glyph::BackToDefault)))
+                    .when(labeled, |button| button.label("Default"))
                     .tooltip(back_to_default_tooltip(&default_title))
                     .disabled(!can_back)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -329,6 +331,7 @@ impl RepoWindow {
                     } else {
                         Glyph::Sync
                     })))
+                    .when(labeled, |button| button.label("Sync"))
                     .tooltip(tooltip)
                     .disabled(!sync_enabled)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -350,14 +353,34 @@ fn fork_button(button: BarButton, cx: &mut Context<RepoWindow>) -> impl IntoElem
         BarAction::Stash => ("fork-stash", Glyph::Stash),
     };
     let action = button.action;
+    let badge = (button.count > 0).then(|| count_badge(button.count, cx.theme()));
     Button::new(id)
         .debug_selector(move || id.to_owned())
         .small()
         .ghost()
         .icon(Icon::new(icon(glyph)))
         .label(button.label)
+        .children(badge)
+        .tooltip(button.tooltip)
         .disabled(!button.enabled)
         .on_click(cx.listener(move |this, _, _, cx| this.fork_action(action, cx)))
+}
+
+fn count_badge(count: usize, theme: &gpui_component::Theme) -> impl IntoElement + use<> {
+    div()
+        .debug_selector(|| "count-badge".to_owned())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(style::COUNT_BADGE_HEIGHT)
+        .min_w(style::COUNT_BADGE_HEIGHT)
+        .px(style::COUNT_BADGE_INSET)
+        .rounded_full()
+        .bg(crate::theme::selection_fill(theme))
+        .text_size(style::TEXT_COUNT_BADGE)
+        .font_weight(FontWeight::BOLD)
+        .text_color(gpui::white())
+        .child(SharedString::from(count.to_string()))
 }
 
 /// The version the bundle was stamped with, right of the traffic lights

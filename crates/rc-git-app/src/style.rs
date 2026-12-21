@@ -237,6 +237,12 @@ pub const TICK_RADIUS: Pixels = px(4.);
 pub const BADGE_RADIUS: Pixels = px(4.);
 /// How strongly a ref badge's color tints its fill.
 pub const BADGE_TINT: f32 = 0.18;
+/// The height of the Fork toolbar's commit count badge after Pull and Push; it is a capsule.
+pub const COUNT_BADGE_HEIGHT: Rems = zoomed(13.);
+/// The space either side of the count in [`COUNT_BADGE_HEIGHT`]'s badge.
+pub const COUNT_BADGE_INSET: Pixels = px(3.);
+/// The count in [`COUNT_BADGE_HEIGHT`]'s badge.
+pub const TEXT_COUNT_BADGE: Rems = zoomed(9.);
 /// A History badge's height in the Fork layout (ref, count or file type), under the 20 pt row
 /// so stacked badges keep apart.
 pub const FORK_BADGE_HEIGHT: Rems = zoomed(14.);

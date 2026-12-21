@@ -26,8 +26,12 @@ pub enum BarAction {
 pub struct BarButton {
     /// What a click asks for.
     pub action: BarAction,
-    /// The label under the icon: Pull and Push carry the last status's counts.
-    pub label: String,
+    /// The label beside the icon; it never changes, so the bar keeps its width.
+    pub label: &'static str,
+    /// The badge after the label: commits to pull or push from the last status; 0 hides it.
+    pub count: usize,
+    /// The tooltip, which spells the count out ("Pull 3 Commits").
+    pub tooltip: String,
     /// Whether a click runs now.
     pub enabled: bool,
 }
@@ -41,25 +45,34 @@ pub fn leading_buttons(
     can_stash: bool,
 ) -> [BarButton; 4] {
     let can = |pick: fn(&SyncAvailability) -> bool| availability.is_some_and(pick);
+    let (ahead, behind) = status.map_or((0, 0), |status| (status.ahead, status.behind));
     [
         BarButton {
             action: BarAction::Fetch,
-            label: "Fetch".to_owned(),
+            label: "Fetch",
+            count: 0,
+            tooltip: "Fetch".to_owned(),
             enabled: can(|a| a.can_fetch),
         },
         BarButton {
             action: BarAction::Pull,
-            label: pull_title(status),
+            label: "Pull",
+            count: behind,
+            tooltip: pull_title(status),
             enabled: can(|a| a.can_pull),
         },
         BarButton {
             action: BarAction::Push,
-            label: push_title(status),
+            label: "Push",
+            count: ahead,
+            tooltip: push_title(status),
             enabled: can(|a| a.can_push),
         },
         BarButton {
             action: BarAction::Stash,
-            label: "Stash".to_owned(),
+            label: "Stash",
+            count: 0,
+            tooltip: "Stash".to_owned(),
             enabled: can_stash,
         },
     ]

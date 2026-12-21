@@ -63,10 +63,19 @@ fn the_remote_buttons_follow_the_sync_availability_and_stash_the_commit_box() {
             (BarAction::Stash, true),
         ]
     );
-    let labels: Vec<_> = buttons.iter().map(|button| button.label.as_str()).collect();
+    let labels: Vec<_> = buttons
+        .iter()
+        .map(|button| (button.label, button.count, button.tooltip.as_str()))
+        .collect();
     assert_eq!(
         labels,
-        ["Fetch", "Pull 3 Commits", "Push 2 Commits", "Stash"]
+        [
+            ("Fetch", 0, "Fetch"),
+            ("Pull", 3, "Pull 3 Commits"),
+            ("Push", 2, "Push 2 Commits"),
+            ("Stash", 0, "Stash"),
+        ],
+        "fixed labels, so the bar keeps its width; the counts go to a badge"
     );
 }
 
@@ -74,8 +83,14 @@ fn the_remote_buttons_follow_the_sync_availability_and_stash_the_commit_box() {
 fn without_a_sync_model_only_stash_can_run() {
     let buttons = leading_buttons(None, None, false);
     assert!(buttons.iter().all(|button| !button.enabled));
-    let labels: Vec<_> = buttons.iter().map(|button| button.label.as_str()).collect();
-    assert_eq!(labels, ["Fetch", "Pull", "Push", "Stash"]);
+    let labels: Vec<_> = buttons
+        .iter()
+        .map(|button| (button.label, button.count))
+        .collect();
+    assert_eq!(
+        labels,
+        [("Fetch", 0), ("Pull", 0), ("Push", 0), ("Stash", 0)]
+    );
     assert!(leading_buttons(None, None, true)[3].enabled);
 }
 
