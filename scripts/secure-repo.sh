@@ -39,8 +39,7 @@ fi
 ADMIN_ROLE=5
 CREATE_RULESET="release tags: create"
 FROZEN_RULESET="release tags: frozen"
-# The rules the master ruleset must hold. A release signs what master holds, so nothing may land
-# there except through a pull request that passed CI, and its history may not be rewritten.
+# The rules the master ruleset must hold; the master check below says why.
 MASTER_RULES=(deletion non_fast_forward pull_request required_linear_history required_status_checks)
 
 drift=0
@@ -114,7 +113,8 @@ fi
 check_ruleset "$CREATE_RULESET" creation "RepositoryRole:$ADMIN_ROLE:always"
 check_ruleset "$FROZEN_RULESET" "deletion,non_fast_forward,update" ""
 report "immutable releases" "$(gh api "repos/$repo/immutable-releases" --jq .enabled)" true
-# A release signs what master holds, so nobody, admins included, may land on master around it.
+# A release signs what master holds, so nobody, admins included, may land on master except
+# through a pull request that passed CI, or rewrite its history.
 # Prints the ruleset's enforcement, its bypass actor count and the MASTER_RULES it lacks; prints
 # nothing when GitHub cannot be read, which report counts as drift.
 master_state() {
