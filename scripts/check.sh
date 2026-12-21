@@ -87,6 +87,16 @@ if [[ -n "$(git ls-files '*.entitlements' '*.entitlements.plist')" ]]; then
   echo "error: the repository holds an entitlements file; a release must carry none" >&2
   exit 1
 fi
+step "no secrets in workflows"
+# Release signing keys never go to GitHub: an Actions secret is readable by any workflow a
+# repo admin's token can push and approve (docs/solutions/architecture-patterns/
+# ci-signing-secret-reachable-by-stolen-admin-token.md). The workflows use the run's own
+# github.token and nothing else.
+if grep -rnE 'secrets[.[]' .github/workflows; then
+  echo 'error: a workflow reads an Actions secret; release keys stay off GitHub' \
+    '(docs/safety.md, "Release signing")' >&2
+  exit 1
+fi
 step "github actions"
 actionlint
 zizmor --offline .github
