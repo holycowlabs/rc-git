@@ -118,7 +118,7 @@ impl PullRequestSection {
             .py(style::BAR_PADDING)
             .border_t(style::HAIRLINE)
             .border_color(theme.border)
-            .cursor_pointer()
+            .map(|row| crate::theme::row_cursor(row, style::ForkLayout::on(cx)))
             .text_size(style::TEXT_CAPTION)
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
@@ -147,7 +147,7 @@ impl PullRequestSection {
             .gap(style::ROW_GAP)
             .px(style::MARGIN)
             .py(px(4.))
-            .cursor_pointer()
+            .map(|row| crate::theme::row_cursor(row, style::ForkLayout::on(cx)))
             .map(|row| crate::theme::row_hover(row, style::ForkLayout::on(cx), theme.list_hover))
             .child(
                 div()

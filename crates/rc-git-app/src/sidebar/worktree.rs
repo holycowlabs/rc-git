@@ -146,7 +146,7 @@ pub fn render_shortcuts(
                 mode.as_str()
             )))
             .px(style::ROW_GAP)
-            .cursor_pointer()
+            .map(|row| crate::theme::row_cursor(row, fork))
             .rounded(style::RADIUS)
             .map(|row| crate::theme::row_hover(row, fork, hover))
             .when(shortcut.active, |row| row.bg(active))

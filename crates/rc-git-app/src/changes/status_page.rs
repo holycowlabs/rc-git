@@ -110,7 +110,6 @@ impl StatusPage {
             .gap(style::ROW_GAP)
             .h(style::FORK_ROW_HEIGHT)
             .px(style::MARGIN)
-            .cursor_pointer()
             .map(|row| crate::theme::row_hover(row, true, hover))
             .child(
                 Icon::new(icon(glyph))

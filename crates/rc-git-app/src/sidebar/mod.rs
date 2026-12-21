@@ -216,6 +216,7 @@ impl Sidebar {
         let banner = self.banner(cx);
         let theme = cx.theme();
         let pickable = self.mode == ContentMode::Files;
+        let fork = style::ForkLayout::on(cx);
         let glyph = banner_glyph(banner.symbol);
         div()
             .id("ref-banner")
@@ -259,7 +260,7 @@ impl Sidebar {
                     }),
             )
             .when(pickable, |row| {
-                row.cursor_pointer()
+                crate::theme::row_cursor(row, fork)
                     .hover(|style| style.bg(theme.list_hover))
                     .child(
                         Icon::new(icon(Glyph::Disclosure))
