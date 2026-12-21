@@ -25,6 +25,7 @@ use rc_git_kit::history_text::{
 };
 use rc_git_kit::layout_policy::HistoryColumns;
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
+use rc_git_kit::uncommitted_row;
 
 use super::search::SearchControls;
 use super::{HistoryEvent, HistoryPane, graph};
@@ -331,7 +332,8 @@ impl HistoryPane {
                 .child(text)
                 .into_any_element();
         }
-        let count = self.displayed(cx).len();
+        let extra = usize::from(self.uncommitted_count(cx).is_some());
+        let count = self.displayed(cx).len() + extra;
         let header = self.render_column_header(cx);
         let list = div()
             .id("commit-list")
@@ -345,11 +347,21 @@ impl HistoryPane {
                     count,
                     cx.processor(|this, range: Range<usize>, _window, cx| {
                         this.built_rows.set(this.built_rows.get() + range.len());
-                        this.page_if_near_end(range.end, cx);
+                        let uncommitted = this.uncommitted_count(cx);
+                        let extra = usize::from(uncommitted.is_some());
+                        this.page_if_near_end(range.end.saturating_sub(extra), cx);
                         let columns = this.columns.current();
                         let mut rows = Vec::with_capacity(range.len());
                         for index in range {
-                            rows.push(this.render_row(index, columns, cx));
+                            match (index.checked_sub(extra), &uncommitted) {
+                                (Some(commit), _) => {
+                                    rows.push(this.render_row(commit, extra > 0, columns, cx));
+                                }
+                                (None, Some(_)) => {
+                                    rows.push(this.render_uncommitted_row(cx));
+                                }
+                                (None, None) => {}
+                            }
                         }
                         rows
                     }),
@@ -380,25 +392,38 @@ impl HistoryPane {
             "down" => 1,
             _ => return,
         };
+        let extra = usize::from(self.uncommitted_count(cx).is_some());
         let displayed = self.displayed(cx);
-        let current = self
-            .model
-            .read(cx)
-            .diff_commit()
-            .and_then(|open| displayed.iter().position(|commit| commit.oid == open.oid));
+        let current = if self.worktree_open() && extra > 0 {
+            Some(0)
+        } else {
+            self.model
+                .read(cx)
+                .diff_commit()
+                .and_then(|open| displayed.iter().position(|commit| commit.oid == open.oid))
+                .map(|index| index + extra)
+        };
         let next = match current {
-            Some(index) => index.checked_add_signed(step),
+            Some(row) => row.checked_add_signed(step),
             None => Some(0),
         };
-        let Some(commit) = next.and_then(|index| displayed.get(index)).cloned() else {
+        let Some(next) = next else {
             return;
         };
-        if let Some(index) = next {
-            self.list_scroll
-                .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
-        }
+        let commit = match next.checked_sub(extra) {
+            Some(index) => match displayed.get(index) {
+                Some(commit) => Some(commit.clone()),
+                None => return,
+            },
+            None => None,
+        };
+        self.list_scroll
+            .scroll_to_item(next, gpui::ScrollStrategy::Nearest);
         cx.stop_propagation();
-        self.select_commit(commit, cx);
+        match commit {
+            Some(commit) => self.select_commit(commit, cx),
+            None => self.open_worktree(cx),
+        }
     }
 
     /// Opens and scrolls to the loaded row of `oid`; nothing when it is not loaded yet.
@@ -408,8 +433,9 @@ impl HistoryPane {
             return;
         };
         let commit = displayed[index].clone();
+        let extra = usize::from(self.uncommitted_count(cx).is_some());
         self.list_scroll
-            .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+            .scroll_to_item(index + extra, gpui::ScrollStrategy::Nearest);
         self.select_commit(commit, cx);
     }
 
@@ -421,9 +447,72 @@ impl HistoryPane {
         self.select_commit(commit.clone(), cx);
     }
 
+    /// The Uncommitted Changes row over `HEAD`'s commit: a ring in `HEAD`'s lane and the
+    /// label, its other columns empty. A click opens the working tree's files in the detail.
+    fn render_uncommitted_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let model = self.model.read(cx);
+        let graph_row = model
+            .graph_rows()
+            .first()
+            .map(|head| uncommitted_row::graph_rows(head).0);
+        let width = graph::width(model.graph_max_lane_count());
+        let selected = self.worktree_open();
+        let types = self.uncommitted_types(cx);
+        let theme = cx.theme();
+        let label = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(style::FORK_BADGE_TITLE_GAP)
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(style::TEXT_BODY)
+                    .text_color(theme.foreground)
+                    .child(uncommitted_row::TITLE),
+            )
+            .children(
+                types
+                    .chips
+                    .into_iter()
+                    .map(|(kind, files)| type_chip(format!("{kind} {files}"), theme)),
+            )
+            .when(types.more > 0, |label| {
+                label.child(type_chip(format!("+{} more", types.more), theme))
+            });
+        div()
+            .id("uncommitted-row")
+            .flex()
+            .items_center()
+            .gap(style::ROW_GAP)
+            .w_full()
+            .h(style::row_height(style::LIST_ROW_HEIGHT, cx))
+            .pr(style::MARGIN)
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .when(selected, |row| row.bg(theme.list_active))
+            .when(!selected, |row| {
+                row.hover(|style| style.bg(theme.list_hover))
+            })
+            .map(|row| match graph_row {
+                Some(graph_row) => row.child(graph::hollow_cell(graph_row, width)),
+                None => row.pl(style::MARGIN),
+            })
+            .child(label)
+            .on_click(cx.listener(|this, _, window, cx| {
+                window.focus(&this.list_focus, cx);
+                this.open_worktree(cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Commit `index`'s row; `joined` draws the line up to the Uncommitted Changes row above.
     fn render_row(
         &self,
         index: usize,
+        joined: bool,
         columns: HistoryColumns,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -432,7 +521,13 @@ impl HistoryPane {
         };
         let model = self.model.read(cx);
         let selected = model.diff_commit().map(|open| open.oid) == Some(commit.oid);
-        let graph_row = model.graph_rows().get(index).cloned();
+        let graph_row = model.graph_rows().get(index).map(|row| {
+            if joined && index == 0 {
+                uncommitted_row::graph_rows(row).1
+            } else {
+                row.clone()
+            }
+        });
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let time = listed_time(&commit, model.search_filter());
@@ -521,6 +616,21 @@ pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+}
+
+fn type_chip(text: String, theme: &gpui_component::Theme) -> gpui::Div {
+    div()
+        .debug_selector(|| "type-chip".to_owned())
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(style::FORK_BADGE_HEIGHT)
+        .px(style::FORK_BADGE_INSET)
+        .rounded(style::FORK_BADGE_RADIUS)
+        .bg(theme.muted)
+        .text_size(style::TEXT_FORK_BADGE)
+        .text_color(theme.muted_foreground)
+        .child(SharedString::from(text))
 }
 
 fn ref_badge(badge: &RefBadge, theme: &gpui_component::Theme) -> impl IntoElement + use<> {

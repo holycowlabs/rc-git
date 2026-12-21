@@ -224,6 +224,17 @@ pub const TICK_RADIUS: Pixels = px(4.);
 pub const BADGE_RADIUS: Pixels = px(4.);
 /// How strongly a ref badge's color tints its fill.
 pub const BADGE_TINT: f32 = 0.18;
+/// A History badge's height in the Fork layout (ref, count or file type), under the 20 pt row
+/// so stacked badges keep apart.
+pub const FORK_BADGE_HEIGHT: Rems = zoomed(14.);
+/// A History badge's text in the Fork layout.
+pub const TEXT_FORK_BADGE: Rems = zoomed(11.);
+/// A History badge's corner radius in the Fork layout.
+pub const FORK_BADGE_RADIUS: Pixels = px(3.);
+/// The side padding inside a History badge in the Fork layout.
+pub const FORK_BADGE_INSET: Pixels = px(5.);
+/// The gap between a History title and the badges beside it in the Fork layout.
+pub const FORK_BADGE_TITLE_GAP: Pixels = px(7.);
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
 /// The side of a status letter's colored square in the Fork layout.

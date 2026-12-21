@@ -16,6 +16,7 @@ mod pull_requests;
 mod release_update;
 mod shell;
 mod support;
+mod uncommitted_row;
 mod update;
 mod update_ink;
 mod viewer;

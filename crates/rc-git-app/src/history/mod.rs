@@ -34,12 +34,18 @@ use gpui_component::input::InputEvent;
 use gpui_component::resizable::{resizable_panel, v_resizable};
 use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{CommitSummary, TreeChange};
+use rc_git_kit::back_forward::ContentMode;
+use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, ChangeNode, nodes, visible_rows};
+use rc_git_kit::changes::{ChangesEvent, ChangesModel, ChangesState, WorktreeDiffState};
+use rc_git_kit::changes_view::{diff_path, diff_placeholder};
 use rc_git_kit::history_text::wants_next_page;
 use rc_git_kit::models::FileDiffState;
 use rc_git_kit::platform::stores::{ChangeGroupingStore, SharedSettings};
 use rc_git_kit::ref_filter::{filter_is_empty, revision};
+use rc_git_kit::uncommitted_row::{self, RowInputs};
+use rc_git_kit::worktree_status::LocalChanges;
 
 use crate::diff::{DiffContent, DiffView};
 use crate::log;
@@ -145,6 +151,14 @@ impl FileList {
     }
 }
 
+/// The window's change list, whose last scan the Uncommitted Changes row reads.
+struct WorktreeRow {
+    changes: Entity<ChangesModel>,
+    /// Whether the detail shows the row's files rather than a commit's.
+    open: bool,
+    _subscription: Subscription,
+}
+
 /// The History pane of one window.
 pub struct HistoryPane {
     model: Entity<BrowserModel>,
@@ -170,6 +184,11 @@ pub struct HistoryPane {
     /// Commit rows handed to the list since creation: the "build only what is on screen"
     /// budget.
     built_rows: Rc<Cell<usize>>,
+    /// The Uncommitted Changes row, once the window hands the pane its change list.
+    worktree: Option<WorktreeRow>,
+    /// The pane the window shows now. The change list is shared with Changes, so the row picks
+    /// a file for it only while History is the one on screen.
+    window_mode: ContentMode,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -221,6 +240,8 @@ impl HistoryPane {
             detail_can_go_back: false,
             pull_requests_linked: false,
             built_rows: Rc::default(),
+            worktree: None,
+            window_mode: ContentMode::Files,
             _subscriptions: subscriptions,
         };
         pane.detail_changed(cx);
@@ -244,7 +265,12 @@ impl HistoryPane {
     /// Whether the pane draws only the diff now: expanded, with a commit open to show one.
     #[must_use]
     pub fn fills_with_diff(&self, cx: &gpui::App) -> bool {
-        self.diff_expanded && *self.model.read(cx).commit_detail() != CommitDetailState::Empty
+        self.diff_expanded && self.detail_open(cx)
+    }
+
+    /// Whether the detail shows anything: an open commit, or the Uncommitted Changes row.
+    fn detail_open(&self, cx: &gpui::App) -> bool {
+        self.worktree_open() || *self.model.read(cx).commit_detail() != CommitDetailState::Empty
     }
 
     /// Whether the detail's Back button shows: stepping back returns to another commit.
@@ -340,6 +366,21 @@ impl HistoryPane {
             .collect()
     }
 
+    /// Whether the detail shows the Uncommitted Changes row's files.
+    pub(crate) fn worktree_open(&self) -> bool {
+        self.worktree.as_ref().is_some_and(|row| row.open)
+    }
+
+    fn set_worktree_open(&mut self, open: bool) {
+        if let Some(row) = &mut self.worktree {
+            row.open = open;
+        }
+    }
+
+    fn changes(&self) -> Option<&Entity<ChangesModel>> {
+        self.worktree.as_ref().map(|row| &row.changes)
+    }
+
     /// The split sizes as saved, for tests.
     #[cfg(test)]
     pub(crate) fn saved_splits(&self) -> (Option<f64>, Option<f64>, Option<f64>) {
@@ -356,7 +397,7 @@ impl HistoryPane {
         match event {
             BrowserEvent::DiffChanged => self.detail_changed(cx),
             BrowserEvent::SearchChanged => self.search_changed(window, cx),
-            BrowserEvent::HistoryChanged => cx.notify(),
+            BrowserEvent::HistoryChanged => self.worktree_changed(cx),
             BrowserEvent::HistoryRevealed(oid) => self.reveal_commit(*oid, cx),
             BrowserEvent::RefsChanged
             | BrowserEvent::RootChanged
@@ -367,9 +408,16 @@ impl HistoryPane {
         }
     }
 
-    /// Follows the model's commit detail: the file list, and the diff when it changed.
+    /// Follows the model's commit detail: the file list, and the diff when it changed. A
+    /// commit opened from anywhere closes the Uncommitted Changes detail.
     fn detail_changed(&mut self, cx: &mut Context<Self>) {
         let model = self.model.read(cx);
+        if *model.commit_detail() != CommitDetailState::Empty {
+            self.set_worktree_open(false);
+        }
+        if self.worktree_open() {
+            return;
+        }
         self.files.set_changes(model.commit_changes());
         let state = model.file_diff().clone();
         let content = diff_content(&state, model.commit_detail(), model.commit_changes().len());
@@ -391,7 +439,7 @@ impl HistoryPane {
                 self.search.clear(window, cx);
             }
         }
-        cx.notify();
+        self.worktree_changed(cx);
     }
 
     fn query_event(
@@ -485,6 +533,175 @@ impl HistoryPane {
         });
     }
 
+    /// Reads the window's change list for the Uncommitted Changes row.
+    pub fn set_changes(&mut self, changes: Entity<ChangesModel>, cx: &mut Context<Self>) {
+        let subscription =
+            cx.subscribe(&changes, |this, _, event: &ChangesEvent, cx| match event {
+                ChangesEvent::StatusChanged
+                | ChangesEvent::DiffChanged
+                | ChangesEvent::GroupingChanged => this.worktree_changed(cx),
+                ChangesEvent::TicksChanged
+                | ChangesEvent::StashChanged
+                | ChangesEvent::Error(_) => {}
+            });
+        self.worktree = Some(WorktreeRow {
+            changes,
+            open: false,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Tells the pane which pane the window shows; coming back to History picks a file again if
+    /// the open row's pick went away meanwhile.
+    pub fn set_window_mode(&mut self, mode: ContentMode, cx: &mut Context<Self>) {
+        self.window_mode = mode;
+        if mode == ContentMode::History {
+            self.worktree_changed(cx);
+        }
+    }
+
+    /// The Uncommitted Changes row's count, or `None` while it does not show.
+    pub(crate) fn uncommitted_count(&self, cx: &gpui::App) -> Option<String> {
+        uncommitted_row::count(&self.row_inputs(cx)?.0)
+    }
+
+    /// The Uncommitted Changes row's file-type chips, from the change list's last scan.
+    pub(crate) fn uncommitted_types(&self, cx: &gpui::App) -> uncommitted_row::TypeChips {
+        let entries = self
+            .changes()
+            .and_then(|changes| changes.read(cx).status_state().listed_entries())
+            .unwrap_or_default();
+        uncommitted_row::type_chips(entries, uncommitted_row::TYPE_CHIPS)
+    }
+
+    /// What decides whether the Uncommitted Changes row shows, and whether the change list is
+    /// between scans; `None` before the window hands the pane its change list.
+    fn row_inputs(&self, cx: &gpui::App) -> Option<(RowInputs, bool)> {
+        let changes = self.changes()?.read(cx);
+        let between_scans = matches!(
+            changes.status_state(),
+            ChangesState::Idle | ChangesState::Loading
+        );
+        let changes = match changes.status_state() {
+            ChangesState::Loaded(report) => LocalChanges::Counted {
+                count: report.entries.len(),
+                complete: !report.truncated,
+                current: !changes.is_stale(),
+            },
+            ChangesState::Idle | ChangesState::Loading | ChangesState::Failed(_) => {
+                LocalChanges::Unknown
+            }
+        };
+        let model = self.model.read(cx);
+        let inputs = RowInputs {
+            fork: crate::style::ForkLayout::on(cx),
+            filtered: model.search_filter().is_some()
+                || *model.history_scope() != HistoryScope::All,
+            first: model.history().first().map(|commit| commit.oid),
+            head: model.head().and_then(|head| head.target),
+            changes,
+        };
+        Some((inputs, between_scans))
+    }
+
+    /// Opens the Uncommitted Changes row's files in the detail, closing any open commit. The
+    /// first file's diff shows unless the change list already shows one of them.
+    pub(crate) fn open_worktree(&mut self, cx: &mut Context<Self>) {
+        let Some(changes) = self.changes().cloned() else {
+            return;
+        };
+        self.set_worktree_open(true);
+        self.model.update(cx, BrowserModel::close_commit_detail);
+        let first = {
+            let changes = changes.read(cx);
+            let entries = changes.status_state().listed_entries().unwrap_or_default();
+            let shown = changes
+                .selected_path()
+                .is_some_and(|path| entries.iter().any(|entry| entry.path == path));
+            (!shown).then(|| entries.first().cloned()).flatten()
+        };
+        if let Some(entry) = first {
+            changes
+                .update(cx, |changes, cx| changes.select(entry, cx))
+                .detach();
+        }
+        self.shown_diff = None;
+        self.worktree_changed(cx);
+    }
+
+    /// Closes the Uncommitted Changes detail.
+    fn close_worktree(&mut self, cx: &mut Context<Self>) {
+        self.set_worktree_open(false);
+        self.shown_diff = None;
+        self.detail_changed(cx);
+    }
+
+    /// Follows the change list while its files are open: the file list and the diff. The row
+    /// going away (a clean tree, a moved `HEAD`, a search, the Fork layout turned off) closes
+    /// the detail; a list between scans keeps it. A picked file gone from a rescan gives way to
+    /// the first one left.
+    pub(crate) fn worktree_changed(&mut self, cx: &mut Context<Self>) {
+        if !self.worktree_open() {
+            cx.notify();
+            return;
+        }
+        let stays = self
+            .row_inputs(cx)
+            .is_some_and(|(inputs, between)| uncommitted_row::stays_open(&inputs, between));
+        let Some(changes) = self.changes().cloned().filter(|_| stays) else {
+            self.close_worktree(cx);
+            return;
+        };
+        let (listed, repick) = {
+            let read = changes.read(cx);
+            let entries = read.status_state().listed_entries();
+            let listed: Option<Vec<TreeChange>> =
+                entries.map(|entries| entries.iter().map(uncommitted_row::tree_change).collect());
+            let idle = matches!(read.diff_state(), WorktreeDiffState::Idle);
+            let repick = entries
+                .and_then(|entries| entries.first())
+                .filter(|_| idle && self.window_mode == ContentMode::History)
+                .cloned();
+            (listed, repick)
+        };
+        if let Some(listed) = listed {
+            self.files.set_changes(&listed);
+        }
+        if let Some(first) = repick {
+            changes
+                .update(cx, |changes, cx| changes.select(first, cx))
+                .detach();
+        }
+        let content = worktree_diff_content(changes.read(cx).diff_state());
+        self.diff
+            .update(cx, |diff, cx| diff.set_content(content, cx));
+        cx.notify();
+    }
+
+    /// Shows the diff of the Uncommitted Changes file at `path`.
+    fn open_worktree_file(&mut self, path: &[u8], cx: &mut Context<Self>) {
+        let Some(changes) = self.changes().cloned() else {
+            return;
+        };
+        let entry = changes
+            .read(cx)
+            .status_state()
+            .listed_entries()
+            .and_then(|entries| entries.iter().find(|entry| entry.path == path).cloned());
+        if let Some(entry) = entry {
+            changes
+                .update(cx, |changes, cx| changes.select(entry, cx))
+                .detach();
+        }
+    }
+
+    /// The path of the Uncommitted Changes file the diff shows.
+    fn worktree_diff_path(&self, cx: &gpui::App) -> Option<String> {
+        let changes = self.changes()?.read(cx);
+        diff_path(changes.diff_state()).map(str::to_owned)
+    }
+
     fn select_commit(&mut self, commit: CommitSummary, cx: &mut Context<Self>) {
         self.model
             .update(cx, |model, cx| model.load_commit_changes(commit, cx))
@@ -500,7 +717,7 @@ impl HistoryPane {
         if self.fills_with_diff(cx) {
             return self.render_diff(cx);
         }
-        let open = *self.model.read(cx).commit_detail() != CommitDetailState::Empty;
+        let open = self.detail_open(cx);
         let commits = self.render_commits(cx);
         let detail = open.then(|| self.render_detail(window, cx));
         let detail_height = self.splits.detail_height(window, cx);
@@ -519,6 +736,15 @@ impl HistoryPane {
                     .children(detail),
             )
             .into_any_element()
+    }
+}
+
+/// What the diff view shows for the change list's file diff: hunks, or the line in their place.
+fn worktree_diff_content(state: &WorktreeDiffState) -> DiffContent {
+    match (state, diff_placeholder(state)) {
+        (_, Some(line)) => DiffContent::Placeholder(line.into()),
+        (WorktreeDiffState::Loaded(path, diff), None) => DiffContent::for_blob(diff, path),
+        (_, None) => DiffContent::Empty,
     }
 }
 
