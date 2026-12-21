@@ -52,7 +52,7 @@ use crate::menus::{
     ShowChanges, ShowFiles, ShowHistory, ToggleAllBranches, ToggleDiffExpanded, ToggleFullScreen,
     ToggleSidebar, Zoom,
 };
-use crate::menus::{SearchCommits, ShowBlame, ShowFileHistory};
+use crate::menus::{Find, SearchCommits, ShowBlame, ShowFileHistory};
 use crate::pull_requests::page::PullRequestPage;
 use crate::pull_requests::section::{PullRequestSection, SectionEvent};
 use crate::sheets::OpenSheet;
@@ -1212,10 +1212,13 @@ fn quiet_divider(split: ResizablePanelGroup) -> ResizablePanelGroup {
 /// Which History commands can run now; a command that cannot has no handler, so GPUI shows
 /// it disabled (`validateMenuItem` in Swift).
 #[derive(Debug, Clone, Copy)]
+#[expect(clippy::struct_excessive_bools, reason = "one flag per menu command")]
 struct HistoryCommands {
     blame: bool,
     file_history: bool,
     search_commits: bool,
+    /// Find (⌘F) in History searches commits; Files keeps its own find bar.
+    find: bool,
 }
 
 impl HistoryCommands {
@@ -1225,6 +1228,7 @@ impl HistoryCommands {
             blame: model.can_blame_opened_file(),
             file_history: model.opened_file_path().is_some(),
             search_commits: window.shown.is_some() && window.mode != ContentMode::Files,
+            find: window.shown.is_some() && window.mode == ContentMode::History,
         }
     }
 }
@@ -1244,6 +1248,11 @@ fn history_actions(
     })
     .when(commands.search_commits, |root| {
         root.on_action(cx.listener(|this, _: &SearchCommits, window, cx| {
+            this.search_commits(window, cx);
+        }))
+    })
+    .when(commands.find, |root| {
+        root.on_action(cx.listener(|this, _: &Find, window, cx| {
             this.search_commits(window, cx);
         }))
     })

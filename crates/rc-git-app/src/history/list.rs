@@ -26,14 +26,17 @@ use rc_git_kit::history_text::{
 use rc_git_kit::ref_filter::{CommitSearchScope, listed_time};
 use rc_git_kit::uncommitted_row;
 
-use super::search::SearchControls;
+use super::search::{Reveal, SearchControls};
 use super::{HistoryEvent, HistoryPane, graph};
 use crate::style;
 
 impl HistoryPane {
     /// The search area, the scope and error bars, and the list or its placeholder.
     pub(super) fn render_commits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let search = self.render_search(cx);
+        let shown = !style::ForkLayout::on(cx)
+            || self.search.reveal == Reveal::Shown
+            || self.model.read(cx).search_filter().is_some();
+        let search = shown.then(|| self.render_search(cx));
         let scope = self.render_scope_bar(cx);
         let skipped = self.render_skipped_bar(cx);
         let reveal = self.render_reveal_bar(cx);
@@ -43,7 +46,7 @@ impl HistoryPane {
             .size_full()
             .flex()
             .flex_col()
-            .child(search)
+            .children(search)
             .children(scope)
             .children(skipped)
             .children(reveal)
@@ -65,6 +68,13 @@ impl HistoryPane {
         });
         let muted = theme.muted_foreground;
         div()
+            .debug_selector(|| "history-search".to_owned())
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && style::ForkLayout::on(cx) {
+                    cx.stop_propagation();
+                    this.close_search(window, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .gap(style::ROW_GAP)

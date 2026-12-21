@@ -28,6 +28,16 @@ pub struct Clock {
 /// How many days before today the Since field starts at, as the Swift picker did.
 pub const SINCE_DAYS_BACK: i64 = 30;
 
+/// Whether the search bar shows while View ▸ Fork Layout hides it at rest: Search Commits or
+/// Find (⌘F) shows it, Escape hides it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reveal {
+    /// Out of sight until Search Commits or Find.
+    Hidden,
+    /// On screen until Escape.
+    Shown,
+}
+
 /// The search controls of one History pane.
 pub struct SearchControls {
     /// The query field.
@@ -44,6 +54,9 @@ pub struct SearchControls {
     pub since_on: bool,
     /// Whether the until bound is on.
     pub until_on: bool,
+    /// Whether the bar shows with View ▸ Fork Layout on; the classic layout, and a search in
+    /// force, always show it.
+    pub reveal: Reveal,
     offset_at: OffsetAt,
 }
 
@@ -74,6 +87,7 @@ impl SearchControls {
             dates_open: false,
             since_on: false,
             until_on: false,
+            reveal: Reveal::Hidden,
             offset_at,
         }
     }
