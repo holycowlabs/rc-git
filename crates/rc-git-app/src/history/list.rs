@@ -557,7 +557,7 @@ impl HistoryPane {
             .pr(style::MARGIN)
             .overflow_hidden()
             .whitespace_nowrap()
-            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
+            .map(|row| crate::theme::row_fill(row, selected, lit, style::ForkLayout::on(cx), theme))
             .map(|row| match graph_row {
                 Some(graph_row) => row.child(graph::hollow_cell(graph_row, width)),
                 None => row.pl(style::MARGIN),
@@ -634,7 +634,7 @@ impl HistoryPane {
             .whitespace_nowrap()
             .text_size(style::TEXT_CAPTION)
             .text_color(theme.muted_foreground)
-            .map(|row| crate::theme::row_fill(row, selected, lit, theme))
+            .map(|row| crate::theme::row_fill(row, selected, lit, style::ForkLayout::on(cx), theme))
             .when(graphed, |row| match graph_row {
                 Some(graph_row) => row.child(graph::cell(graph_row, width)),
                 None => row.child(graph::empty(width)),

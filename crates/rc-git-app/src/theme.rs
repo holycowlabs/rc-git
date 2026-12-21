@@ -107,11 +107,12 @@ pub fn selection_fill(theme: &Theme) -> Hsla {
 }
 
 /// A list row's background: [`selection_fill`] with white text when `lit` (selected in a
-/// focused list, Fork layout), the grey selection when only `selected`, else the hover tint.
+/// focused list, Fork layout), the grey selection when only `selected`, else [`row_hover`].
 pub fn row_fill(
     row: gpui::Stateful<gpui::Div>,
     selected: bool,
     lit: bool,
+    fork: bool,
     theme: &Theme,
 ) -> gpui::Stateful<gpui::Div> {
     use gpui::{InteractiveElement as _, Styled as _};
@@ -122,7 +123,18 @@ pub fn row_fill(
     } else if selected {
         row.bg(theme.list_active)
     } else {
-        row.hover(|style| style.bg(theme.list_hover))
+        row_hover(row, fork, theme.list_hover)
+    }
+}
+
+/// A list row's `tint` under the pointer, or none while View ▸ Fork Layout is on, as Mac lists
+/// do not tint a row under the pointer.
+pub fn row_hover<E: gpui::InteractiveElement>(row: E, fork: bool, tint: Hsla) -> E {
+    if fork {
+        row
+    } else {
+        row.debug_selector(|| "row-hover".to_owned())
+            .hover(move |style| gpui::Styled::bg(style, tint))
     }
 }
 
