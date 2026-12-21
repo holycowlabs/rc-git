@@ -979,6 +979,33 @@ fn fork_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
 }
 
 #[gpui::test]
+fn fork_layout_draws_message_and_author_as_one_segmented_control(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("search-scope").is_none(),
+        "off: two buttons"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.dispatch_action(SearchCommits);
+    visual.run_until_parked();
+    let switch = visual
+        .debug_bounds("search-scope")
+        .unwrap_or_else(|| panic!("the segmented control is drawn"));
+    assert_eq!(
+        f32::from(switch.size.width).to_bits(),
+        (2.0_f32 * 64.0 + 3.0 * 2.0).to_bits(),
+        "two equal segments inside a 2 point track"
+    );
+}
+
+#[gpui::test]
 fn fork_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
