@@ -1,0 +1,152 @@
+name: Release
+
+# A pushed v* tag publishes a GitHub release of the commit it names. The build job compiles with
+# no secret in reach; the publish job holds the Developer ID key and the notary key, and runs no
+# cargo and no crate's build script (docs/safety.md, "Release signing").
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: xcode-27   # the only GitHub-hosted image that ships Xcode 27, the documented floor
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the version is the commit count, and the notes diff the last release
+      - id: tag
+        name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(scripts/release-version.sh HEAD)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG names a commit whose version is $version; tag it v$version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::tag $TAG is not on master"
+            exit 1
+          fi
+          previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null)" || previous=-
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "previous=$previous" >>"$GITHUB_OUTPUT"
+      - run: sudo xcode-select -s /Applications/Xcode_27.0.app
+      - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
+      # No Rust cache: a cache a pull request run could have written must not reach a release.
+      - run: scripts/build-app.sh --release --unsigned
+      - name: Release notes
+        env:
+          PREVIOUS: ${{ steps.tag.outputs.previous }}
+        run: scripts/release-notes.sh "$PREVIOUS" HEAD >build/release/notes.md
+      # tar keeps the bundle's modes and symlinks, which the artifact store's zip would not.
+      - run: tar -C build/release -cf "$RUNNER_TEMP/unsigned.tar" RCGit.app notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/unsigned.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Sign and publish
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 90   # notarization usually takes minutes, rarely an hour
+    environment: release   # secrets live here; deployments limited to v* tags, with a reviewer
+    permissions:
+      contents: write          # create the release
+      id-token: write          # Sigstore certificate for the provenance attestation
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/in
+      - run: tar -C "$RUNNER_TEMP/in" -xf "$RUNNER_TEMP/in/unsigned.tar"
+      - run: sudo xcode-select -s /Applications/Xcode_27.0.app
+      - id: keys
+        name: Import the signing and notary keys
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          umask 077
+          printf '%s' "$DEVELOPER_ID_P12" | base64 --decode >"$RUNNER_TEMP/id.p12"
+          security import "$RUNNER_TEMP/id.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign >/dev/null
+          rm "$RUNNER_TEMP/id.p12"
+          # only Apple's tools, codesign among them, may use the key without a prompt
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            awk -v team="($APPLE_TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')"
+          if [ -z "$identity" ]; then
+            echo "::error::no Developer ID Application identity for team $APPLE_TEAM_ID in the imported key"
+            exit 1
+          fi
+          printf '%s' "$NOTARY_KEY_P8" >"$RUNNER_TEMP/notary.p8"
+          echo "identity=$identity" >>"$GITHUB_OUTPUT"
+      - name: Sign, notarize and pack
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          RCGIT_SIGN_IDENTITY: ${{ steps.keys.outputs.identity }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8" scripts/sign-release.sh \
+            "$RUNNER_TEMP/in/RCGit.app" "$VERSION" "$RUNNER_TEMP/out"
+      - name: Forget the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/id.p12" "$RUNNER_TEMP/notary.p8"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/RCGit-${{ needs.build.outputs.version }}.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          zip="$RUNNER_TEMP/out/RCGit-$VERSION.zip"
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            cat "$RUNNER_TEMP/in/notes.md"
+            echo
+            echo "## Verify the download"
+            echo
+            echo '```sh'
+            echo "shasum -a 256 RCGit-$VERSION.zip   # $(cut -d' ' -f1 "$zip.sha256")"
+            echo "gh attestation verify RCGit-$VERSION.zip -R $GITHUB_REPOSITORY"
+            echo '```'
+          } >"$notes"
+          gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "rc-git $VERSION" --notes-file "$notes"

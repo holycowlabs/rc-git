@@ -73,6 +73,18 @@ step "dev loop"
 scripts/tests/dev.test.sh
 step "build script"
 scripts/tests/build-app.test.sh
+step "release scripts"
+scripts/tests/release-notes.test.sh
+# A release is signed with no entitlements (docs/safety.md, "Release signing"): no signing
+# command may pass one, and no entitlements file may exist to pass.
+if grep -nE -- '--entitlements[ =]+[^- ]' scripts/*.sh .github/workflows/*.yml; then
+  echo "error: a signing command passes entitlements; a release must carry none" >&2
+  exit 1
+fi
+if [[ -n "$(git ls-files '*.entitlements' '*.entitlements.plist')" ]]; then
+  echo "error: the repository holds an entitlements file; a release must carry none" >&2
+  exit 1
+fi
 step "github actions"
 actionlint
 zizmor --offline .github
