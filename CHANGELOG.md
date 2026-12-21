@@ -34,6 +34,8 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - With View ▸ Fork Layout on, History's search bar stays hidden until you press ⌘F (Edit ▸ Find) or
   View ▸ Search Commits (⇧⌘F), giving the commit list more room. Escape clears the search and
   hides the bar again.
+- With View ▸ Fork Layout on, the search bar's Message and Author choice is one Mac-style
+  segmented control with two equal halves.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

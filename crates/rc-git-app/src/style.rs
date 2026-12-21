@@ -62,6 +62,9 @@ pub const FILE_ICON_SIZE: Pixels = px(24.);
 pub const SEGMENT_HEIGHT: Pixels = px(24.);
 /// The track around and between the mode switch's segments.
 pub const SEGMENT_INSET: Pixels = px(2.);
+/// The width of each segment of History's Message/Author switch in the Fork layout, so both
+/// are the same width as in a Mac segmented control.
+pub const SCOPE_SEGMENT_WIDTH: Rems = zoomed(64.);
 /// The height of the app-drawn toolbar row in the transparent titlebar.
 pub const TOOLBAR_HEIGHT: Pixels = px(38.);
 /// Where the toolbar's controls start, past the window's close, minimize and zoom buttons.

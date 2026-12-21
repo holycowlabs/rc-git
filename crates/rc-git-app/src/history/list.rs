@@ -93,8 +93,14 @@ impl HistoryPane {
                             .min_w(style::SEARCH_FIELD_MIN_WIDTH)
                             .child(Input::new(&self.search.query).small()),
                     )
-                    .child(Self::scope_button("search-message", "Message", scope, cx))
-                    .child(Self::scope_button("search-author", "Author", scope, cx))
+                    .map(|row| {
+                        if style::ForkLayout::on(cx) {
+                            row.child(Self::scope_switch(scope, cx))
+                        } else {
+                            row.child(Self::scope_button("search-message", "Message", scope, cx))
+                                .child(Self::scope_button("search-author", "Author", scope, cx))
+                        }
+                    })
                     .child(
                         Button::new("search-dates")
                             .small()
@@ -118,6 +124,53 @@ impl HistoryPane {
             .when(self.search.dates_open, |area| {
                 area.child(self.render_dates(cx))
             })
+    }
+
+    /// Message and Author as one segmented control: a track, equal segments, the picked one
+    /// filled, as the toolbar's mode switch draws them.
+    fn scope_switch(scope: CommitSearchScope, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let (fill, track) = (theme.tab_active, theme.tab_bar_segmented);
+        let (current, other) = (theme.foreground, theme.muted_foreground);
+        let mut segments = div()
+            .debug_selector(|| "search-scope".to_owned())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(style::SEGMENT_INSET)
+            .p(style::SEGMENT_INSET)
+            .rounded(style::RADIUS)
+            .bg(track)
+            .text_size(style::TEXT_CAPTION);
+        for (id, label, mine) in [
+            ("search-message", "Message", CommitSearchScope::Message),
+            ("search-author", "Author", CommitSearchScope::Author),
+        ] {
+            let picked = scope == mine;
+            segments = segments.child(
+                div()
+                    .id(id)
+                    .w(style::SCOPE_SEGMENT_WIDTH)
+                    .h(style::SEGMENT_HEIGHT - style::SEGMENT_INSET * 2.)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(style::RADIUS - style::SEGMENT_INSET)
+                    .when(picked, |segment| segment.bg(fill).text_color(current))
+                    .when(!picked, |segment| {
+                        segment
+                            .text_color(other)
+                            .hover(move |segment| segment.text_color(current))
+                    })
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.search.scope = mine;
+                        this.emit_filter(cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        segments
     }
 
     fn scope_button(
