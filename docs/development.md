@@ -314,8 +314,9 @@ In this order, by the maintainer:
      --key AuthKey_XXXXXXXXXX.p8 --key-id XXXXXXXXXX --issuer <issuer-uuid>
    ```
 
-4. Set `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` to your team id, through a
-   pull request like any other change.
+4. `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` names the team (`KB95BF227R`).
+   Change it only through a pull request, and only if the team itself changes: every copy
+   already installed checks updates against the team it shipped with.
 5. Run `scripts/secure-repo.sh --apply` as a repository admin, then `--check`: tag rulesets,
    immutable releases, secret scanning and push protection, private vulnerability reporting, a
    read-only workflow token, and no Apple key among the Actions secrets.

@@ -10,8 +10,9 @@ pub const RELEASE_BUNDLE_IDENTIFIER: &str = "com.timeturnback.rcgit";
 
 /// The Apple Developer team whose Developer ID signs every release. The updater installs only
 /// a bundle this team signed, and `scripts/sign-release.sh` signs only as this team, reading
-/// it from this line. Empty until the team exists: the updater then installs nothing.
-pub const RELEASE_TEAM_ID: &str = "";
+/// it from this line. Changing it strands every installed copy: each checks updates against the
+/// team it shipped with. An empty value makes the updater install nothing.
+pub const RELEASE_TEAM_ID: &str = "KB95BF227R";
 
 /// The bundle identifier of a dev build (`scripts/build-app.sh` with no `--release`), so a dev
 /// bundle and a released copy keep separate tabs and settings. The CLI is built from the

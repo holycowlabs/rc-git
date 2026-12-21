@@ -556,3 +556,13 @@ fn no_requirement_exists_for_a_missing_or_malformed_team() {
         assert_eq!(release_requirement(team), None, "team {team:?}");
     }
 }
+
+#[test]
+fn the_shipped_release_team_makes_a_requirement() {
+    // A typo here would leave every installed copy refusing every update.
+    assert!(
+        release_requirement(crate::app_build::RELEASE_TEAM_ID).is_some(),
+        "RELEASE_TEAM_ID '{}' is not a 10-character team id",
+        crate::app_build::RELEASE_TEAM_ID
+    );
+}
