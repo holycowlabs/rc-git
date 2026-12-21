@@ -186,9 +186,7 @@ impl RepoWindow {
                     SidebarEvent::ModeClicked(mode) => this.mode_clicked(*mode, cx),
                 },
             ),
-            cx.subscribe(&refs, |this, _, event: &RefListEvent, cx| {
-                this.picked(event, cx);
-            }),
+            cx.subscribe_in(&refs, window, Self::refs_event),
             cx.subscribe(&split, |this, split, event: &ResizablePanelEvent, cx| {
                 let ResizablePanelEvent::Resized = event;
                 if this.layout.take_fit_echo() {
@@ -701,6 +699,20 @@ impl RepoWindow {
         }
     }
 
+    fn refs_event(
+        &mut self,
+        _: &Entity<RefListView>,
+        event: &RefListEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if *event == RefListEvent::TabOut {
+            window.focus(&self.history.focus_handle(cx), cx);
+        } else {
+            self.picked(event, cx);
+        }
+    }
+
     fn picked(&mut self, event: &RefListEvent, cx: &mut Context<Self>) {
         self.close_picker(cx);
         match event {
@@ -721,7 +733,7 @@ impl RepoWindow {
                     .update(cx, BrowserModel::select_working_tree)
                     .detach();
             }
-            RefListEvent::Dismissed => {}
+            RefListEvent::Dismissed | RefListEvent::TabOut => {}
             RefListEvent::Action(action, entry) => self.ref_action(*action, entry.clone(), cx),
         }
     }
@@ -828,6 +840,11 @@ impl RepoWindow {
             HistoryEvent::DetailBack => cx.emit(WindowEvent::Navigate(Direction::Back)),
             HistoryEvent::OpenPullRequest(number) => self.open_pull_request(*number, cx),
             HistoryEvent::Uncommitted(action) => self.uncommitted_action(*action, window, cx),
+            HistoryEvent::TabOut => {
+                if !self.sidebar_hidden(cx) {
+                    self.refs.update(cx, |refs, cx| refs.focus_tree(window, cx));
+                }
+            }
         }
     }
 
@@ -916,6 +933,10 @@ impl RepoWindow {
     #[must_use]
     pub fn diff_expanded(&self, cx: &gpui::App) -> bool {
         self.history.read(cx).diff_expanded()
+    }
+
+    fn sidebar_hidden(&self, cx: &gpui::App) -> bool {
+        self.layout.collapsed() || self.diff_fills_window(cx)
     }
 
     /// Whether the content pane draws only its diff now, so the sidebar steps aside: History
@@ -1321,7 +1342,7 @@ impl Render for RepoWindow {
         let notice = self.render_notice(cx);
         let content = self.render_content(cx);
         let picker = self.render_picker(tab_bar.is_some(), cx);
-        let collapsed = self.layout.collapsed() || self.diff_fills_window(cx);
+        let collapsed = self.sidebar_hidden(cx);
         let sidebar_width = self.layout.width_pixels();
         let fork = style::ForkLayout::on(cx);
         let (chrome, foreground) = (cx.theme().sidebar, cx.theme().foreground);

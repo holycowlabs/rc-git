@@ -70,6 +70,8 @@ pub enum HistoryEvent {
     OpenPullRequest(u64),
     /// An item of the Uncommitted Changes row's context menu.
     Uncommitted(UncommittedAction),
+    /// Tab in the commit list under View ▸ Fork Layout: the keyboard moves on to the sidebar.
+    TabOut,
 }
 
 /// What the Uncommitted Changes row's context menu asks for.

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use rc_git_core::{AheadBehind, DefaultBranch, Head, RefKind};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::branch_counts::BRANCH_SCAN;
@@ -464,4 +464,141 @@ fn on_the_mainline_branch_the_commits_not_pulled_from_its_upstream_are_listed(
         .map(|line| line.title.as_str())
         .collect();
     assert_eq!(titles, ["Ship the release", "Bump the version"]);
+}
+
+#[gpui::test]
+fn the_focused_sidebar_tree_takes_the_arrows_return_and_tab(cx: &mut TestAppContext) {
+    use crate::sidebar::refs::RefListEvent;
+    use rc_git_kit::ref_menu::RefMenuAction;
+
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let refs = visual.read(|cx| window.read(cx).refs().clone());
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = events.clone();
+    let _subscription = visual.update(|_, cx| {
+        cx.subscribe(&refs, move |_, event: &RefListEvent, _| {
+            seen.borrow_mut().push(event.clone());
+        })
+    });
+    let labels = |visual: &VisualTestContext| visual.read(|cx| refs.read(cx).labels());
+    let highlight = |visual: &VisualTestContext| visual.read(|cx| refs.read(cx).highlight());
+    let picked = |events: &[RefListEvent]| -> Vec<String> {
+        events
+            .iter()
+            .map(|event| match event {
+                RefListEvent::Picked(entry) => format!("pick {}", entry.short_name),
+                RefListEvent::Action(RefMenuAction::Checkout, entry) => {
+                    format!("checkout {}", entry.short_name)
+                }
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    visual.update(|window, cx| refs.update(cx, |refs, cx| refs.focus_tree(window, cx)));
+
+    visual.simulate_keystrokes("down down");
+    assert_eq!(highlight(&visual), Some(2), "{:?}", labels(&visual));
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("ref-selection-fill").is_some(),
+        "the focused tree's selected row is blue"
+    );
+    assert_eq!(
+        picked(&events.borrow()),
+        ["pick feature"],
+        "a section row only selects"
+    );
+
+    visual.simulate_keystrokes("left");
+    assert_eq!(highlight(&visual), Some(1), "left goes to the section");
+    visual.simulate_keystrokes("left");
+    assert_eq!(
+        labels(&visual)[1],
+        "# Branches +",
+        "left folds the open section"
+    );
+    assert_eq!(
+        highlight(&visual),
+        Some(1),
+        "the folded section stays selected"
+    );
+    visual.simulate_keystrokes("right");
+    assert_eq!(labels(&visual)[1], "# Branches");
+    assert_eq!(highlight(&visual), Some(1));
+
+    let history = visual.read(|cx| window.read(cx).history().clone());
+    visual.simulate_keystrokes("tab");
+    assert!(visual.update(|window, cx| history.focus_handle(cx).is_focused(window)));
+    visual.simulate_keystrokes("tab");
+    assert!(visual.update(|window, cx| refs.read(cx).tree_focused(window)));
+
+    events.borrow_mut().clear();
+    visual.simulate_keystrokes("down down enter");
+    assert_eq!(
+        picked(&events.borrow()),
+        ["pick feature", "pick main", "checkout main"],
+        "return checks out as a double-click does"
+    );
+}
+
+#[gpui::test]
+fn up_at_the_top_of_the_sidebar_tree_stays_in_history(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let refs = visual.read(|cx| window.read(cx).refs().clone());
+    visual.update(|window, cx| refs.update(cx, |refs, cx| refs.focus_tree(window, cx)));
+    visual.simulate_keystrokes("down down up up up");
+    visual.run_until_parked();
+    assert_eq!(
+        visual.read(|cx| window.read(cx).mode()),
+        ContentMode::History,
+        "the arrows never land on the Working Tree row"
+    );
+    assert!(visual.update(|window, cx| refs.read(cx).tree_focused(window)));
+}
+
+#[gpui::test]
+fn tab_in_history_keeps_the_keyboard_while_the_sidebar_is_hidden(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    visual.dispatch_action(crate::menus::ToggleSidebar);
+    visual.run_until_parked();
+    let history = visual.read(|cx| window.read(cx).history().clone());
+    visual.update(|window, cx| window.focus(&history.focus_handle(cx), cx));
+    visual.simulate_keystrokes("tab");
+    assert!(
+        visual.update(|window, cx| history.focus_handle(cx).is_focused(window)),
+        "a hidden sidebar takes no focus"
+    );
 }

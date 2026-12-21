@@ -1,8 +1,15 @@
 //! The ref list's sections, filter and Return pick. Port of `RefFilterTests.swift`.
-#![expect(clippy::unwrap_used, reason = "the fixed target id is valid hex")]
+#![expect(
+    clippy::unwrap_used,
+    reason = "the fixed target id is valid hex, and each looked-up row is listed"
+)]
 
 use rc_git_core::{BrokenRef, Head, Oid, RefEntry, RefKind, RefListing};
-use rc_git_kit::ref_filter::{RefList, RefRow, RefSection, query, working_tree_matches};
+use rc_git_kit::ref_filter::{
+    OutlineKey, OutlineStep, RefList, RefRow, RefSection, outline_step, query, ref_rows,
+    working_tree_matches,
+};
+use rc_git_kit::ref_tree::RefTreeState;
 
 fn entry(short_name: &str, kind: RefKind) -> RefEntry {
     let namespace = match kind {
@@ -320,4 +327,97 @@ fn a_head_name_that_is_not_exact_marks_no_row() {
     let mut lossy = branch("caf\u{fffd}");
     lossy.exact_name = false;
     assert!(!RefRow::Ref(lossy).is_head(Some(&head)));
+}
+
+fn tree_rows(state: &RefTreeState) -> Vec<RefRow> {
+    let refs = vec![branch("main"), branch("feat/a"), branch("feat/b")];
+    ref_rows(&list(refs), true, "", Some(state))
+}
+
+fn row_at(rows: &[RefRow], label: &str) -> usize {
+    rows.iter()
+        .position(|row| match row {
+            RefRow::Node(node) => node.label == label,
+            RefRow::WorkingTree => label == "Working Tree",
+            _ => false,
+        })
+        .unwrap()
+}
+
+#[test]
+fn up_and_down_step_over_the_tree_rows_but_never_onto_the_working_tree() {
+    let rows = tree_rows(&RefTreeState::default());
+    let (tree, section) = (row_at(&rows, "Working Tree"), row_at(&rows, "Branches"));
+    assert_eq!(
+        outline_step(&rows, Some(tree), OutlineKey::Down),
+        Some(OutlineStep::Move(section))
+    );
+    assert_eq!(outline_step(&rows, Some(section), OutlineKey::Up), None);
+    assert_eq!(
+        outline_step(&rows, None, OutlineKey::Down),
+        Some(OutlineStep::Move(section))
+    );
+}
+
+#[test]
+fn left_folds_an_open_folder_and_right_unfolds_it() {
+    let mut state = RefTreeState::default();
+    let rows = tree_rows(&state);
+    let folder = row_at(&rows, "feat");
+    let RefRow::Node(node) = &rows[folder] else {
+        panic!("feat is a folder row");
+    };
+    let key = node.key.clone();
+    assert_eq!(outline_step(&rows, Some(folder), OutlineKey::Right), None);
+    assert_eq!(
+        outline_step(&rows, Some(folder), OutlineKey::Left),
+        Some(OutlineStep::Toggle(key.clone()))
+    );
+    state.toggle_collapsed(&key);
+    let rows = tree_rows(&state);
+    assert_eq!(
+        outline_step(&rows, Some(folder), OutlineKey::Right),
+        Some(OutlineStep::Toggle(key))
+    );
+}
+
+#[test]
+fn left_on_a_ref_or_folded_folder_goes_to_what_holds_it() {
+    let rows = tree_rows(&RefTreeState::default());
+    let (section, folder, leaf) = (
+        row_at(&rows, "Branches"),
+        row_at(&rows, "feat"),
+        row_at(&rows, "a"),
+    );
+    assert_eq!(
+        outline_step(&rows, Some(leaf), OutlineKey::Left),
+        Some(OutlineStep::Move(folder))
+    );
+    assert_eq!(outline_step(&rows, Some(leaf), OutlineKey::Right), None);
+    let mut state = RefTreeState::default();
+    let RefRow::Node(node) = &rows[folder] else {
+        panic!("feat is a folder row");
+    };
+    state.toggle_collapsed(&node.key);
+    let rows = tree_rows(&state);
+    assert_eq!(
+        outline_step(&rows, Some(folder), OutlineKey::Left),
+        Some(OutlineStep::Move(section))
+    );
+}
+
+#[test]
+fn the_keys_skip_flat_headings_and_unreadable_refs() {
+    let listing = RefListing {
+        refs: vec![branch("main")],
+        broken: vec![broken("refs/heads/bad", "unreadable")],
+    };
+    let rows = ref_rows(&RefList::new(listing), false, "", None);
+    let main = rows
+        .iter()
+        .position(|row| matches!(row, RefRow::Ref(_)))
+        .unwrap_or_else(|| panic!("main is listed"));
+    assert_eq!(outline_step(&rows, Some(main), OutlineKey::Down), None);
+    assert_eq!(outline_step(&rows, Some(main), OutlineKey::Up), None);
+    assert_eq!(outline_step(&rows, Some(main), OutlineKey::Left), None);
 }

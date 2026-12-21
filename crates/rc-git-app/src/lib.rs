@@ -219,6 +219,7 @@ fn start(services: Services, launch: &LaunchArgs, urls: Inbox<String>, cx: &mut 
         Ok(bindings) => cx.bind_keys(bindings),
         Err(error) => log::error(&format!("{error:#}")),
     }
+    cx.bind_keys(menus::pane_bindings());
     let build = read_build(launch.relaunch_args());
     if let Some(path) = log::debug_path() {
         log::debug(&format!(
