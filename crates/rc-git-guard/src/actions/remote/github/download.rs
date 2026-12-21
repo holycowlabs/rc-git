@@ -1,10 +1,10 @@
-//! The one address rc-git sends a request to that is not the signed-in account's API host: where
-//! GitHub redirects a job log's download ([`super::logs`]). GitHub names it in a `Location`
-//! header, so it is the host's word, and a hostile or compromised API host could name any address
-//! at all; it is also a secret, since it carries a short-lived signature that lets anyone holding
-//! it read the log.
+//! The addresses rc-git sends a request to that are not on a GitHub API host: where GitHub
+//! redirects a job log's download ([`super::logs`]) and a release asset's download
+//! ([`super::release`]). GitHub names each in a `Location` header, so it is the host's word, and a
+//! hostile or compromised API host could name any address at all; it is also a secret, since it
+//! carries a short-lived signature that lets anyone holding it read what it names.
 //!
-//! [`LogDownloadUrl::parse`] is the only way to make one, and it refuses anything but a plain
+//! [`DownloadUrl::parse`] is the only way to make one, and it refuses anything but a plain
 //! `https://` URL to a public-looking DNS name: no userinfo, no IP literal (in any of the forms
 //! a resolver reads as an address), no `localhost` or other name that only means something inside
 //! a network, no control character, space, backslash or byte outside printable ASCII, and at most
@@ -14,8 +14,8 @@
 //! to complete a TLS handshake with a certificate valid for the name before a byte of it is sent.
 //!
 //! The URL never appears in a message: its `Debug` names the host only, every error the transfer
-//! produces names [`LogDownloadUrl::shown`], and the URL's parts are scrubbed from curl's own
-//! words ([`LogDownloadUrl::secrets`]).
+//! produces names [`DownloadUrl::shown`], and the URL's parts are scrubbed from curl's own
+//! words ([`DownloadUrl::secrets`]).
 
 use std::fmt;
 
@@ -54,10 +54,10 @@ pub(super) struct DownloadRefused {
     pub reason: &'static str,
 }
 
-/// A job log's download address, validated. Built only by [`LogDownloadUrl::parse`]; its text
-/// leaves only through [`LogDownloadUrl::as_str`], which only the transport reads.
+/// A download address GitHub's redirect named, validated. Built only by [`DownloadUrl::parse`];
+/// its text leaves only through [`DownloadUrl::as_str`], which only the transport reads.
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct LogDownloadUrl {
+pub(super) struct DownloadUrl {
     url: String,
     /// `name` or `name:port`, lowercase.
     host: String,
@@ -65,9 +65,9 @@ pub(super) struct LogDownloadUrl {
     path_start: usize,
 }
 
-impl fmt::Debug for LogDownloadUrl {
+impl fmt::Debug for DownloadUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LogDownloadUrl")
+        f.debug_struct("DownloadUrl")
             .field("host", &self.host)
             .field("url", &"<redacted>")
             .field("path_start", &self.path_start)
@@ -75,7 +75,7 @@ impl fmt::Debug for LogDownloadUrl {
     }
 }
 
-impl LogDownloadUrl {
+impl DownloadUrl {
     /// `location` as a download address under `plain`, or why not.
     ///
     /// # Errors
@@ -208,12 +208,12 @@ mod tests {
     #[test]
     fn a_plain_https_address_on_a_public_name_is_followed() {
         for plain in [PlainHttp::Refused, PlainHttp::Loopback] {
-            let url = LogDownloadUrl::parse(SIGNED, plain).unwrap();
+            let url = DownloadUrl::parse(SIGNED, plain).unwrap();
             assert_eq!(url.as_str(), SIGNED);
             assert_eq!(url.host(), "results.blob.example.net");
             assert_eq!(url.shown(), "https://results.blob.example.net/…");
         }
-        let url = LogDownloadUrl::parse("https://Logs.Example.COM:8443/x", PlainHttp::Refused);
+        let url = DownloadUrl::parse("https://Logs.Example.COM:8443/x", PlainHttp::Refused);
         assert_eq!(url.unwrap().host(), "logs.example.com:8443");
     }
 
@@ -272,7 +272,7 @@ mod tests {
             (long.as_str(), "longer than 4096"),
         ] {
             for plain in [PlainHttp::Refused, PlainHttp::Loopback] {
-                let refused = LogDownloadUrl::parse(location, plain).unwrap_err();
+                let refused = DownloadUrl::parse(location, plain).unwrap_err();
                 assert!(refused.reason.contains(why), "{location:?}: {refused:?}");
             }
         }
@@ -289,11 +289,11 @@ mod tests {
             "http://localhost/x",
         ] {
             assert!(
-                LogDownloadUrl::parse(location, PlainHttp::Loopback).is_ok(),
+                DownloadUrl::parse(location, PlainHttp::Loopback).is_ok(),
                 "{location}"
             );
             assert!(
-                LogDownloadUrl::parse(location, PlainHttp::Refused).is_err(),
+                DownloadUrl::parse(location, PlainHttp::Refused).is_err(),
                 "{location}"
             );
         }
@@ -303,7 +303,7 @@ mod tests {
             "http://example.com/x",
         ] {
             assert!(
-                LogDownloadUrl::parse(location, PlainHttp::Loopback).is_err(),
+                DownloadUrl::parse(location, PlainHttp::Loopback).is_err(),
                 "{location}"
             );
         }
@@ -311,22 +311,21 @@ mod tests {
 
     #[test]
     fn a_refusal_and_the_debug_name_the_host_only() {
-        let url = LogDownloadUrl::parse(SIGNED, PlainHttp::Refused).unwrap();
+        let url = DownloadUrl::parse(SIGNED, PlainHttp::Refused).unwrap();
         let printed = format!("{url:?} {url:#?}");
         assert!(printed.contains("results.blob.example.net"), "{printed}");
         for secret in ["Zm9vYmFyYmF6", "sig=", "/logs/job-1.txt"] {
             assert!(!printed.contains(secret), "{printed}");
         }
-        let refused =
-            LogDownloadUrl::parse("https://10.0.0.1/x?sig=Zm9vYmFyYmF6", PlainHttp::Refused)
-                .unwrap_err();
+        let refused = DownloadUrl::parse("https://10.0.0.1/x?sig=Zm9vYmFyYmF6", PlainHttp::Refused)
+            .unwrap_err();
         assert_eq!(refused.host.as_deref(), Some("10.0.0.1"));
         assert!(!format!("{refused:?}").contains("Zm9vYmFyYmF6"));
     }
 
     #[test]
     fn the_secrets_cover_the_address_its_path_and_its_long_query_values() {
-        let url = LogDownloadUrl::parse(SIGNED, PlainHttp::Refused).unwrap();
+        let url = DownloadUrl::parse(SIGNED, PlainHttp::Refused).unwrap();
         assert_eq!(
             url.secrets(),
             [

@@ -134,9 +134,13 @@ here; so does everything that comes later.
   endpoint that approves fork or first-time contributor runs, and never offer one.
 - Act on a check's Actions id only once GitHub's REST read of it matches the stamp's head
   (`match_runs` in `rerun.rs`, `matched_job` in `logs.rs`); skip an unmatched run with `skip_next`.
-- Follow a redirect only in `read_job_log`: `Session::job_log_location` alone calls
-  `send_reading_redirect`, and the hop goes as a token-less `DownloadRequest` to a `LogDownloadUrl`.
-- Never put the download address in a message: name `LogDownloadUrl::shown`, scrub its `secrets`.
+- Follow a redirect only in `read_job_log` and `download_release_asset`:
+  `Session::job_log_location` alone calls `send_reading_redirect`, `release.rs`'s
+  `asset_location` alone calls `send_public_reading_redirect`, and each hop goes token-less to a
+  `DownloadUrl`.
+- Send the updater's release reads only as a `PublicRequest` and its download only as a
+  `FileDownload` (`download_to_file`, once): neither has a token field; `check.sh` counts calls.
+- Never put the download address in a message: name `DownloadUrl::shown`, scrub its `secrets`.
 - Send the job log's second storage request only after a `416` refusing the range, from
   `download_log`; never a third (`check.sh` counts the `download` calls).
 - Delete a pull request's head branch only through `delete_head_branch`: `delete_remote`'s rule,

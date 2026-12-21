@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context, Result, anyhow, bail};
 use rc_git_guard::actions::Cancel;
 use rc_git_guard::actions::github::DEV_ALLOWANCE;
-use rc_git_kit::app_build::BUNDLE_IDENTIFIER;
+use rc_git_kit::app_build::DEV_BUNDLE_IDENTIFIER;
 use rc_git_kit::github::accounts::{GitHubAccount, GitHubAccounts, SignInMethod};
 use rc_git_kit::github::copy::minutes;
 use rc_git_kit::github::tokens::TokenKeeper;
@@ -101,7 +101,7 @@ pub(crate) fn settings() -> Result<Arc<dyn SettingsStore>> {
     Ok(match hooks.settings {
         Some(path) if path.starts_with('/') => Arc::new(Preferences::domain(&path)?),
         Some(path) => bail!("{SETTINGS_ENV} '{path}' must be an absolute path"),
-        None => Arc::new(Preferences::domain(BUNDLE_IDENTIFIER)?),
+        None => Arc::new(Preferences::domain(DEV_BUNDLE_IDENTIFIER)?),
     })
 }
 

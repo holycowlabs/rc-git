@@ -212,6 +212,8 @@ pub struct Shell {
     /// The Settings window and its view, once opened.
     settings_window: Option<(WindowHandle<Root>, Entity<crate::settings::SettingsView>)>,
     pub(crate) new_build: Option<crate::new_build::NewBuildWatch>,
+    /// A released build's updater; `None` for a dev build.
+    pub(crate) release: Option<crate::release_update::ReleaseDriver>,
 }
 
 impl Shell {
@@ -262,6 +264,7 @@ impl Shell {
             subscriptions: vec![quit, closed],
             settings_window: None,
             new_build: None,
+            release: None,
         }
     }
 
@@ -299,6 +302,8 @@ impl Shell {
             mode: front.map_or(ContentMode::Files, |tab| tab.view.read(cx).mode()),
             default_branch: front.and_then(|tab| tab.view.read(cx).default_branch(cx)),
             sync_titles: front.map(|tab| tab.view.read(cx).sync_titles(cx)),
+            release: crate::update::BuildInfo::build(cx)
+                .is_some_and(|build| build.channel == rc_git_kit::app_build::Channel::Release),
         }
     }
 

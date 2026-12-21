@@ -3,10 +3,45 @@
 
 use std::collections::HashMap;
 
-/// The bundle identifier `scripts/build-app.sh` stamps, which names the app's defaults domain.
-/// The CLI reads and writes the GitHub accounts there, so the app and the CLI share them;
-/// `scripts/check.sh` fails when this and the script's `BUNDLE_ID` differ.
-pub const BUNDLE_IDENTIFIER: &str = "com.timeturnback.rcgit";
+/// The bundle identifier of a released build (`scripts/build-app.sh --release`), which names
+/// the defaults domain of everyone who installs rc-git from a GitHub release.
+/// `scripts/check.sh` fails when this and the script's `RELEASE_BUNDLE_ID` differ.
+pub const RELEASE_BUNDLE_IDENTIFIER: &str = "com.timeturnback.rcgit";
+
+/// The Apple Developer team whose Developer ID signs every release. The updater installs only
+/// a bundle this team signed, and `scripts/sign-release.sh` signs only as this team, reading
+/// it from this line. Changing it strands every installed copy: each checks updates against the
+/// team it shipped with. An empty value makes the updater install nothing.
+pub const RELEASE_TEAM_ID: &str = "KB95BF227R";
+
+/// The bundle identifier of a dev build (`scripts/build-app.sh` with no `--release`), so a dev
+/// bundle and a released copy keep separate tabs and settings. The CLI is built from the
+/// checkout too, so it reads and writes the GitHub accounts in this domain and shares them
+/// with the dev app. `scripts/check.sh` fails when this and the script's `DEV_BUNDLE_ID`
+/// differ.
+pub const DEV_BUNDLE_IDENTIFIER: &str = "com.timeturnback.rcgit.dev";
+
+/// Where a bundle came from, as `scripts/build-app.sh` stamped it in `RCGitChannel`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Channel {
+    /// Built from a checkout; it rebuilds itself from there.
+    Dev,
+    /// Built by the release workflow; it updates itself from GitHub releases.
+    Release,
+    /// No stamp, or one this build does not know: a bare `cargo run` or a hand-made bundle.
+    #[default]
+    Unknown,
+}
+
+impl Channel {
+    fn parse(text: &str) -> Self {
+        match text {
+            "dev" => Self::Dev,
+            "release" => Self::Release,
+            _ => Self::Unknown,
+        }
+    }
+}
 
 /// A UTC instant stamped as `RCGitBuildDate`, kept as its RFC 3339 text and the fields read
 /// from it. Only the `YYYY-MM-DDTHH:MM:SSZ` form `scripts/build-app.sh` writes parses.
@@ -103,6 +138,8 @@ pub struct AppBuild {
     pub build_date: Option<BuildDate>,
     /// What the titlebar shows beside the version to tell bundles apart, when one was stamped.
     pub label: Option<BuildLabel>,
+    /// Whether this is a dev or a released build.
+    pub channel: Channel,
 }
 
 /// A name stamped as `RCGitBuildLabel` (the branch the bundle was built from, or an
@@ -181,6 +218,7 @@ impl AppBuild {
             build_date: string("RCGitBuildDate").and_then(|text| BuildDate::parse(&text)),
             label: string("RCGitBuildLabel")
                 .and_then(|text| BuildLabel::new(&text, string("RCGitBuildTint").as_deref())),
+            channel: string("RCGitChannel").map_or(Channel::Unknown, |text| Channel::parse(&text)),
         }
     }
 

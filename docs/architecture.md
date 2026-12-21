@@ -53,9 +53,13 @@ request from the action it carries (`mutation`); the outcome is merged, refused 
 A job's log (`read_job_log`, `logs`) is a read in three steps: the job read on the
 account's host, matched to the stamp's head; the logs endpoint, the one call whose redirect is
 read (`Session::job_log_location`); and the download from the address it names, validated into a
-`LogDownloadUrl` (`download`) and sent as a `DownloadRequest`, which has no token field, kept to
+`DownloadUrl` (`download`) and sent as a `DownloadRequest`, which has no token field, kept to
 its last 2 MiB (or, only when the storage host answers `416` to that range, one more request
-without it, kept to its first 2 MiB) and neutralized. Deleting a merged pull request's head
+without it, kept to its first 2 MiB) and neutralized. The updater's release read and asset
+download (`latest_release`, `download_release_asset`, `release`) send no token: the release read
+and the asset's redirect read go to github.com's API as a `PublicRequest`, and the one hop to the
+storage host goes as a `FileDownload` to a `DownloadUrl`, streamed into a new private file and
+capped at the declared size. Deleting a merged pull request's head
 branch (`delete_head_branch`, `delete_branch`) reads the pull request and its head branch again,
 refuses what changed since the stamp or is not the pull request's own merged branch, checks the
 head commit is in the local object database, writes the backup ref through the `Writer` its

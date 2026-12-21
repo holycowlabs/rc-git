@@ -43,15 +43,28 @@ cargo run -p rc-git-app -- ~/code/repo     # without a bundle; no self-update
 or prints "already running" and exits 0, since a running app relaunches into the new build by
 itself (Auto reload, below). It hands `RCGIT_DEBUG_LOG` to the app with `open --env`.
 
-| | |
-|---|---|
-| Bundle | `<checkout>/RCGit.app`, symlinked from `/Applications/RCGit.app` |
-| Identifier | `com.timeturnback.rcgit` |
-| Name | rc-git |
-| Icon | blue commit graph |
+| | dev (`scripts/build-app.sh`) | release (`scripts/build-app.sh --release`) |
+|---|---|---|
+| Bundle | `<checkout>/RCGit.app`, symlinked from `/Applications/RCGit.app` | `build/release/RCGit.app`, shipped as a GitHub release |
+| Identifier | `com.timeturnback.rcgit.dev` | `com.timeturnback.rcgit` |
+| Name | rc-git dev | rc-git |
+| `RCGitChannel` | `dev` | `release` |
+| Profile | app-dev | release |
+| Signature | ad-hoc | Developer ID, hardened runtime, no entitlements |
+| Updates from | this checkout (below) | GitHub releases |
+| Icon | blue commit graph | blue commit graph |
 
 Tabs, recents, window frames, and trusted ssh host key fingerprints live in the preferences
-domain of that identifier. Keychain items are per host, not per app, so a new code identity
+domain of the identifier, so a dev bundle and an installed release keep separate state. The
+CLI is built from the checkout and keeps its GitHub accounts in the dev domain, shared with the
+dev app.
+
+`--release` refuses a checkout with any change, untracked files included, and stamps no
+checkout, so a released bundle never offers Rebuild and Relaunch. It signs with the identity
+`RCGIT_SIGN_IDENTITY` names and refuses to start without one, unless `--unsigned` leaves the
+bundle for a later signing step: the release workflow builds unsigned, and
+`scripts/sign-release.sh` signs on the maintainer's Mac.
+`scripts/tests/build-app.test.sh` checks both channels with a fake `cargo` and `codesign`. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
 ### Separate settings: `--config-path`
@@ -240,7 +253,8 @@ Edit the template only to start a new series. The window titlebar shows that ver
 its title, with a `+` when the checkout was dirty at build time.
 
 `scripts/build-app.sh` stamps the rest into the bundle's `Info.plist`: `CFBundleVersion`
-(the same commit count, as the monotonic build number), `RCGitSourceRoot`,
+(the same commit count, as the monotonic build number), `RCGitChannel` (`dev` or `release`),
+`RCGitSourceRoot` (empty in a release),
 `RCGitSourceCommit`, `RCGitSourceDirty`, `RCGitBuildDate`, `RCGitBuildLabel`, and
 `RCGitBuildTint`. `AppBuild` (rc-git-kit) reads
 them; a bundle with no stamp has no checkout to rebuild from, so its rebuild items are
@@ -268,3 +282,54 @@ never `.zshrc` or a variable set in a terminal, so put a lasting override in `bu
 printf 'review\n#2f6fcb\n' > build/label
 RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
 ```
+
+## Releases
+
+A release is the tagged commit, built and attested by `.github/workflows/release.yml`, then
+signed, notarized and published from the maintainer's Mac by `scripts/sign-release.sh`. No
+Apple key is ever on GitHub. Released copies update themselves from GitHub releases; a dev
+bundle never does (it rebuilds from its checkout). `docs/safety.md`, "Release signing", has the
+threat model and the incident runbook.
+
+### One-time setup
+
+In your own macOS account, in this order:
+
+1. Turn on two-factor authentication for the Apple Account of the developer team, ideally with
+   hardware security keys.
+2. Create a Developer ID Application certificate: in Keychain Access, Certificate Assistant ▸
+   Request a Certificate From a Certificate Authority, saved to disk; on developer.apple.com,
+   Certificates ▸ +, Developer ID Application (G2 Sub-CA), upload the request, then download the
+   certificate and double-click it into your login keychain. When codesign first asks for the
+   key, choose Allow, not Always Allow, so nothing else uses it without asking you. Export a
+   backup `.p12` with a long random password into your password manager, then delete the file.
+3. In App Store Connect, Users and Access ▸ Integrations, create a Team API key with the
+   Developer role, keep the `.p8` in your password manager, store it as a notarytool profile,
+   and delete the download:
+
+   ```sh
+   xcrun notarytool store-credentials rc-git-notary \
+     --key AuthKey_XXXXXXXXXX.p8 --key-id XXXXXXXXXX --issuer <issuer-uuid>
+   ```
+
+4. `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` names the team (`KB95BF227R`).
+   Change it only through a pull request, and only if the team itself changes: every copy
+   already installed checks updates against the team it shipped with.
+5. Run `scripts/secure-repo.sh --apply` as a repository admin, then `--check`: tag rulesets,
+   immutable releases, secret scanning and push protection, private vulnerability reporting, a
+   read-only workflow token, and no Apple key among the Actions secrets.
+
+### Cutting a release
+
+```sh
+scripts/release.sh
+```
+
+It tags `origin/master` as `v<version>` (`scripts/release-version.sh`) and pushes the tag, waits
+for the "Release build" run, then runs `scripts/sign-release.sh`. That checks every commit since
+the previous release came through a merged pull request, lists them, and waits for you to type
+the tag before it signs, notarizes and leaves a draft release with notes from `CHANGELOG.md`
+(`scripts/release-notes.sh`). Read the list. Review the draft on GitHub and publish it with the
+command it prints, or run `scripts/release.sh --publish` to publish it at the end. A run that
+stopped after pushing the tag picks up that tag when run again. Run `scripts/notary-audit.sh`
+after each release: it fails on a notarization your ledger does not list.

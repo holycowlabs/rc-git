@@ -5,13 +5,18 @@
 //!   `http://` to a loopback host under the dev allowance; curl's protocol list cannot be set
 //!   through the safe `curl` API, so this check is the restriction, and with redirects off the
 //!   request URL is the only one curl ever connects to;
-//! - redirects are never followed, and a 3xx answer is an error. One call site, the job log's
-//!   ([`send_reading_redirect`], called only by `Session::job_log_location`), receives a 3xx's
-//!   `Location` instead, and follows it by hand at most once, through [`download`];
-//! - [`download`] is the one request to a host other than the account's: a
-//!   [`DownloadRequest`] to a [`LogDownloadUrl`], which has no token field, so it carries no
-//!   `Authorization` header and no GitHub API header, follows no redirect either, and keeps at
-//!   most its cap of the body instead of failing over it;
+//! - redirects are never followed, and a 3xx answer is an error. Two call sites receive a 3xx's
+//!   `Location` instead, and follow it by hand at most once: the job log's
+//!   ([`send_reading_redirect`], called only by `Session::job_log_location`, then [`download`]),
+//!   and the release asset's ([`send_public_reading_redirect`], called only by `release.rs`, then
+//!   [`download_to_file`]);
+//! - [`download`] and [`download_to_file`] are the only requests to a host other than a GitHub
+//!   API host: a [`DownloadRequest`] or a [`FileDownload`] to a [`DownloadUrl`], neither of which
+//!   has a token field, so they carry no `Authorization` header and no GitHub API header, and
+//!   follow no redirect either. A job log's download keeps at most its cap of the body instead of
+//!   failing over it; a release asset's refuses a body over its declared size;
+//! - the release reads ([`send_public`], [`send_public_reading_redirect`]) go to the API host as
+//!   a [`PublicRequest`], which has no token field either;
 //! - peer and host verification stay at curl's defaults (on); `clippy.toml` bans the setters
 //!   that turn them off, so there is no switch;
 //! - `.netrc` is ignored, and nothing is read from the repository: no proxy, header, CA or
@@ -23,16 +28,17 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use curl::easy::{Easy2, Handler, List, NetRc, WriteError};
 
-use super::download::LogDownloadUrl;
+use super::download::DownloadUrl;
 use super::host::{ApiUrl, PLAIN_HTTP, PlainHttp};
 use super::secret::ApiToken;
 use super::text::server_text;
 use super::{GitHubError, GitHubResult};
 use crate::actions::remote::{CANCEL_POLL, Cancel};
+use crate::actions::write::DownloadFile;
 
 /// The `User-Agent` every request carries; GitHub refuses requests without one.
 const USER_AGENT: &str = "rc-git";
@@ -154,7 +160,7 @@ impl Response {
 pub(super) struct DownloadRequest {
     /// What is being done, for messages.
     pub op: &'static str,
-    pub url: LogDownloadUrl,
+    pub url: DownloadUrl,
     /// The most body bytes kept: a host that sends more has the body cut there.
     pub limit: usize,
     /// Whether to ask for the last `limit` bytes (`Range: bytes=-<limit>`); otherwise the request
@@ -162,8 +168,62 @@ pub(super) struct DownloadRequest {
     pub tail: bool,
 }
 
+/// A `GET` to a GitHub API host that carries no token: the type has no token field, and the
+/// transport's request it becomes ([`PublicRequest::into_request`], private to this module) fills
+/// the token slot with `None`, so nothing a caller holds can reach the request. The updater's
+/// release reads (`release.rs`) are sent as one. Its `Debug` holds no secret: it has none.
+#[derive(Debug, Clone)]
+pub(super) struct PublicRequest {
+    /// What is being done, for messages.
+    pub op: &'static str,
+    pub url: ApiUrl,
+    /// The `Accept` header.
+    pub accept: &'static str,
+    /// The most body bytes accepted; more is [`GitHubError::TooLarge`].
+    pub limit: usize,
+}
+
+impl PublicRequest {
+    fn into_request(self) -> Request {
+        Request {
+            op: self.op,
+            method: Method::Get,
+            url: self.url,
+            accept: self.accept,
+            token: None,
+            api_version: true,
+            body: None,
+            limit: self.limit,
+            scrub: Vec::new(),
+        }
+    }
+}
+
+/// A release asset's download: one `GET` to the address GitHub's redirect named, with no token,
+/// its body appended to `file`. The type has no token field and the request carries no header but
+/// curl's own, so no `Authorization` and no GitHub API header can reach the storage host. Its
+/// `Debug` names the host and the file only.
+#[derive(Debug)]
+pub(super) struct FileDownload {
+    /// What is being done, for messages.
+    pub op: &'static str,
+    pub url: DownloadUrl,
+    /// The most body bytes accepted: a declared length over it refuses the body before a byte is
+    /// written, and a body that runs over it stops there; either is [`GitHubError::TooLarge`].
+    pub limit: usize,
+    /// Where the body goes.
+    pub file: DownloadFile,
+}
+
+/// What a file download got back: the status and how many body bytes went into the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FileDownloaded {
+    pub status: u32,
+    pub received: u64,
+}
+
 /// A redirect's `Location`, as the host sent it: a secret (a job log's signed address) until
-/// [`LogDownloadUrl::parse`] judges it. Its `Debug` shows its length only.
+/// [`DownloadUrl::parse`] judges it. Its `Debug` shows its length only.
 #[derive(Clone)]
 pub(super) struct Location(String);
 
@@ -174,13 +234,14 @@ impl fmt::Debug for Location {
 }
 
 impl Location {
-    /// The text, for [`LogDownloadUrl::parse`].
+    /// The text, for [`DownloadUrl::parse`].
     pub(super) fn text(&self) -> &str {
         &self.0
     }
 }
 
-/// What [`send_reading_redirect`] got back: a response outside 3xx, or a redirect and its
+/// What [`send_reading_redirect`] or [`send_public_reading_redirect`] got back: a response
+/// outside 3xx, or a redirect and its
 /// `Location`, which nothing follows.
 #[derive(Debug)]
 pub(super) enum Answered {
@@ -246,20 +307,48 @@ pub(super) fn send(request: Request, cancel: &Cancel) -> GitHubResult<Response> 
     }
 }
 
-/// [`send`] for the one call whose redirect is read instead of refused: GitHub answers a job log's
-/// download with a `302` naming where the log is. Nothing here follows it; the caller judges the
-/// `Location` ([`LogDownloadUrl::parse`]) and downloads from it once, without the token
+/// [`send`] for the job log's call, whose redirect is read instead of refused: GitHub answers a
+/// job log's download with a `302` naming where the log is. Nothing here follows it; the caller
+/// judges the `Location` ([`DownloadUrl::parse`]) and downloads from it once, without the token
 /// ([`download`]). Only `Session::job_log_location` calls this (`scripts/check.sh` fails another
-/// caller), and this is the only place a response's `Location` is read.
+/// caller).
 ///
 /// # Errors
 /// As [`send`], except that a 3xx is [`Answered::Redirect`].
 pub(super) fn send_reading_redirect(request: Request, cancel: &Cancel) -> GitHubResult<Answered> {
+    read_redirect(request, cancel)
+}
+
+/// [`send_reading_redirect`] for the release asset's call, without a token: GitHub answers an
+/// asset's download with a `302` naming where it is kept. The caller judges the `Location`
+/// ([`DownloadUrl::parse`]) and downloads from it once ([`download_to_file`]). Only `release.rs`'s
+/// `asset_location` calls this (`scripts/check.sh` fails another caller).
+///
+/// # Errors
+/// As [`send`], except that a 3xx is [`Answered::Redirect`].
+pub(super) fn send_public_reading_redirect(
+    request: PublicRequest,
+    cancel: &Cancel,
+) -> GitHubResult<Answered> {
+    read_redirect(request.into_request(), cancel)
+}
+
+/// [`send`] for `request`, the token-free release read.
+///
+/// # Errors
+/// As [`send`].
+pub(super) fn send_public(request: PublicRequest, cancel: &Cancel) -> GitHubResult<Response> {
+    send(request.into_request(), cancel)
+}
+
+/// Sends `request`, handing a 3xx back with its `Location`: the only place a response's
+/// `Location` is read.
+fn read_redirect(request: Request, cancel: &Cancel) -> GitHubResult<Answered> {
     let transfer = Transfer::Api {
         request,
         redirect: OnRedirect::Read,
     };
-    let received = match run(transfer, cancel) {
+    let received = match run(transfer, None, cancel, &no_tick) {
         Delivery::Sent(result) => result?,
         Delivery::NotSent(error) => return Err(error),
     };
@@ -279,14 +368,14 @@ pub(super) fn send_reading_redirect(request: Request, cancel: &Cancel) -> GitHub
 /// (`Range: bytes=-<limit>`) when `request.tail` says so, with no token and no GitHub API header,
 /// following no redirect. A body longer than `limit` stops the transfer there and comes back
 /// [`Downloaded::cut`], not as an error. Every message names the address as
-/// [`LogDownloadUrl::shown`] does, never whole. Only `logs.rs`'s `download_log` calls it.
+/// [`DownloadUrl::shown`] does, never whole. Only `logs.rs`'s `download_log` calls it.
 ///
 /// # Errors
 /// [`GitHubError::Cancelled`], [`GitHubError::Transport`], [`GitHubError::Malformed`] for headers
 /// over their cap, [`GitHubError::Redirected`] for a 3xx (nothing follows it); any other status is
 /// the caller's to judge.
 pub(super) fn download(request: DownloadRequest, cancel: &Cancel) -> GitHubResult<Downloaded> {
-    let received = match run(Transfer::Download(request), cancel) {
+    let received = match run(Transfer::Download(request), None, cancel, &no_tick) {
         Delivery::Sent(result) => result?,
         Delivery::NotSent(error) => return Err(error),
     };
@@ -297,6 +386,51 @@ pub(super) fn download(request: DownloadRequest, cancel: &Cancel) -> GitHubResul
         cut: received.cut,
     })
 }
+
+/// Downloads what `request` names into its file: one `GET` with no token and no GitHub API
+/// header, following no redirect, refused past `request.limit` bytes. `progress` hears how many
+/// bytes the file holds every [`CANCEL_POLL`] while the transfer runs, and once more when it
+/// ends. Every message names the address as [`DownloadUrl::shown`] does, never whole. Only
+/// `release.rs`'s `download_release_asset` calls it (`scripts/check.sh` fails another caller).
+/// The file is the caller's to remove when this fails.
+///
+/// # Errors
+/// [`GitHubError::Cancelled`], [`GitHubError::Transport`] (a failed write to the file included,
+/// naming it), [`GitHubError::TooLarge`], [`GitHubError::Malformed`] for headers over their cap,
+/// [`GitHubError::Redirected`] for a 3xx (nothing follows it); any other status is the caller's
+/// to judge.
+pub(super) fn download_to_file(
+    request: FileDownload,
+    cancel: &Cancel,
+    progress: &dyn Fn(u64),
+) -> GitHubResult<FileDownloaded> {
+    let FileDownload {
+        op,
+        url,
+        limit,
+        file,
+    } = request;
+    let received = Arc::new(AtomicU64::new(0));
+    let transfer = Transfer::ToFile {
+        op,
+        url,
+        limit,
+        received: Arc::clone(&received),
+    };
+    let tick = || progress(received.load(Ordering::SeqCst));
+    let done = match run(transfer, Some(file), cancel, &tick) {
+        Delivery::Sent(result) => result?,
+        Delivery::NotSent(error) => return Err(error),
+    };
+    tick();
+    Ok(FileDownloaded {
+        status: done.status,
+        received: u64::try_from(done.taken).unwrap_or(u64::MAX),
+    })
+}
+
+/// The wait's tick for a transfer that reports no progress.
+fn no_tick() {}
 
 /// Whether a request may have reached the host, for a mutation, whose failure means one thing
 /// when nothing left the machine and another when the host may have acted on it.
@@ -321,7 +455,7 @@ pub(super) fn deliver(request: Request, cancel: &Cancel) -> Delivery {
         request,
         redirect: OnRedirect::Refuse,
     };
-    match run(transfer, cancel) {
+    match run(transfer, None, cancel, &no_tick) {
         Delivery::NotSent(error) => Delivery::NotSent(error),
         Delivery::Sent(result) => Delivery::Sent(result.map(Received::into_response)),
     }
@@ -336,7 +470,8 @@ enum OnRedirect {
     Read,
 }
 
-/// One transfer: an API request, or the job log's download.
+/// One transfer: an API request, the job log's download, or a release asset's download into a
+/// file (which [`run`] takes apart from the transfer, since it moves into curl's handler).
 #[derive(Debug)]
 enum Transfer {
     Api {
@@ -344,6 +479,13 @@ enum Transfer {
         redirect: OnRedirect,
     },
     Download(DownloadRequest),
+    ToFile {
+        op: &'static str,
+        url: DownloadUrl,
+        limit: usize,
+        /// How many bytes the file holds so far, for the caller's progress.
+        received: Arc<AtomicU64>,
+    },
 }
 
 impl Transfer {
@@ -351,6 +493,7 @@ impl Transfer {
         match self {
             Self::Api { request, .. } => request.op,
             Self::Download(request) => request.op,
+            Self::ToFile { op, .. } => op,
         }
     }
 
@@ -359,6 +502,7 @@ impl Transfer {
         match self {
             Self::Api { request, .. } => request.url.as_str(),
             Self::Download(request) => request.url.as_str(),
+            Self::ToFile { url, .. } => url.as_str(),
         }
     }
 
@@ -368,6 +512,7 @@ impl Transfer {
         match self {
             Self::Api { request, .. } => request.url.as_str().to_owned(),
             Self::Download(request) => request.url.shown(),
+            Self::ToFile { url, .. } => url.shown(),
         }
     }
 
@@ -375,13 +520,14 @@ impl Transfer {
         match self {
             Self::Api { request, .. } => request.limit,
             Self::Download(request) => request.limit,
+            Self::ToFile { limit, .. } => *limit,
         }
     }
 
     /// Whether a body over the limit is kept up to it ([`Downloaded::cut`]) rather than refused.
     fn keeps_partial(&self) -> bool {
         match self {
-            Self::Api { .. } => false,
+            Self::Api { .. } | Self::ToFile { .. } => false,
             Self::Download(_) => true,
         }
     }
@@ -389,7 +535,7 @@ impl Transfer {
     fn reads_redirect(&self) -> bool {
         match self {
             Self::Api { redirect, .. } => *redirect == OnRedirect::Read,
-            Self::Download(_) => false,
+            Self::Download(_) | Self::ToFile { .. } => false,
         }
     }
 
@@ -398,16 +544,19 @@ impl Transfer {
         match self {
             Self::Api { request, .. } => secrets(request),
             Self::Download(request) => request.url.secrets(),
+            Self::ToFile { url, .. } => url.secrets(),
         }
     }
 }
 
 /// What came back from a transfer: the status, the final response's headers, the body (cut at the
-/// limit when the transfer keeps a partial body), and whether it was cut.
+/// limit when the transfer keeps a partial body; empty when it went into a file), how many body
+/// bytes were taken, and whether the body was cut.
 struct Received {
     status: u32,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    taken: usize,
     cut: bool,
 }
 
@@ -428,8 +577,14 @@ impl Received {
     }
 }
 
-/// Runs `transfer` on a transfer thread under every transport rule.
-fn run(transfer: Transfer, cancel: &Cancel) -> Delivery<Received> {
+/// Runs `transfer` on a transfer thread under every transport rule, its body into `file` when
+/// one is given, calling `tick` every [`CANCEL_POLL`] while it waits.
+fn run(
+    transfer: Transfer,
+    file: Option<DownloadFile>,
+    cancel: &Cancel,
+    tick: &dyn Fn(),
+) -> Delivery<Received> {
     let op = transfer.op();
     if cancel.is_cancelled() {
         return Delivery::NotSent(GitHubError::Cancelled { op });
@@ -442,7 +597,8 @@ fn run(transfer: Transfer, cancel: &Cancel) -> Delivery<Received> {
         });
     }
     let worker_cancel = cancel.clone();
-    match detached(cancel, op, move || Ok(perform(&transfer, &worker_cancel))) {
+    let work = move || Ok(perform(&transfer, file, &worker_cancel));
+    match detached(cancel, op, tick, work) {
         Ok(delivery) => delivery,
         Err(error) => Delivery::Sent(Err(error)),
     }
@@ -451,8 +607,8 @@ fn run(transfer: Transfer, cancel: &Cancel) -> Delivery<Received> {
 /// Runs `work` on a detached thread and waits for it, looking at `cancel` every
 /// [`CANCEL_POLL`], as `run_detached` does for fetch and push: curl blocks without looking at
 /// the flag, so the wait does. The abandoned thread ends at curl's next progress tick, which
-/// sees the same flag.
-fn detached<T, F>(cancel: &Cancel, op: &'static str, work: F) -> GitHubResult<T>
+/// sees the same flag. `tick` runs on the waiting thread at every look.
+fn detached<T, F>(cancel: &Cancel, op: &'static str, tick: &dyn Fn(), work: F) -> GitHubResult<T>
 where
     T: Send + 'static,
     F: FnOnce() -> GitHubResult<T> + Send + 'static,
@@ -474,6 +630,7 @@ where
         match finished.recv_timeout(CANCEL_POLL) {
             Ok(result) => return result,
             Err(RecvTimeoutError::Timeout) => {
+                tick();
                 if cancel.is_cancelled() {
                     return Err(GitHubError::Cancelled { op });
                 }
@@ -493,6 +650,14 @@ where
 /// flag its progress callback polls.
 struct Collector {
     body: Vec<u8>,
+    /// Where the body goes instead of `body`, for a file download.
+    file: Option<DownloadFile>,
+    /// Body bytes taken so far.
+    received: usize,
+    /// `received`, shared with the waiting thread for its progress.
+    counter: Option<Arc<AtomicU64>>,
+    /// Why a write to `file` failed; the transfer stopped there.
+    write_failed: Option<String>,
     limit: usize,
     /// Keep the body up to `limit` when more arrives (a download), instead of none of the write
     /// that crosses it (an API answer, which is then an error).
@@ -508,6 +673,10 @@ impl Collector {
     fn new(limit: usize, keep_partial: bool, cancel: Arc<AtomicBool>) -> Self {
         Self {
             body: Vec::new(),
+            file: None,
+            received: 0,
+            counter: None,
+            write_failed: None,
             limit,
             keep_partial,
             over_limit: false,
@@ -521,19 +690,35 @@ impl Collector {
 
 impl Handler for Collector {
     fn write(&mut self, data: &[u8]) -> Result<usize, WriteError> {
-        if self.body.len().saturating_add(data.len()) > self.limit {
+        let room = self.limit.saturating_sub(self.received);
+        let mut take = data.len();
+        if take > room {
             self.over_limit = true;
             if !self.keep_partial {
                 // Taking fewer bytes than offered makes curl abort the transfer.
                 return Ok(0);
             }
-            let room = self.limit.saturating_sub(self.body.len()).min(data.len());
-            self.body.extend_from_slice(&data[..room]);
             // Fewer than offered: curl stops the transfer, and nothing past the limit arrives.
-            return Ok(room);
+            take = room;
         }
-        self.body.extend_from_slice(data);
-        Ok(data.len())
+        let chunk = &data[..take];
+        match &mut self.file {
+            Some(file) => {
+                if let Err(reason) = file.append(chunk) {
+                    self.write_failed = Some(reason);
+                    return Ok(0);
+                }
+            }
+            None => self.body.extend_from_slice(chunk),
+        }
+        self.received += take;
+        if let Some(counter) = &self.counter {
+            counter.store(
+                u64::try_from(self.received).unwrap_or(u64::MAX),
+                Ordering::SeqCst,
+            );
+        }
+        Ok(take)
     }
 
     fn header(&mut self, data: &[u8]) -> bool {
@@ -602,16 +787,21 @@ fn download_headers(request: &DownloadRequest) -> Result<List, curl::Error> {
 
 /// Builds the handle for `transfer`. Every option that bounds or restricts the transfer is set
 /// here, so no request can leave without them.
-fn configure(transfer: &Transfer, cancel: &Cancel) -> Result<Easy2<Collector>, curl::Error> {
+fn configure(
+    transfer: &Transfer,
+    file: Option<DownloadFile>,
+    cancel: &Cancel,
+) -> Result<Easy2<Collector>, curl::Error> {
+    let mut collector = Collector::new(transfer.limit(), transfer.keeps_partial(), cancel.share());
+    collector.file = file;
+    if let Transfer::ToFile { received, .. } = transfer {
+        collector.counter = Some(Arc::clone(received));
+    }
     #[expect(
         clippy::disallowed_methods,
         reason = "the GitHub client is the one sanctioned curl user; see docs/safety.md"
     )]
-    let mut easy = Easy2::new(Collector::new(
-        transfer.limit(),
-        transfer.keeps_partial(),
-        cancel.share(),
-    ));
+    let mut easy = Easy2::new(collector);
     easy.url(transfer.url())?;
     easy.follow_location(false)?;
     easy.netrc(NetRc::Ignored)?;
@@ -647,6 +837,7 @@ fn configure(transfer: &Transfer, cancel: &Cancel) -> Result<Easy2<Collector>, c
             easy.http_headers(download_headers(request)?)?;
             easy.get(true)?;
         }
+        Transfer::ToFile { .. } => easy.get(true)?,
     }
     Ok(easy)
 }
@@ -661,8 +852,8 @@ fn before_request(error: &curl::Error) -> bool {
         || error.is_peer_failed_verification()
 }
 
-/// One transfer, on the transfer thread.
-fn perform(transfer: &Transfer, cancel: &Cancel) -> Delivery<Received> {
+/// One transfer, on the transfer thread, its body into `file` when one is given.
+fn perform(transfer: &Transfer, file: Option<DownloadFile>, cancel: &Cancel) -> Delivery<Received> {
     let op = transfer.op();
     let url = transfer.shown();
     let secrets = transfer.secrets();
@@ -671,7 +862,7 @@ fn perform(transfer: &Transfer, cancel: &Cancel) -> Delivery<Received> {
         url: url.clone(),
         reason: server_text(&describe(error), &secrets),
     };
-    let easy = match configure(transfer, cancel) {
+    let easy = match configure(transfer, file, cancel) {
         Ok(easy) => easy,
         Err(error) => return Delivery::NotSent(transport(&error)),
     };
@@ -687,6 +878,13 @@ fn perform(transfer: &Transfer, cancel: &Cancel) -> Delivery<Received> {
             op,
             url,
             limit: transfer.limit(),
+        }));
+    }
+    if let Some(reason) = &collected.write_failed {
+        return Delivery::Sent(Err(GitHubError::Transport {
+            op,
+            url,
+            reason: reason.clone(),
         }));
     }
     if let Err(error) = &result
@@ -722,6 +920,7 @@ fn perform(transfer: &Transfer, cancel: &Cancel) -> Delivery<Received> {
         status,
         headers: collected.headers.clone(),
         body: collected.body.clone(),
+        taken: collected.received,
         cut,
     }))
 }
@@ -782,8 +981,8 @@ mod tests {
 
     #[test]
     fn a_download_request_carries_no_token_header_and_prints_no_address() {
-        use super::super::download::LogDownloadUrl;
-        let url = LogDownloadUrl::parse(
+        use super::super::download::DownloadUrl;
+        let url = DownloadUrl::parse(
             "https://logs.example.com/job.txt?sig=c2lnbmF0dXJlMTIz",
             PlainHttp::Refused,
         )

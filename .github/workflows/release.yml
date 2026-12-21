@@ -1,0 +1,93 @@
+name: Release build
+
+# A pushed v* tag builds the unsigned release bundle of the commit it names and attests where it
+# came from. No Apple key is on GitHub: the maintainer runs scripts/sign-release.sh on their
+# Mac, which checks this attestation, then signs, notarizes and publishes (docs/safety.md,
+# "Release signing").
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: xcode-27   # the only GitHub-hosted image that ships Xcode 27, the documented floor
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the version is the commit count
+      - id: tag
+        name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(scripts/release-version.sh HEAD)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG names a commit whose version is $version; tag it v$version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::tag $TAG is not on master"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - run: sudo xcode-select -s /Applications/Xcode_27.0.app
+      - run: rustup toolchain install   # the channel and components in rust-toolchain.toml
+      # No Rust cache: a cache a pull request run could have written must not reach a release.
+      - run: scripts/build-app.sh --release --unsigned
+      # tar keeps the bundle's modes, which the artifact store's zip would not.
+      - env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: tar -C build/release -cf "$RUNNER_TEMP/RCGit-$VERSION-unsigned.tar" RCGit.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/RCGit-${{ steps.tag.outputs.version }}-unsigned.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attests in a job of its own: the build job runs every crate's build script, which must not
+  # be able to mint the OIDC token an attestation is signed with.
+  attest:
+    name: Attest
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read            # read the build job's runner
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      # The attestation's certificate names this job's runner, not the build's, so the build
+      # job's runner is checked here: a GitHub-hosted one, never a machine anyone else runs.
+      - name: Check the build ran on a GitHub-hosted runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          group="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" \
+            --jq '.jobs[] | select(.name == "Build") | .runner_group_name')"
+          if [ "$group" != "GitHub Actions" ]; then
+            echo "::error::the Build job ran in runner group '$group', not on a GitHub-hosted runner"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/unsigned
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/unsigned/RCGit-${{ needs.build.outputs.version }}-unsigned.tar

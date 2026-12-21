@@ -14,6 +14,7 @@ fn build(commit: &str) -> AppBuild {
         dirty: false,
         build_date: None,
         label: None,
+        channel: crate::app_build::Channel::Dev,
     }
 }
 

@@ -347,10 +347,11 @@ libcurl directly.
   has no safe setter for curl's protocol list and `unsafe` is forbidden outside rc-git-mac, so
   that URL check, with redirects off, is the restriction: curl connects to that URL alone.
   Redirects are never followed and a 3xx is an error, so a redirect target receives nothing.
-  The one exception is a job log's download, one hop followed by hand without the token ("Job
-  logs" below); `scripts/check.sh` fails a second caller of the function that reads a
-  `Location`, a second writer of the `Authorization` header, and a token in the download's
-  request type or its headers.
+  The two exceptions are a job log's download and the updater's release asset download, each
+  one hop followed by hand without the token ("Job logs" and "Updater" below);
+  `scripts/check.sh` fails a third caller of the functions that read a `Location`, a second
+  writer of the `Authorization` header, and a token in either download's request type, the job
+  log's download headers, or the release reads' request type.
   Peer and host verification stay on. `clippy.toml` bans the curl constructors outside the
   client, and everywhere the setters that would turn verification off (DoH's included), add a
   CA, lower the TLS version or ciphers, load a crypto engine or entropy source, print the
@@ -935,10 +936,11 @@ it follows; so it is three steps (four requests at most), and it stops at the fi
    job logs for a workflow run"), with the token, to the account's host like every API call.
    GitHub documents a `302 Found` whose `Location` is the log, a link that "expires after 1
    minute". curl follows nothing: `Session::job_log_location` is the only caller of
-   `send_reading_redirect`, the only code that reads a `Location`, and it hands the address back
+   `send_reading_redirect`, the only call with a token whose `Location` is read (the updater's
+   token-free asset read is the other, "Updater" below), and it hands the address back
    unjudged. A 301, 302, 303, 307 or 308 with a `Location` is taken; any other answer is an
    error.
-3. **The one hop.** The address becomes a `LogDownloadUrl` (`github/download.rs`), a type apart
+3. **The one hop.** The address becomes a `DownloadUrl` (`github/download.rs`), a type apart
    from `ApiUrl` that only its validation builds: `https://` only (plain `http://` to a loopback
    host only under the dev allowance `PLAIN_HTTP` decides); at most 4096 bytes; printable ASCII
    only, so no control character, space, CR/LF or backslash; no userinfo, no bracketed address;
@@ -977,7 +979,7 @@ it follows; so it is three steps (four requests at most), and it stops at the fi
    it is a link: the page shows it in the file viewer as plain text, and nothing listens for the
    viewer's link events, so no URL in a log opens, loads or runs.
 
-The download address is a secret while it is valid: `LogDownloadUrl` and the `Location` print
+The download address is a secret while it is valid: `DownloadUrl` and the `Location` print
 their host or length only under `Debug`, every transport error names `https://<host>/…`, curl's
 words are scrubbed of the address, its path and query and each long query value, and the CLI
 prints neither it nor the token (a test checks stdout and stderr). A DNS name can still resolve
@@ -1000,6 +1002,145 @@ a login `/bin/zsh -lc`, so the user's shell profile runs too. That script calls 
 rc-git's own checkout — never on a browsed repository — and `cargo build`, which may fetch
 crates when the lockfile moved. A rebuild therefore executes whatever the checkout holds:
 trust in the rebuild is trust in that checkout.
+
+**Release downloads.** A released copy of rc-git (Developer ID signed, from GitHub's releases)
+updates itself from rc-git's own GitHub releases; the guard holds the two network reads it
+makes (`github/release.rs`). Both are unauthenticated and read-only: the request types they
+go out as, `PublicRequest` and `FileDownload`, have no token field, so no account's token can
+reach them, and they change nothing on GitHub. They go only to github.com's API
+(`GET https://api.github.com/repos/{owner}/{repo}/releases/latest`, then the one
+`RCGit-<major>.<minor>.<patch>.zip` asset's API address, which must be exactly the address
+rc-git builds from the asset's id on that host) and to the asset storage host GitHub's `302`
+names (`objects.githubusercontent.com` or `release-assets.githubusercontent.com` today). That
+redirect is followed once, by hand, through the same validation as a job log's (a
+`DownloadUrl`: `https://`, a public DNS name, no IP literal, userinfo or network-internal name);
+a refused address gets no request, and a redirect from the storage host is an error, never a
+second hop. The body streams into a new file, created exclusively with mode 0600 in a folder
+that must be a real folder the user owns and no one else can write to (made with mode 0700 when
+missing); this is the guard's one write outside a repository (`DownloadFile` in
+`actions/write.rs`). The download is capped at the size the release declares (at most 1 GiB): a
+declared length over it, a body that runs past it, and a body shorter than it are refused, and
+on any error or cancel the partial file is removed. The signed storage address never appears in
+a message. What the file holds is not judged here: the updater checks its signature before it
+installs anything.
+
+## Release signing
+
+A release is `RCGit-<version>.zip` on a GitHub release of holycowlabs/rc-git: the release
+bundle (`scripts/build-app.sh --release`), signed with a Developer ID, notarized and stapled.
+Whoever holds the signing key can ship code that every installed copy trusts, so the key never
+goes to GitHub: GitHub builds, the maintainer's Mac signs.
+
+**Where the keys are.** The Developer ID Application certificate and its private key are in the
+maintainer's login keychain. The App Store Connect API key notarytool uses is in a notarytool
+keychain profile (`xcrun notarytool store-credentials`). A backup of each is in the
+maintainer's password manager and nowhere else. No Actions secret holds any of them, and
+`scripts/secure-repo.sh --check` fails if any secret named like one appears. A stolen GitHub
+token, a repository takeover, a malicious workflow on a branch or a compromised action
+therefore gets no signing key: the most it can do is build something the maintainer then
+refuses to sign.
+
+**The build.** A pushed `v*` tag runs `.github/workflows/release.yml`, which no pull request
+event reaches. Its build job checks that the tag is `v` plus `scripts/release-version.sh` of
+the commit and that the commit is on `master`, then builds with no secret and no Rust cache (a
+pull request run could have written one) and uploads `RCGit-<version>-unsigned.tar`. A second
+job, which runs no project code, attests that file with Sigstore; it is kept out of the build
+job so no crate's build script can mint the token an attestation is signed with. The
+attestation's certificate names the attest job's runner, not the build's, so the attest job
+first reads the build job through the Actions API and fails unless it ran in the "GitHub
+Actions" runner group, on a GitHub-hosted runner.
+
+**The signature.** `scripts/release.sh` tags `origin/master`, waits for the build, then runs
+`scripts/sign-release.sh <tag>`, which:
+
+1. refuses a tag that is not on `origin/master`, whose origin copy differs from the local one,
+   or that is not `v` plus its commit's version;
+2. refuses unless every commit since the previous release came through a pull request merged
+   into `master`, by GitHub's answer for each commit (`commits/<sha>/pulls`). A commit pushed
+   straight to `master` with a stolen admin token never ships. It needs no signatures, so
+   contributors set up nothing. The first release has no previous one to check from, and the
+   script says so;
+3. reads the team to sign as from `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` at
+   that commit, the same constant the updater checks against;
+4. downloads the unsigned build of that tag's run and refuses it unless `gh attestation verify`
+   says its certificate identity is exactly `.github/workflows/release.yml` at that tag
+   (`--cert-identity`, not a pattern), for that commit, from a GitHub-hosted attest job;
+5. extracts only `RCGit.app` and refuses a bundle with any symlink in it, or whose identifier,
+   channel, version, commit or checkout stamp is not the release's;
+6. lists the commits since the previous release with their signature status (`git log`
+   `%G?`) and the size of the change, and signs nothing until the maintainer types the tag:
+   the script signs what `master` holds, so the maintainer reads it first;
+7. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
+   another team, without the hardened runtime, or with any entitlement;
+8. notarizes, records the submission in the maintainer's notarization ledger (a file on the
+   Mac, `~/Library/Application Support/rc-git-release/notarizations`), staples, and refuses a
+   notarization status other than `Accepted` and a Gatekeeper verdict other than `Notarized
+   Developer ID`;
+9. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
+   notarization submission. The maintainer reviews the draft and publishes it.
+
+`scripts/tests/sign-release.test.sh` runs the main refusals against fake tools.
+
+**Who can publish.** Anyone who can push a tag can start a build; only the holder of the
+signing key can produce a zip the updater installs or Gatekeeper opens without a warning. The
+`release tags: create` ruleset lets only a repository admin create a `v*` tag, and
+`release tags: frozen` blocks moving or deleting one while it stands (an admin can lift it).
+Immutable releases stop a published release's assets from changing. `secure-repo.sh --check`
+also reads the `master` branch ruleset and fails unless it is active, has no bypass actors and
+requires status checks: a release signs what `master` holds, so no admin may land there
+around it.
+
+**Entitlements.** None. Each one (`allow-jit`, `disable-library-validation`,
+`allow-unsigned-executable-memory`) widens what code injected into the app could do.
+`scripts/check.sh` fails on an `--entitlements` argument to a signing command or an
+entitlements file in the repository, and `sign-release.sh` fails on a signed one.
+
+**Detecting misuse.** Apple emails the account holder whenever a certificate is created.
+`scripts/notary-audit.sh`, run by the maintainer, lists the team's notarization submissions and
+fails on any accepted one whose id the notarization ledger lacks. It matches ids, never names
+(a submitter picks the name), and it reads the ledger on the Mac, never release notes, which
+anyone with write access to the repository can edit.
+
+**The Apple account.** A dedicated Apple Account, not the maintainer's personal one, with a
+unique password and two hardware security keys (one kept offline), so a phished code or SMS
+cannot sign in.
+
+**The updater's check.** A released copy installs a download only after the release requirement
+(`release_requirement`: a Developer ID certificate of `RELEASE_TEAM_ID`, the release
+identifier, `notarized`) passes `SecStaticCodeCheckValidity` with the revocation check forced
+on, and Gatekeeper (`spctl --assess`) accepts it as notarized Developer ID code: the
+updater's own download carries no quarantine flag, so nothing else would assess it. It checks
+the bundle again where it lands after the move, and puts the old one back when that fails.
+Each download attempt has a folder of its own, mode 0700, removed when the attempt ends.
+
+**What this does not stop.** The maintainer signs what the tag's commit builds. A malicious
+commit merged to `master`, or a compromised dependency or build script, ships inside a signed
+release; review, the `master` ruleset, the merged pull request check, the commit list
+`sign-release.sh` shows, pinned
+dependencies and `cargo deny` are the control there. The keys sit in the
+maintainer's login keychain, and that macOS user runs untrusted code every day: each
+dependency's build script in every dev build. The keychain asks before codesign uses the key
+unless the maintainer chose Always Allow, which `docs/development.md` says not to; the notary
+profile is usable without asking, but notarizing alone cannot sign. A process that can answer
+or bypass that prompt as the maintainer can sign, notarize and publish. A separate macOS user
+that only signs would close this, at the cost of switching accounts for each release; rc-git
+chose the single account.
+
+### Incident runbook
+
+When a key may have leaked, an unknown release or notarization appears, or the audit fails:
+
+1. Revoke the Developer ID certificate in the Apple Developer portal, and the App Store
+   Connect API key.
+2. Delete any release and tag you did not publish (lift `release tags: frozen` for that one
+   deletion, then restore it with `scripts/secure-repo.sh --apply`).
+3. Issue a new certificate and key, store them, and publish a fixed release. Change
+   `RELEASE_TEAM_ID` only if the team id itself changed: copies already installed check
+   against the old one and would refuse every update.
+4. Ask Apple Developer Support which revocation date they set: copies signed before it may
+   stop opening, depending on that date.
+5. Publish a GitHub Security Advisory saying which versions are affected and how to check a
+   download (`SECURITY.md`).
 
 ## Supply chain
 

@@ -30,6 +30,7 @@ fn stamped(root: &str, commit: &str) -> AppBuild {
         dirty: false,
         build_date: None,
         label: None,
+        channel: rc_git_kit::app_build::Channel::Dev,
     }
 }
 
@@ -43,6 +44,7 @@ fn install(checkout: &Fixture, build: &AppBuild) {
          <key>CFBundleVersion</key><string>{}</string>\
          <key>RCGitSourceRoot</key><string>{root}</string>\
          <key>RCGitSourceCommit</key><string>{commit}</string>\
+         <key>RCGitChannel</key><string>dev</string>\
          </dict></plist>\n",
         build.name, build.version, build.build
     );

@@ -8,11 +8,22 @@ native GPUI window shows the result. Reading never writes a byte; every mutation
 the index, the working tree, or a remote — passes through a policy that decides what you must
 confirm first.
 
+## Install
+
+Download `RCGit-<version>.zip` from the
+[latest release](https://github.com/holycowlabs/rc-git/releases/latest), unzip it, and move
+`RCGit.app` to Applications. Releases are signed with a Developer ID and notarized by Apple;
+`SECURITY.md` says how to check a download. A released copy checks for a newer release after
+launch and daily (Settings ▸ Updates turns that off; the app menu's **Check for Updates…** asks
+at any time), and installs it when you press Update.
+
+Requires macOS 15 or newer.
+
 ## Build
 
 ```sh
 brew install cargo-deny
-scripts/build-app.sh      # builds RCGit.app in the checkout
+scripts/build-app.sh      # builds RCGit.app in the checkout (a dev build, "rc-git dev")
 ln -s "$PWD/RCGit.app" /Applications/RCGit.app
 open -a RCGit ~/code/some-repo
 ```

@@ -29,6 +29,8 @@ actions!(
         RebuildNow,
         /// Opens the update window (updater, phase 7).
         ShowUpdate,
+        /// A released build asks GitHub for a newer release.
+        CheckForUpdates,
         /// The About window: the bundle's name and the build it was stamped with.
         ShowAbout,
         /// The Changelog window: what changed in each build, from `CHANGELOG.md`.
@@ -269,6 +271,9 @@ pub struct MenuState {
     pub default_branch: Option<String>,
     /// The front tab's Pull and Push titles, with the counts of its last status.
     pub sync_titles: Option<(String, String)>,
+    /// Whether this is a released build, which updates from GitHub releases instead of
+    /// rebuilding from a checkout.
+    pub release: bool,
 }
 
 fn title_of(id: &str) -> &'static str {
@@ -313,18 +318,30 @@ pub fn menus(state: &MenuState) -> Vec<Menu> {
     ]
 }
 
+/// The app menu's command for a released build.
+pub const CHECK_FOR_UPDATES_TITLE: &str = "Check for Updates\u{2026}";
+
 fn app_menu(state: &MenuState) -> Menu {
     let name = &state.app_name;
     // `MainMenu.appMenu`: the bundle rebuilds the working tree and earns ⌥⌘R, its edit-run
-    // loop. A build with no checkout shows the pair disabled, since it has no handler.
+    // loop. A build with no checkout shows the pair disabled, since it has no handler. A
+    // released build has no checkout and checks GitHub releases instead.
+    let (update, rebuild_now) = if state.release {
+        (Some(titled(CHECK_FOR_UPDATES_TITLE, CheckForUpdates)), None)
+    } else {
+        (
+            Some(titled("Rebuild and Relaunch\u{2026}", ShowUpdate)),
+            item("rebuild_now"),
+        )
+    };
     Menu::new(name.clone()).items(
         [
             Some(titled(format!("About {name}"), ShowAbout)),
             Some(MenuItem::separator()),
             item("settings"),
             Some(MenuItem::separator()),
-            Some(titled("Rebuild and Relaunch\u{2026}", ShowUpdate)),
-            item("rebuild_now"),
+            update,
+            rebuild_now,
             Some(MenuItem::separator()),
             Some(titled(format!("Hide {name}"), HideApp)),
             item("hide_others"),
@@ -573,6 +590,7 @@ mod tests {
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
+            release: false,
         };
         let mut shown = Vec::new();
         for menu in menus(&state) {
@@ -605,6 +623,7 @@ mod tests {
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
+            release: false,
         };
         let mut titles = Vec::new();
         for item in view_menu(&state).items {
@@ -623,6 +642,10 @@ mod tests {
     }
 
     fn app_items() -> Vec<String> {
+        app_items_for(false)
+    }
+
+    fn app_items_for(release: bool) -> Vec<String> {
         let state = MenuState {
             app_name: "rc-git".to_owned(),
             recents: Vec::new(),
@@ -636,6 +659,7 @@ mod tests {
             mode: ContentMode::Files,
             default_branch: None,
             sync_titles: None,
+            release,
         };
         let mut titles = Vec::new();
         for item in app_menu(&state).items {
@@ -653,6 +677,24 @@ mod tests {
         let mut shown = Vec::new();
         names(&menu, &mut shown);
         assert_eq!(shown, vec![ShowChangelog.name().to_owned()]);
+    }
+
+    #[test]
+    fn a_released_build_checks_for_updates_instead_of_rebuilding() {
+        let items = app_items_for(true);
+        assert!(
+            items.contains(&CHECK_FOR_UPDATES_TITLE.to_owned()),
+            "{items:?}"
+        );
+        assert!(
+            !items.contains(&"Rebuild and Relaunch\u{2026}".to_owned()),
+            "{items:?}"
+        );
+        assert!(
+            !items.contains(&title_of("rebuild_now").to_owned()),
+            "{items:?}"
+        );
+        assert!(!app_items().contains(&CHECK_FOR_UPDATES_TITLE.to_owned()));
     }
 
     #[test]

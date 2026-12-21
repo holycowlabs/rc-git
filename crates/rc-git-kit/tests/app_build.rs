@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rc_git_kit::app_build::{AppBuild, BuildDate, BuildLabel};
+use rc_git_kit::app_build::{AppBuild, BuildDate, BuildLabel, Channel};
 
 fn stamped(overrides: &[(&str, &str)]) -> HashMap<String, String> {
     let mut info: HashMap<String, String> = [
@@ -177,4 +177,29 @@ fn a_label_without_a_usable_tint_takes_a_fixed_palette_color() {
         .map(|n| BuildLabel::new(&format!("branch-{n}"), None).unwrap().color)
         .collect();
     assert_eq!(colors.len(), BuildLabel::PALETTE.len());
+}
+
+#[test]
+fn reads_the_channel_stamp() {
+    let channel = |value: &str| AppBuild::from_info(&stamped(&[("RCGitChannel", value)])).channel;
+    assert_eq!(channel("dev"), Channel::Dev);
+    assert_eq!(channel("release"), Channel::Release);
+    assert_eq!(channel("Release"), Channel::Unknown);
+    assert_eq!(channel("beta"), Channel::Unknown);
+    assert_eq!(channel(""), Channel::Unknown);
+    assert_eq!(AppBuild::from_info(&stamped(&[])).channel, Channel::Unknown);
+}
+
+#[test]
+fn a_release_stamp_has_no_checkout_to_rebuild_from() {
+    let build = AppBuild::from_info(&stamped(&[
+        ("RCGitChannel", "release"),
+        ("RCGitSourceRoot", ""),
+        ("RCGitBuildLabel", ""),
+    ]));
+    assert_eq!(build.channel, Channel::Release);
+    assert!(!build.can_update());
+    assert_eq!(build.relaunch_path(), None);
+    assert_eq!(build.label, None);
+    assert_eq!(build.short_commit(), Some("a3f91c2"));
 }

@@ -37,6 +37,10 @@ pub const HOSTS_NOTE: &str = "Keys you trusted in RCGit, per host. Remove a host
 /// banner with Update.
 pub const RELAUNCH_LABEL: &str = "Relaunch automatically when a new build is installed";
 
+/// A released build's update checkbox: checked asks GitHub for a newer release after launch and
+/// daily, unchecked only on Check for Updates….
+pub const CHECK_FOR_UPDATES_LABEL: &str = "Check for updates automatically";
+
 /// The default-screen checkbox: checked opens a tab with no remembered screen on History,
 /// unchecked on Files.
 pub const HISTORY_FIRST_LABEL: &str = "Open new tabs on History instead of Files";
@@ -44,6 +48,7 @@ pub const HISTORY_FIRST_LABEL: &str = "Open new tabs on History instead of Files
 /// The Settings window's content.
 pub struct SettingsView {
     new_builds: NewBuildPreference,
+    update_checks: rc_git_kit::release_update::AutomaticChecks,
     default_screen: DefaultScreenPreference,
     github: Entity<GitHubAccountsPane>,
     hosts: ApprovedHostsModel<Arc<dyn HostKeyStore>>,
@@ -62,6 +67,7 @@ impl SettingsView {
     ) -> Self {
         Self {
             new_builds: NewBuildPreference::new(Arc::clone(&settings)),
+            update_checks: rc_git_kit::release_update::AutomaticChecks::new(Arc::clone(&settings)),
             default_screen: DefaultScreenPreference::new(settings),
             github: cx.new(|_| GitHubAccountsPane::new(accounts, tokens)),
             hosts: ApprovedHostsModel::new(store),
@@ -77,6 +83,14 @@ impl SettingsView {
             NewBuildAction::Banner
         };
         if let Err(error) = self.new_builds.set(action) {
+            crate::log::error(&error.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Saves whether a released build checks for updates by itself.
+    pub fn set_update_checks(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Err(error) = self.update_checks.set(on) {
             crate::log::error(&error.to_string());
         }
         cx.notify();
@@ -225,6 +239,9 @@ impl Render for SettingsView {
         let nothing_selected = self.selected.is_empty();
         let rows = self.render_rows(cx);
         let relaunches = self.new_builds.action() == NewBuildAction::Relaunch;
+        let released = crate::update::BuildInfo::build(cx)
+            .is_some_and(|build| build.channel == rc_git_kit::app_build::Channel::Release);
+        let checks = self.update_checks.enabled();
         let history_first = self.default_screen.screen() == ContentMode::History;
         v_flex()
             .size_full()
@@ -237,16 +254,23 @@ impl Render for SettingsView {
                 div()
                     .text_size(style::TEXT_BODY)
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .child("New Builds"),
+                    .child(if released { "Updates" } else { "New Builds" }),
             )
-            .child(
+            .child(if released {
+                Checkbox::new("check-for-updates")
+                    .label(CHECK_FOR_UPDATES_LABEL)
+                    .checked(checks)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_update_checks(*checked, cx);
+                    }))
+            } else {
                 Checkbox::new("relaunch-new-build")
                     .label(RELAUNCH_LABEL)
                     .checked(relaunches)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.set_relaunch(*checked, cx);
-                    })),
-            )
+                    }))
+            })
             .child(
                 div()
                     .pt(style::MARGIN)

@@ -123,6 +123,26 @@ impl LiveUpdateEnvironment {
         })
     }
 
+    /// The environment that relaunches a released bundle after the release updater replaced
+    /// it at `bundle`: the same hand-off, `open -n` and quit as a rebuild. It has no checkout,
+    /// so only [`UpdateEnvironment::hand_off`], [`UpdateEnvironment::relaunch`],
+    /// [`UpdateEnvironment::reclaim`] and [`UpdateEnvironment::quit`] apply.
+    #[must_use]
+    pub fn for_release(bundle: &str, hooks: UpdateHooks) -> Self {
+        Self {
+            source_root: String::new(),
+            relaunch_path: bundle.to_owned(),
+            relaunch_args: Vec::new(),
+            debug_log: std::env::var(debug_log::ENV)
+                .ok()
+                .filter(|value| !value.is_empty()),
+            hooks,
+            runner: Arc::new(ShellRunner),
+            shell: LOGIN_SHELL.iter().map(|word| (*word).to_owned()).collect(),
+            limits: Limits::default(),
+        }
+    }
+
     /// Runs every outside step through `runner`.
     #[must_use]
     pub fn with_runner(mut self, runner: Arc<dyn ProcessRunner>) -> Self {

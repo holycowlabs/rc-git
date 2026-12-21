@@ -71,6 +71,33 @@ step "commit subject check"
 scripts/tests/commit-subject-check.test.sh
 step "dev loop"
 scripts/tests/dev.test.sh
+step "build script"
+scripts/tests/build-app.test.sh
+step "release scripts"
+scripts/tests/release-notes.test.sh
+scripts/tests/notary-audit.test.sh
+scripts/tests/sign-release.test.sh
+scripts/tests/release.test.sh
+# A release is signed with no entitlements (docs/safety.md, "Release signing"): no signing
+# command may pass one, and no entitlements file may exist to pass.
+if grep -nE -- '--entitlements[ =]+[^- ]' scripts/*.sh .github/workflows/*.yml; then
+  echo "error: a signing command passes entitlements; a release must carry none" >&2
+  exit 1
+fi
+if [[ -n "$(git ls-files '*.entitlements' '*.entitlements.plist')" ]]; then
+  echo "error: the repository holds an entitlements file; a release must carry none" >&2
+  exit 1
+fi
+step "no secrets in workflows"
+# Release signing keys never go to GitHub: an Actions secret is readable by any workflow a
+# repo admin's token can push and approve (docs/solutions/architecture-patterns/
+# ci-signing-secret-reachable-by-stolen-admin-token.md). The workflows use the run's own
+# github.token and nothing else.
+if grep -rnE 'secrets[.[]' .github/workflows; then
+  echo 'error: a workflow reads an Actions secret; release keys stay off GitHub' \
+    '(docs/safety.md, "Release signing")' >&2
+  exit 1
+fi
 step "github actions"
 actionlint
 zizmor --offline .github
@@ -130,8 +157,10 @@ if [[ $loopback_users != 'crates/rc-git-guard/src/actions/remote/github/host.rs'
 fi
 step "one token header writer, one redirect reader, two storage requests at most"
 # The token reaches a request only through api_headers in github/http.rs. The job log's download
-# goes to a host GitHub names, so its request type (DownloadRequest) has no token field and its
-# header builder reads none; a second Authorization writer, or a token in either, fails here.
+# and the updater's release asset download go to a host GitHub names, so their request types
+# (DownloadRequest, FileDownload) have no token field and the job log's header builder reads none;
+# the updater's release reads go to the API host as a PublicRequest, which has no token field
+# either. A second Authorization writer, or a token in any of them, fails here.
 http_rs=crates/rc-git-guard/src/actions/remote/github/http.rs
 auth_writers="$(git grep -c 'Authorization: Bearer {' -- 'crates/*.rs' || true)"
 if [[ $auth_writers != "$http_rs:1" ]]; then
@@ -157,10 +186,13 @@ if [[ $(wc -l <<<"$auth_text") -ne 1 || $auth_text != "$http_rs:"*'Authorization
 fi
 download_request="$(awk '/^pub\(super\) struct DownloadRequest/,/^}/' "$http_rs")"
 download_headers="$(awk '/^fn download_headers/,/^}/' "$http_rs")"
-if [[ -z $download_request || -z $download_headers ||
-  $download_request$download_headers == *[Tt]oken* ||
+file_download="$(awk '/^pub\(super\) struct FileDownload \{/,/^}/' "$http_rs")"
+public_request="$(awk '/^pub\(super\) struct PublicRequest/,/^}/' "$http_rs")"
+if [[ -z $download_request || -z $download_headers || -z $file_download || -z $public_request ||
+  $download_request$download_headers$file_download$public_request == *[Tt]oken* ||
   $download_headers == *Authorization* ]]; then
-  echo "error: $http_rs DownloadRequest and download_headers must carry no token" >&2
+  echo "error: $http_rs DownloadRequest, download_headers, FileDownload and PublicRequest" \
+    "must carry no token" >&2
   exit 1
 fi
 # The storage host gets at most two requests per log read: the ranged GET, and one GET without a
@@ -176,14 +208,35 @@ if [[ $download_calls != "$logs_rs:2" || $log_calls != 2 ]]; then
   echo "error: only $logs_rs download_log may call download, twice at most" >&2
   exit 1
 fi
-# Only the job log's call reads a redirect's Location; every other call refuses a 3xx.
+# The release asset's storage host gets exactly one request per download: http's
+# download_to_file, called by release.rs's download_release_asset alone, from exactly one line.
+release_rs=crates/rc-git-guard/src/actions/remote/github/release.rs
+file_download_calls="$(git grep -c 'download_to_file(' -- 'crates/*.rs' | paste -sd ' ' - || true)"
+download_release="$(awk '/^pub fn download_release_asset/,/^}/' "$release_rs")"
+release_download_calls="$(grep -c 'download_to_file(' <<<"$download_release" || true)"
+if [[ $file_download_calls != "$http_rs:1 $release_rs:1" || $release_download_calls != 1 ]]; then
+  printf '%s\n' "$file_download_calls"
+  echo "error: only $release_rs download_release_asset may call download_to_file, once" >&2
+  exit 1
+fi
+# Two calls read a redirect's Location, each through its own entry point, each called from one
+# place: the job log's (Session::job_log_location) and the release asset's, without a token
+# (release.rs asset_location). read_redirect in http.rs is the one reader behind both; every
+# other call refuses a 3xx.
 redirect_callers="$(git grep -c 'send_reading_redirect(' -- 'crates/*.rs' | paste -sd ' ' - || true)"
+public_redirect_callers="$(git grep -c 'send_public_reading_redirect(' -- 'crates/*.rs' |
+  paste -sd ' ' - || true)"
+asset_location="$(awk '/^fn asset_location/,/^}/' "$release_rs")"
+asset_redirect_calls="$(grep -c 'send_public_reading_redirect(' <<<"$asset_location" || true)"
 location_readers="$(git grep -c 'header("location")' -- 'crates/rc-git-guard/*.rs' || true)"
 api_rs=crates/rc-git-guard/src/actions/remote/github/api.rs
-if [[ $redirect_callers != "$api_rs:1 $http_rs:1" || $location_readers != "$http_rs:1" ]]; then
-  printf '%s\n%s\n' "$redirect_callers" "$location_readers"
-  echo "error: only Session::job_log_location may call send_reading_redirect, and only it may" \
-    "read a Location header" >&2
+if [[ $redirect_callers != "$api_rs:1 $http_rs:1" ||
+  $public_redirect_callers != "$http_rs:1 $release_rs:1" || $asset_redirect_calls != 1 ||
+  $location_readers != "$http_rs:1" ]]; then
+  printf '%s\n%s\n%s\n' "$redirect_callers" "$public_redirect_callers" "$location_readers"
+  echo "error: only Session::job_log_location may call send_reading_redirect, only release.rs" \
+    "asset_location may call send_public_reading_redirect, and only http.rs read_redirect" \
+    "may read a Location header" >&2
   exit 1
 fi
 step "rust doc comment width"
@@ -253,14 +306,17 @@ if [[ -z $bundle_name || $bundle_name != "$script_app" ]]; then
     "scripts/build-app.sh APP '$script_app'; set them alike" >&2
   exit 1
 fi
-# The CLI shares the app's GitHub accounts through the defaults domain the bundle id names.
-kit_bundle_id="$(sed -n 's/^pub const BUNDLE_IDENTIFIER: &str = "\([^"]*\)";$/\1/p' "$app_build")"
-script_bundle_id="$(sed -n 's/^BUNDLE_ID="\([^"]*\)"$/\1/p' scripts/build-app.sh)"
-if [[ -z $kit_bundle_id || $kit_bundle_id != "$script_bundle_id" ]]; then
-  echo "error: $app_build BUNDLE_IDENTIFIER '$kit_bundle_id' differs from" \
-    "scripts/build-app.sh BUNDLE_ID '$script_bundle_id'; set them alike" >&2
-  exit 1
-fi
+# The CLI shares the dev app's GitHub accounts through the defaults domain the dev bundle id
+# names; the updater checks a download against the release bundle id.
+for channel in DEV RELEASE; do
+  kit_bundle_id="$(sed -n "s/^pub const ${channel}_BUNDLE_IDENTIFIER: &str = \"\([^\"]*\)\";\$/\1/p" "$app_build")"
+  script_bundle_id="$(sed -n "s/^${channel}_BUNDLE_ID=\"\([^\"]*\)\"\$/\1/p" scripts/build-app.sh)"
+  if [[ -z $kit_bundle_id || $kit_bundle_id != "$script_bundle_id" ]]; then
+    echo "error: $app_build ${channel}_BUNDLE_IDENTIFIER '$kit_bundle_id' differs from" \
+      "scripts/build-app.sh ${channel}_BUNDLE_ID '$script_bundle_id'; set them alike" >&2
+    exit 1
+  fi
+done
 plist_keys="$(sed -n 's/.*string("\(RCGit[A-Za-z]*\)").*/\1/p' "$app_build")"
 [[ -n $plist_keys ]] || {
   echo "error: found no string(\"RCGit...\") Info.plist reads in $app_build" >&2

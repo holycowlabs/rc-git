@@ -55,6 +55,10 @@ pub const DEFAULT_SCREEN: &str = "rc-git.defaultScreen";
 /// own key.
 pub const NEW_BUILD_ACTION: &str = "rc-git.newBuildAction";
 
+/// Whether a released app checks GitHub for a newer release by itself (a bool; missing means
+/// on); rc-git's own key.
+pub const CHECK_FOR_UPDATES: &str = "rc-git.checkForUpdates";
+
 /// The main window's frame autosave name (`MainWindowController.swift`).
 pub const MAIN_WINDOW_FRAME: &str = "rc-git.window";
 /// The update window's frame autosave name (`UpdateWindowController.swift`).
@@ -87,7 +91,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 22] = [
+pub const ALL: [&str; 23] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -108,6 +112,7 @@ pub const ALL: [&str; 22] = [
     WORKTREE_STATE,
     DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
+    CHECK_FOR_UPDATES,
     FORK_LAYOUT,
     SIDE_BY_SIDE_DIFF,
 ];
@@ -141,6 +146,7 @@ mod tests {
                 "rc-git.worktreeState",
                 "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
+                "rc-git.checkForUpdates",
                 "rc-git.forkLayout",
                 "rc-git.sideBySideDiff",
             ]

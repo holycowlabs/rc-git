@@ -2,6 +2,24 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-21
+
+### Added
+
+- rc-git ships as a download: each GitHub release has `RCGit-<version>.zip`, signed with a
+  Developer ID and notarized by Apple, so it opens without a Gatekeeper warning.
+- A downloaded copy keeps itself up to date. It checks for a newer release 10 seconds after
+  launch and once a day, and a banner offers Update; rc-git then downloads the release, checks
+  that it is signed by rc-git's team and notarized, installs it and relaunches with your tabs
+  once nothing is in progress. The app menu's Check for Updates… asks at any time, and
+  Settings ▸ Updates turns the automatic checks off.
+
+### Changed
+
+- A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
+  a downloaded copy, so both can be installed side by side. The first launch after this change
+  starts with no saved tabs.
+
 ## 2026-12-20
 
 ### Added
