@@ -45,6 +45,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, the author initials in History and the commit header are larger
   (9 pt letters in a 16 pt square), so two letters read clearly.
+
+- With View ▸ Fork Layout on, History's graph draws thicker lines and larger commit dots with a
+  thin ring around each dot, so the graph reads as well as the text beside it.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

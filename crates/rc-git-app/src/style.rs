@@ -144,6 +144,15 @@ pub const GRAPH_STROKE: Pixels = px(1.5);
 pub const GRAPH_DOT: Pixels = px(3.);
 /// See [`GRAPH_DOT`].
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
+/// The graph's lane stroke while View ▸ Fork Layout is on.
+pub const FORK_GRAPH_STROKE: Pixels = px(2.);
+/// The graph's dot radius while View ▸ Fork Layout is on; a merge's is larger.
+pub const FORK_GRAPH_DOT: Pixels = px(3.5);
+/// See [`FORK_GRAPH_DOT`].
+pub const FORK_GRAPH_MERGE_DOT: Pixels = px(4.5);
+/// The ring in the background color around a graph dot while View ▸ Fork Layout is on, so
+/// the dot stands off the lanes through it.
+pub const FORK_GRAPH_RING: Pixels = px(1.);
 /// The History list's short-hash column.
 pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
 /// The short-hash column while View ▸ Fork Layout is on: the hash is in the system font,
