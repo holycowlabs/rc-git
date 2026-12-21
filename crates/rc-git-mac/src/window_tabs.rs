@@ -6,6 +6,12 @@
 //! tabs, so the app snapshots the windows before it opens one ([`TabHost::before_open`]) and
 //! joins the new one to the front window's group afterwards ([`TabHost::join`]).
 //!
+//! GPUI also loses a tab's backing scale: it re-reads the scale from `-[NSWindow screen]` when a
+//! window moves, without resizing the Metal drawable, and a tab in the background has no
+//! screen, so it reads a fallback of 2. On a desk with a 1x and a 2x display, the tab then
+//! draws at half or double size when it comes to the front. [`sync_key_window_scale`] makes
+//! GPUI re-read the scale, drawable and layer together.
+//!
 //! The `AppKit` calls go through the Objective-C runtime (`objc_msgSend`), with no binding
 //! crate. Every call runs on the main thread, where the app opens its windows. With no
 //! `NSApplication` (a headless test), both steps do nothing.
@@ -89,6 +95,44 @@ impl TabHost {
     }
 }
 
+/// Makes GPUI re-read the key window's backing scale when the window carries `identifier`,
+/// so its Metal drawable, layer scale and scene scale agree again. Does nothing when no such
+/// window is key. Call on the main thread, outside any GPUI update: GPUI applies the new scale
+/// to its window state in a callback that borrows the app, and drops it when the app is
+/// already borrowed.
+pub fn sync_key_window_scale(identifier: &str) {
+    let Some(app) = application() else {
+        return;
+    };
+    // SAFETY: `app` is the live `NSApplication`; `keyWindow` takes no arguments and answers an
+    // `NSWindow` or nil.
+    let window = unsafe { send_id(app, c"keyWindow") };
+    if !carries(window, identifier) {
+        return;
+    }
+    // SAFETY: `window` is the live key `NSWindow`; `contentView` answers an `NSView` or nil, its
+    // `subviews` an `NSArray` of `NSView` read within bounds. Every `NSView` answers
+    // `viewDidChangeBackingProperties`, which `AppKit` itself sends when the scale changes;
+    // GPUI's view handles it by setting the layer scale and drawable size from the screen.
+    unsafe {
+        let content = send_id(window, c"contentView");
+        if content.is_null() {
+            return;
+        }
+        let subviews = send_id(content, c"subviews");
+        if subviews.is_null() {
+            return;
+        }
+        let count = send_usize(subviews, c"count");
+        for index in 0..count {
+            let view = send_id_usize(subviews, c"objectAtIndex:", index);
+            if !view.is_null() {
+                send_void(view, c"viewDidChangeBackingProperties");
+            }
+        }
+    }
+}
+
 /// The running `NSApplication`, or `None` before `AppKit` started one.
 fn application() -> Option<Id> {
     // SAFETY: `NSApp` is AppKit's global; it is nil until `NSApplication` is created and only
@@ -101,7 +145,7 @@ fn application() -> Option<Id> {
 fn windows_with(app: Id, identifier: &str) -> Vec<Id> {
     let mut found = Vec::new();
     // SAFETY: `windows` answers an `NSArray` of `NSWindow`; `count` and `objectAtIndex:` read
-    // it within bounds, and `tabbingIdentifier` answers an `NSString` or nil.
+    // it within bounds.
     unsafe {
         let windows = send_id(app, c"windows");
         if windows.is_null() {
@@ -110,13 +154,22 @@ fn windows_with(app: Id, identifier: &str) -> Vec<Id> {
         let count = send_usize(windows, c"count");
         for index in 0..count {
             let window = send_id_usize(windows, c"objectAtIndex:", index);
-            let tabbing = send_id(window, c"tabbingIdentifier");
-            if !window.is_null() && string(tabbing).as_deref() == Some(identifier) {
+            if carries(window, identifier) {
                 found.push(window);
             }
         }
     }
     found
+}
+
+/// Whether `window` (an `NSWindow` from `AppKit`, or nil) has `identifier` as its tabbing
+/// identifier.
+fn carries(window: Id, identifier: &str) -> bool {
+    if window.is_null() {
+        return false;
+    }
+    // SAFETY: `window` is a live `NSWindow`; `tabbingIdentifier` answers an `NSString` or nil.
+    unsafe { string(send_id(window, c"tabbingIdentifier")) }.as_deref() == Some(identifier)
 }
 
 fn is_visible(window: Id) -> bool {
@@ -173,6 +226,7 @@ message!(send_ptr, () -> *const c_char);
 message!(send_usize, () -> usize);
 message!(send_bool, () -> bool);
 message!(send_id_usize, (index: usize) -> Id);
+message!(send_void, () -> ());
 message!(send_void_isize, (value: isize) -> ());
 message!(send_void_id, (value: Id) -> ());
 message!(send_void_id_isize, (value: Id, order: isize) -> ());
@@ -182,10 +236,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn without_an_application_both_steps_do_nothing() {
+    fn without_an_application_every_step_does_nothing() {
         let host = TabHost::before_open("rc-git.repository");
         assert!(host.host.is_none());
         assert!(host.before.is_empty());
         host.join("rc-git.repository");
+        sync_key_window_scale("rc-git.repository");
     }
 }

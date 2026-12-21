@@ -20,6 +20,11 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.
 
+### Fixed
+
+- Switching tabs, or opening a repository in a new tab, no longer draws the window at half or
+  double size with black around it when a 1x and a Retina display are both connected.
+
 ## 2026-12-20
 
 ### Added

@@ -10,6 +10,9 @@ paths: crates/rc-git-app/**, crates/rc-git-mac/src/window_tabs.rs
   title change also goes through `SystemWindowTabController::update_tab_title`. Otherwise the
   app-drawn strip and Next/Previous Tab miss the window.
   (docs/solutions/ui-bugs/gpui-tabbed-window-hides-native-tab-bar.md)
+- When another tab comes to the front or a window joins a group, call `sync_front_scale`:
+  GPUI loses a background tab's scale and drops resizes made while the app is borrowed.
+  (docs/solutions/ui-bugs/gpui-background-tab-draws-at-wrong-scale.md)
 - A text row in a wrapping `list` needs `w_full()` on the row and `flex_1().min_w_0()` on the
   text cell, or the text shapes as one line and the row clips; route the wrap switch through
   `list_rows::RowScroll`.
