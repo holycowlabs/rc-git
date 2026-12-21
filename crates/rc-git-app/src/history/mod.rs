@@ -50,7 +50,7 @@ use rc_git_kit::worktree_status::LocalChanges;
 use crate::diff::{DiffContent, DiffView};
 use crate::log;
 use columns::ColumnWidths;
-use search::{Clock, OffsetAt, SearchControls};
+use search::{Clock, OffsetAt, Reveal, SearchControls};
 use splits::HistorySplits;
 
 pub use list::now;
@@ -319,11 +319,23 @@ impl HistoryPane {
             .detach();
     }
 
-    /// Puts the keyboard in the search field (Search Commits, ⇧⌘F).
+    /// Shows the search bar and puts the keyboard in its field (Search Commits ⇧⌘F, Find ⌘F).
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.reveal = Reveal::Shown;
         self.search
             .query
             .update(cx, |field, cx| field.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Escape in the search bar with View ▸ Fork Layout on: drops the search, hides the bar
+    /// and gives the keyboard back to the list.
+    pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.clear(window, cx);
+        self.search.reveal = Reveal::Hidden;
+        self.emit_filter(cx);
+        window.focus(&self.list_focus, cx);
+        cx.notify();
     }
 
     /// The diff view, for tests.

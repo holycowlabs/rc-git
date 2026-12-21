@@ -932,6 +932,82 @@ fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
 }
 
 #[gpui::test]
+fn fork_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
+    cx: &mut TestAppContext,
+) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("history-search").is_some(),
+        "off: the bar is always on"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("history-search").is_none());
+    visual.dispatch_action(crate::menus::Find);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("history-search").is_some(),
+        "Find shows it"
+    );
+    visual.simulate_input("fix");
+    visual.executor().advance_clock(TYPING_PAUSE);
+    visual.run_until_parked();
+    let model = model(&window, cx);
+    wait_until(cx, |cx| {
+        cx.read(|cx| model.read(cx).search_filter().is_some() && !model.read(cx).is_searching())
+    });
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("history-search").is_none());
+    assert!(
+        cx.read(|cx| model.read(cx).search_filter().is_none()),
+        "Escape drops the search with the bar"
+    );
+    visual.dispatch_action(SearchCommits);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("history-search").is_some(),
+        "Search Commits shows it too"
+    );
+}
+
+#[gpui::test]
+fn fork_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", history_repo(3))]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    visual.run_until_parked();
+    let bar = visual.debug_bounds("history-search").unwrap();
+    let field = gpui::point(bar.left() + gpui::px(40.), bar.center().y);
+    visual.simulate_click(field, gpui::Modifiers::none());
+    visual.run_until_parked();
+    visual.simulate_input("fix");
+    visual.executor().advance_clock(TYPING_PAUSE);
+    visual.run_until_parked();
+    let model = model(&window, cx);
+    wait_until(cx, |cx| {
+        cx.read(|cx| model.read(cx).search_filter().is_some() && !model.read(cx).is_searching())
+    });
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("history-search").is_some(),
+        "a search typed in the classic layout keeps its bar"
+    );
+}
+
+#[gpui::test]
 fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
     let fake = two_file_commit_repo();
     {
