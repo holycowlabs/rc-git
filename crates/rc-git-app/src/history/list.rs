@@ -776,12 +776,13 @@ fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoE
 pub(super) fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + use<> {
     let color = graph::lane_color(author_color_index(name), cx);
     div()
+        .debug_selector(|| "initials".to_owned())
         .flex_none()
         .size(style::INITIALS_SIZE)
         .flex()
         .items_center()
         .justify_center()
-        .rounded(style::BADGE_RADIUS)
+        .rounded(style::FORK_BADGE_RADIUS)
         .bg(color)
         .text_size(style::TEXT_INITIALS)
         .font_weight(gpui::FontWeight::SEMIBOLD)
