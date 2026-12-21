@@ -34,7 +34,21 @@ memchr = "=2.8.4"
 thiserror = "=2.0.21"
 anyhow = "=1.0.105"
 tempfile = "=3.27.0"
-russh = { version = "=0.65.4", default-features = false, features = ["ring", "flate2", "rsa"] }
+# 0.66 gates algorithms behind features; this set is what 0.65 always built in.
+russh = { version = "=0.66.1", default-features = false, features = [
+    "ring",
+    "flate2",
+    "key-rsa",
+    "key-ecdsa",
+    "key-encryption",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "hash-sha1",
+] }
 russh-config = "=0.65.3"
 # HMAC-SHA1 for hashed `|1|` known_hosts entries: the versions russh already pulls in.
 hmac = { version = "=0.13.0", default-features = false }
