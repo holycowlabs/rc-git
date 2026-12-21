@@ -43,15 +43,27 @@ cargo run -p rc-git-app -- ~/code/repo     # without a bundle; no self-update
 or prints "already running" and exits 0, since a running app relaunches into the new build by
 itself (Auto reload, below). It hands `RCGIT_DEBUG_LOG` to the app with `open --env`.
 
-| | |
-|---|---|
-| Bundle | `<checkout>/RCGit.app`, symlinked from `/Applications/RCGit.app` |
-| Identifier | `com.timeturnback.rcgit` |
-| Name | rc-git |
-| Icon | blue commit graph |
+| | dev (`scripts/build-app.sh`) | release (`scripts/build-app.sh --release`) |
+|---|---|---|
+| Bundle | `<checkout>/RCGit.app`, symlinked from `/Applications/RCGit.app` | `build/release/RCGit.app`, shipped as a GitHub release |
+| Identifier | `com.timeturnback.rcgit.dev` | `com.timeturnback.rcgit` |
+| Name | rc-git dev | rc-git |
+| `RCGitChannel` | `dev` | `release` |
+| Profile | app-dev | release |
+| Signature | ad-hoc | Developer ID, hardened runtime, no entitlements |
+| Updates from | this checkout (below) | GitHub releases |
+| Icon | blue commit graph | blue commit graph |
 
 Tabs, recents, window frames, and trusted ssh host key fingerprints live in the preferences
-domain of that identifier. Keychain items are per host, not per app, so a new code identity
+domain of the identifier, so a dev bundle and an installed release keep separate state. The
+CLI is built from the checkout and keeps its GitHub accounts in the dev domain, shared with the
+dev app.
+
+`--release` refuses a checkout with any change, untracked files included, and stamps no
+checkout, so a released bundle never offers Rebuild and Relaunch. It signs with the identity
+`RCGIT_SIGN_IDENTITY` names and refuses to start without one, unless `--unsigned` leaves the
+bundle for a later signing step (the release workflow signs in a job that builds nothing).
+`scripts/tests/build-app.test.sh` checks both channels with a fake `cargo` and `codesign`. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
 ### Separate settings: `--config-path`
@@ -240,7 +252,8 @@ Edit the template only to start a new series. The window titlebar shows that ver
 its title, with a `+` when the checkout was dirty at build time.
 
 `scripts/build-app.sh` stamps the rest into the bundle's `Info.plist`: `CFBundleVersion`
-(the same commit count, as the monotonic build number), `RCGitSourceRoot`,
+(the same commit count, as the monotonic build number), `RCGitChannel` (`dev` or `release`),
+`RCGitSourceRoot` (empty in a release),
 `RCGitSourceCommit`, `RCGitSourceDirty`, `RCGitBuildDate`, `RCGitBuildLabel`, and
 `RCGitBuildTint`. `AppBuild` (rc-git-kit) reads
 them; a bundle with no stamp has no checkout to rebuild from, so its rebuild items are

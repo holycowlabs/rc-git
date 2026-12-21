@@ -22,6 +22,7 @@ fn build() -> AppBuild {
         dirty: true,
         build_date: rc_git_kit::app_build::BuildDate::parse("2026-09-19T11:02:03Z"),
         label: None,
+        channel: rc_git_kit::app_build::Channel::Dev,
     }
 }
 

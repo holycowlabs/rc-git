@@ -71,6 +71,8 @@ step "commit subject check"
 scripts/tests/commit-subject-check.test.sh
 step "dev loop"
 scripts/tests/dev.test.sh
+step "build script"
+scripts/tests/build-app.test.sh
 step "github actions"
 actionlint
 zizmor --offline .github
@@ -253,14 +255,17 @@ if [[ -z $bundle_name || $bundle_name != "$script_app" ]]; then
     "scripts/build-app.sh APP '$script_app'; set them alike" >&2
   exit 1
 fi
-# The CLI shares the app's GitHub accounts through the defaults domain the bundle id names.
-kit_bundle_id="$(sed -n 's/^pub const BUNDLE_IDENTIFIER: &str = "\([^"]*\)";$/\1/p' "$app_build")"
-script_bundle_id="$(sed -n 's/^BUNDLE_ID="\([^"]*\)"$/\1/p' scripts/build-app.sh)"
-if [[ -z $kit_bundle_id || $kit_bundle_id != "$script_bundle_id" ]]; then
-  echo "error: $app_build BUNDLE_IDENTIFIER '$kit_bundle_id' differs from" \
-    "scripts/build-app.sh BUNDLE_ID '$script_bundle_id'; set them alike" >&2
-  exit 1
-fi
+# The CLI shares the dev app's GitHub accounts through the defaults domain the dev bundle id
+# names; the updater checks a download against the release bundle id.
+for channel in DEV RELEASE; do
+  kit_bundle_id="$(sed -n "s/^pub const ${channel}_BUNDLE_IDENTIFIER: &str = \"\([^\"]*\)\";\$/\1/p" "$app_build")"
+  script_bundle_id="$(sed -n "s/^${channel}_BUNDLE_ID=\"\([^\"]*\)\"\$/\1/p" scripts/build-app.sh)"
+  if [[ -z $kit_bundle_id || $kit_bundle_id != "$script_bundle_id" ]]; then
+    echo "error: $app_build ${channel}_BUNDLE_IDENTIFIER '$kit_bundle_id' differs from" \
+      "scripts/build-app.sh ${channel}_BUNDLE_ID '$script_bundle_id'; set them alike" >&2
+    exit 1
+  fi
+done
 plist_keys="$(sed -n 's/.*string("\(RCGit[A-Za-z]*\)").*/\1/p' "$app_build")"
 [[ -n $plist_keys ]] || {
   echo "error: found no string(\"RCGit...\") Info.plist reads in $app_build" >&2

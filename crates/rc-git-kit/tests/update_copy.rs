@@ -14,6 +14,7 @@ fn build(source_root: Option<&str>) -> AppBuild {
         dirty: false,
         build_date: None,
         label: None,
+        channel: rc_git_kit::app_build::Channel::Dev,
     }
 }
 
