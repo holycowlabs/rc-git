@@ -246,6 +246,41 @@ fn clicking_a_tab_brings_its_window_forward(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn fork_layout_tabs_fill_the_strip_with_centered_titles(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo()), ("/repo/b", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    open_settled(&harness, cx, "/repo/b");
+    let tabs = windows(&harness, cx);
+    group(cx, &tabs);
+    cx.update(|cx| cx.set_global(style::ForkLayout(true)));
+    let [strip, first, second, plus] = strip_at(&tabs[0], 1200., cx);
+    assert_eq!(f32::from(strip.size.height).to_bits(), 28.0_f32.to_bits());
+    assert!(
+        first.size.width > style::TAB_MAX_WIDTH,
+        "a tab grows past the cap: {first:?}"
+    );
+    assert!(
+        (first.size.width - second.size.width).abs() < px(1.),
+        "the tabs share the strip: {first:?}, {second:?}"
+    );
+    assert!(
+        strip.right() - plus.right() < px(16.),
+        "the tabs and the plus fill the strip: {strip:?}, plus {plus:?}"
+    );
+    let mut visual = drawn(&tabs[0], cx);
+    visual.simulate_resize(gpui::size(px(1200.), px(700.)));
+    visual.run_until_parked();
+    let title = visual.debug_bounds("window-tab-title-0").unwrap();
+    let tab = visual.debug_bounds("window-tab-0").unwrap();
+    let label_left = title.left() - style::TAB_ICON_SIZE - style::ROW_GAP;
+    let label_center = (label_left + title.right()) / 2.;
+    assert!(
+        (label_center - tab.center().x).abs() < px(1.),
+        "the glyph and title sit in the tab's middle: {title:?} in {tab:?}"
+    );
+}
+
+#[gpui::test]
 fn a_lone_window_draws_its_one_tab_with_the_fork_layout_on(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", repo())]);
     open_settled(&harness, cx, "/repo/a");

@@ -57,6 +57,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - With View ▸ Fork Layout on, the mouse pointer stays an arrow over sidebar rows, pull request
   rows and the ref banner; the pointing hand shows over links only, as on the Mac.
+
+- With View ▸ Fork Layout on, window tabs share the whole width of a slimmer tab strip with
+  their titles centered, as in Fork and Safari, instead of sitting in narrow boxes on the left.
 - A build made from a checkout is now "rc-git dev", with its own settings and tabs apart from
   a downloaded copy, so both can be installed side by side. The first launch after this change
   starts with no saved tabs.

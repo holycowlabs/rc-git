@@ -1171,7 +1171,7 @@ impl RepoWindow {
     ) -> Option<impl IntoElement + use<>> {
         let picker = self.picker.clone()?;
         let strip = if strip_shown {
-            style::TAB_STRIP_HEIGHT
+            style::tab_strip_height(cx)
         } else {
             gpui::px(0.)
         };
