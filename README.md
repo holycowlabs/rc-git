@@ -10,9 +10,9 @@ confirm first.
 
 ## Install
 
-Download `RCGit-<version>.zip` from the
-[latest release](https://github.com/holycowlabs/rc-git/releases/latest), unzip it, and move
-`RCGit.app` to Applications. Releases are signed with a Developer ID and notarized by Apple;
+Download `RCGit-<version>.dmg` from the
+[latest release](https://github.com/holycowlabs/rc-git/releases/latest), open it, and drag
+RCGit to Applications. Releases are signed with a Developer ID and notarized by Apple;
 `SECURITY.md` says how to check a download. A released copy checks for a newer release after
 launch and daily (Settings ▸ Updates turns that off; the app menu's **Check for Updates…** asks
 at any time), and installs it when you press Update.

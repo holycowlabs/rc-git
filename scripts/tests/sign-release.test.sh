@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs scripts/sign-release.sh against a scratch repository and a local "origin", with fake gh,
-# security, codesign, xcrun and spctl on PATH, so nothing is downloaded, signed or published.
-# Checks each refusal stops before signing or publishing, and what a good run publishes.
+# security, codesign, xcrun, spctl and hdiutil on PATH, so nothing is downloaded, signed or
+# published. Checks each refusal stops before signing or publishing, what a good run publishes,
+# the confirmation release.sh hands over, and the publish question.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,6 +24,7 @@ bin="$sandbox/bin"
 state="$sandbox/state"
 mkdir -p "$repo/scripts" "$repo/crates/rc-git-app" "$repo/crates/rc-git-kit/src" "$bin" "$state"
 cp "$ROOT/scripts/sign-release.sh" "$ROOT/scripts/release-version.sh" \
+  "$ROOT/scripts/release-commits.sh" \
   "$ROOT/scripts/release-notes.sh" "$repo/scripts/"
 cp "$ROOT/crates/rc-git-app/Info.plist" "$repo/crates/rc-git-app/"
 printf '# Changelog\n\n## 2026-12-21\n\n### Added\n\n- Releases.\n' >"$repo/CHANGELOG.md"
@@ -112,26 +114,37 @@ EOF
 cat >"$bin/xcrun" <<EOF
 #!/usr/bin/env bash
 echo "xcrun \$*" >>"$state/calls"
+# One submission id per kind of file: sub-zip for the app, sub-dmg for the disk image.
 if [ "\$1 \$2" = "notarytool submit" ]; then
-  echo "{\"id\":\"sub-123\",\"status\":\"\$(cat "$state/notary-status" 2>/dev/null || echo Accepted)\"}"
+  kind="\${3##*.}"
+  status="\$(cat "$state/notary-status-\$kind" 2>/dev/null || echo Accepted)"
+  echo "{\"id\":\"sub-\$kind\",\"status\":\"\$status\"}"
 fi
+EOF
+cat >"$bin/hdiutil" <<EOF
+#!/usr/bin/env bash
+echo "hdiutil \$*" >>"$state/calls"
+for last; do :; done
+echo image >"\$last"
 EOF
 cat >"$bin/spctl" <<EOF
 #!/usr/bin/env bash
-echo "RCGit.app: accepted"
+echo "spctl \$*" >>"$state/calls"
+echo "\${*: -1}: accepted"
 echo "source=\$(cat "$state/gatekeeper-source" 2>/dev/null || echo 'Notarized Developer ID')"
 EOF
 chmod +x "$bin"/*
 
 ledger="$state/ledger/notarizations"
-# Answers the confirmation with the tag itself unless ANSWER says otherwise.
+# Answers the confirmation with the tag itself unless ANSWER says otherwise, and the publish
+# question with PUBLISH (none by default: no answer leaves a draft).
 sign() {
-  printf '%s\n' "${ANSWER-${1:-}}" |
+  printf '%s\n%s\n' "${ANSWER-${1:-}}" "${PUBLISH:-}" |
     RCGIT_RELEASE_LEDGER="$ledger" PATH="$bin:$PATH" /bin/bash "$repo/scripts/sign-release.sh" "$@"
 }
 reset() {
   rm -f "$state"/calls "$state"/notes.md "$state"/attestation-fails "$state"/signed-team \
-    "$state"/notary-status "$state"/gatekeeper-source "$state"/direct "$state"/api-fails
+    "$state"/notary-status-* "$state"/gatekeeper-source "$state"/direct "$state"/api-fails
   make_tar "$good_commit"
 }
 called() { grep -F -- "$1" "$state/calls" >/dev/null 2>&1; }
@@ -159,14 +172,48 @@ grep -F -- "--source-digest $good_commit" "$state/calls" >/dev/null ||
   fail "attestation not pinned to the tag's commit"
 grep -F -- "--cert-identity https://github.com/holycowlabs/rc-git/.github/workflows/release.yml@refs/tags/$good_tag" \
   "$state/calls" >/dev/null || fail "attestation not pinned to the exact workflow identity"
-grep -F "sub-123 Accepted $good_tag " "$ledger" >/dev/null || fail "notarization not in the ledger"
-called "gh release create $good_tag" || fail "no draft created"
+grep -F "sub-zip Accepted $good_tag " "$ledger" >/dev/null ||
+  fail "app notarization not in the ledger"
+grep -F "sub-dmg Accepted $good_tag " "$ledger" >/dev/null ||
+  fail "image notarization not in the ledger"
+called "hdiutil create -volname RCGit" || fail "no disk image built"
+called "codesign --force --timestamp --sign 0123456789ABCDEF0123456789ABCDEF01234567 " ||
+  fail "disk image not signed with the team's identity"
+called "spctl --assess --type open --verbose=2 --context context:primary-signature" ||
+  fail "Gatekeeper not asked to open the disk image"
+out_dir="$repo/build/release/$good_tag"
+called "gh release create $good_tag $out_dir/RCGit-0.1.1.dmg $out_dir/RCGit-0.1.1.zip" ||
+  fail "draft not created with the disk image and the zip"
+[[ -f "$out_dir/RCGit-0.1.1.dmg" && -f "$out_dir/RCGit-0.1.1.zip" ]] || fail "downloads not written"
+[[ -e "$out_dir/RCGit-0.1.1.zip.sha256" ]] && fail "a .sha256 was written; GitHub lists digests"
 grep -F -- "--draft" "$state/calls" >/dev/null || fail "release not created as a draft"
-called "gh release edit" && fail "published without --publish"
+called "gh release edit" && fail "published with no answer to the publish question"
+[[ $out == *"Type $good_tag to sign"* ]] || fail "did not ask to confirm: $out"
 grep -F "team \`$TEAM\`" "$state/notes.md" >/dev/null || fail "notes do not name the team"
-grep -F "notarization \`sub-123\`" "$state/notes.md" >/dev/null || fail "notes lack the submission"
+grep -F "app notarization \`sub-zip\`, disk image notarization \`sub-dmg\`" "$state/notes.md" \
+  >/dev/null || fail "notes lack the submissions"
+grep -F "RCGit-0.1.1.dmg" "$state/notes.md" >/dev/null || fail "notes do not name the disk image"
 grep -F "The first release of rc-git." "$state/notes.md" >/dev/null || fail "notes lack the first-release line"
-[[ -f "$repo/build/release/$good_tag/RCGit-0.1.1.zip.sha256" ]] || fail "no .sha256 written"
+
+reset
+PUBLISH=y sign "$good_tag" >/dev/null 2>&1 || fail "a run answering y failed"
+called "gh release edit $good_tag -R holycowlabs/rc-git --draft=false --latest" ||
+  fail "answering y did not publish"
+
+reset
+PUBLISH=n sign "$good_tag" >/dev/null 2>&1 || fail "a run answering n failed"
+called "gh release edit" && fail "answering n published"
+
+reset
+if ! out="$(ANSWER="" RCGIT_RELEASE_CONFIRMED="$good_commit" sign "$good_tag" 2>&1)"; then
+  fail "a run release.sh confirmed failed: $out"
+fi
+[[ $out == *"confirmed in release.sh"* ]] || fail "the handed-over confirmation was not used: $out"
+called "codesign --force --options runtime" || fail "a confirmed run did not sign"
+
+reset
+ANSWER="" RCGIT_RELEASE_CONFIRMED=0000000000000000000000000000000000000000 \
+  expect_refusal "not confirmed; nothing was signed" before-signing "$good_tag"
 
 reset
 sign "$good_tag" --publish >/dev/null 2>&1 || fail "--publish run failed"
@@ -217,8 +264,17 @@ echo ZZZZZZZZZZ >"$state/signed-team"
 expect_refusal "names team 'ZZZZZZZZZZ'" after-signing "$good_tag"
 
 reset
-echo Invalid >"$state/notary-status"
-expect_refusal "notarization ended 'Invalid' (submission sub-123)" after-signing "$good_tag"
+echo Invalid >"$state/notary-status-zip"
+expect_refusal "notarization of RCGit-0.1.1.zip ended 'Invalid' (submission sub-zip)" \
+  after-signing "$good_tag"
+called "hdiutil" && fail "built a disk image of an app Apple refused"
+
+reset
+echo Invalid >"$state/notary-status-dmg"
+expect_refusal "notarization of RCGit-0.1.1.dmg ended 'Invalid' (submission sub-dmg)" \
+  after-signing "$good_tag"
+grep -F "sub-dmg Invalid $good_tag " "$ledger" >/dev/null ||
+  fail "a refused image is not in the ledger"
 
 reset
 echo "Developer ID" >"$state/gatekeeper-source"

@@ -1050,8 +1050,10 @@ attestation's certificate names the attest job's runner, not the build's, so the
 first reads the build job through the Actions API and fails unless it ran in the "GitHub
 Actions" runner group, on a GitHub-hosted runner.
 
-**The signature.** `scripts/release.sh` tags `origin/master`, waits for the build, then runs
-`scripts/sign-release.sh <tag>`, which:
+**The signature.** `scripts/release.sh` lists the commits since the previous release and
+waits for the maintainer to type the tag before it tags `origin/master` and pushes it, since a
+pushed release tag is frozen. It waits for the build, then runs `scripts/sign-release.sh <tag>`
+with the confirmed commit in `RCGIT_RELEASE_CONFIRMED`, which:
 
 1. refuses a tag that is not on `origin/master`, whose origin copy differs from the local one,
    or that is not `v` plus its commit's version;
@@ -1069,15 +1071,21 @@ Actions" runner group, on a GitHub-hosted runner.
    channel, version, commit or checkout stamp is not the release's;
 6. lists the commits since the previous release with their signature status (`git log`
    `%G?`) and the size of the change, and signs nothing until the maintainer types the tag:
-   the script signs what `master` holds, so the maintainer reads it first;
+   the script signs what `master` holds, so the maintainer reads it first. When
+   `RCGIT_RELEASE_CONFIRMED` is the tag's commit, the maintainer typed it in `release.sh`
+   before the push, and it shows the list without asking again;
 7. signs with the hardened runtime and a secure timestamp, and refuses a signature naming
    another team, without the hardened runtime, or with any entitlement;
 8. notarizes, records the submission in the maintainer's notarization ledger (a file on the
    Mac, `~/Library/Application Support/rc-git-release/notarizations`), staples, and refuses a
    notarization status other than `Accepted` and a Gatekeeper verdict other than `Notarized
    Developer ID`;
-9. creates a draft release with the zip, its `.sha256`, and notes naming the team and the
-   notarization submission. The maintainer reviews the draft and publishes it.
+9. puts the stapled app in a disk image beside an Applications link, signs the image with the
+   same identity, refuses a signature naming another team, then notarizes, records and staples
+   it as in step 8, and refuses it unless Gatekeeper opens it as `Notarized Developer ID`;
+10. creates a draft release with the disk image, the zip and notes naming the team and both
+    notarization submissions; GitHub lists each asset's SHA-256. It asks whether to publish
+    the draft, and leaves it a draft unless the maintainer answers `y`.
 
 `scripts/tests/sign-release.test.sh` runs the main refusals against fake tools.
 

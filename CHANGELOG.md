@@ -2,6 +2,13 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-22
+
+### Added
+
+- Each GitHub release now has `RCGit-<version>.dmg`, signed and notarized like the app: open it
+  and drag RCGit to Applications. The zip stays for the in-app updater.
+
 ## 2026-12-21
 
 ### Added

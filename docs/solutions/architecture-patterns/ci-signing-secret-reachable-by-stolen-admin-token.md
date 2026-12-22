@@ -86,9 +86,9 @@ the maintainer's Mac verifies the attestation, then signs, notarizes and publish
      here. The attest job checks separately that the build job ran on a GitHub-hosted
      runner, since the certificate names only the attest job's runner.
   4. Lists the commits since the previous release and waits for the maintainer to type the
-     tag.
-  5. Signs with the keychain identity of `RELEASE_TEAM_ID`, notarizes through a notarytool
-     keychain profile, and creates a draft release.
+     tag, unless `scripts/release.sh` already had it typed before pushing the tag.
+  5. Signs with the keychain identity of `RELEASE_TEAM_ID`, notarizes the app and its disk
+     image through a notarytool keychain profile, and creates a draft release.
 - `scripts/check.sh` ("no secrets in workflows") fails on any `secrets.` or `secrets[` in
   `.github/workflows`.
 - `scripts/secure-repo.sh --check` fails when any Actions secret, at repository or environment
