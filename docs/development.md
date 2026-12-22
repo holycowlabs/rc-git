@@ -287,8 +287,10 @@ RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
 
 A release is the tagged commit, built and attested by `.github/workflows/release.yml`, then
 signed, notarized and published from the maintainer's Mac by `scripts/sign-release.sh`. No
-Apple key is ever on GitHub. Released copies update themselves from GitHub releases; a dev
-bundle never does (it rebuilds from its checkout). `docs/safety.md`, "Release signing", has the
+Apple key is ever on GitHub. A release carries `RCGit-<version>.dmg`, which people install
+from, and `RCGit-<version>.zip`, which the updater downloads. Released copies update themselves
+from GitHub releases (app menu ▸ Check for Updates…); a dev bundle never does: it rebuilds from
+its checkout with Rebuild and Relaunch (⌥⌘R). `docs/safety.md`, "Release signing", has the
 threat model and the incident runbook.
 
 ### One-time setup
@@ -325,11 +327,14 @@ In your own macOS account, in this order:
 scripts/release.sh
 ```
 
-It tags `origin/master` as `v<version>` (`scripts/release-version.sh`) and pushes the tag, waits
-for the "Release build" run, then runs `scripts/sign-release.sh`. That checks every commit since
-the previous release came through a merged pull request, lists them, and waits for you to type
-the tag before it signs, notarizes and leaves a draft release with notes from `CHANGELOG.md`
-(`scripts/release-notes.sh`). Read the list. Review the draft on GitHub and publish it with the
-command it prints, or run `scripts/release.sh --publish` to publish it at the end. A run that
-stopped after pushing the tag picks up that tag when run again. Run `scripts/notary-audit.sh`
-after each release: it fails on a notarization your ledger does not list.
+It asks you twice. First it lists the commits on `origin/master` since the previous release
+and waits for you to type the tag, `v<version>` (`scripts/release-version.sh`). Read the list:
+a pushed release tag cannot be moved or deleted. Then it tags `origin/master`, pushes the tag,
+waits for the "Release build" run and runs `scripts/sign-release.sh`, which checks every commit
+since the previous release came through a merged pull request, signs and notarizes the app,
+builds, signs and notarizes the disk image, and leaves a draft release with notes from
+`CHANGELOG.md` (`scripts/release-notes.sh`). Last it asks whether to publish the draft; answer
+`y`, or review it on GitHub and publish it with the command it prints. A run that stopped after
+pushing the tag picks up that tag when run again, after you confirm it. Run
+`scripts/notary-audit.sh` after each release: it fails on a notarization your ledger does not
+list.

@@ -13,16 +13,21 @@
 #    that commit. (The workflow itself refuses a build job that ran off GitHub's runners.)
 # 4. Checks the bundle: one RCGit.app, no symlink anywhere in it, the release identifier,
 #    channel, version and commit.
-# 5. Signs it as the team in crates/rc-git-kit/src/app_build.rs RELEASE_TEAM_ID (hardened
+# 5. Before signing, lists the commits since the previous release (with their signature
+#    status) and asks you to type the tag: you sign what master holds, so read it first.
+#    scripts/release.sh asks before it pushes the tag and passes the commit you confirmed in
+#    RCGIT_RELEASE_CONFIRMED; when that is the tag's commit, the list is shown and not asked.
+# 6. Signs it as the team in crates/rc-git-kit/src/app_build.rs RELEASE_TEAM_ID (hardened
 #    runtime, secure timestamp, no entitlements), notarizes, staples, and checks Gatekeeper
 #    accepts it as "Notarized Developer ID".
-# 6. Before signing, lists the commits since the previous release (with their signature
-#    status) and asks you to type the tag: you sign what master holds, so read it first.
-# 7. Records the notarization id in your notarization ledger (RCGIT_RELEASE_LEDGER, default
+# 7. Puts the stapled app in a disk image beside an Applications link, signs the image with the
+#    same identity, notarizes and staples it, and checks Gatekeeper opens it as notarized.
+# 8. Records each notarization id in your notarization ledger (RCGIT_RELEASE_LEDGER, default
 #    ~/Library/Application Support/rc-git-release/notarizations), which notary-audit.sh checks.
-# 8. Creates a draft release with the zip, its .sha256 and notes naming the team and the
-#    notarization submission. With --publish it then publishes the draft; without, it prints
-#    the command that does.
+# 9. Creates a draft release with the disk image people install from, the zip the updater
+#    downloads (GitHub lists each file's SHA-256) and notes naming the team and both
+#    notarization submissions. With --publish it then publishes the draft; without, it asks,
+#    and when you do not answer y it prints the command that does.
 #
 # Needs: gh signed in with access to the repository; the Developer ID Application identity of
 # that team in your keychain; a notarytool keychain profile (default rc-git-notary, or
@@ -56,6 +61,50 @@ fail() {
   exit 1
 }
 step() { echo "== $*"; }
+
+# Submits $1 to Apple and waits, recording the submission in the ledger whatever its outcome;
+# sets submission, or prints Apple's log and fails unless it was Accepted.
+notarize() {
+  local file="$1" json="$work/notary.json" status
+  xcrun notarytool submit "$file" --keychain-profile "$PROFILE" --wait --timeout 1h \
+    --output-format json >"$json" || true
+  status="$(plutil -extract status raw "$json" 2>/dev/null)" || status=""
+  submission="$(plutil -extract id raw "$json" 2>/dev/null)" || submission=""
+  if [ -n "$submission" ]; then
+    # Every submission this script makes goes in the ledger, accepted or not, before anything
+    # else can fail: notary-audit.sh flags any accepted submission the ledger lacks.
+    mkdir -p "$(dirname "$LEDGER")"
+    printf '%s %s %s %s\n' "$submission" "${status:-unknown}" "$tag" \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$LEDGER"
+  fi
+  if [ "$status" != Accepted ]; then
+    cat "$json" >&2
+    if [ -n "$submission" ]; then
+      xcrun notarytool log "$submission" --keychain-profile "$PROFILE" >&2 || true
+    fi
+    fail "notarization of $(basename "$file") ended '${status:-without a status}'" \
+      "(submission ${submission:-none})"
+  fi
+}
+
+# Reads $1's signature into details, and fails unless it names the release team; $2 names the
+# signature in the error.
+check_team() {
+  local signed_team
+  details="$(codesign --display --verbose=2 "$1" 2>&1)"
+  signed_team="$(sed -n 's/^TeamIdentifier=//p' <<<"$details")"
+  [ "$signed_team" = "$team" ] || fail "$2 names team '$signed_team', not $team"
+}
+
+# Fails unless Gatekeeper accepts $2 as notarized under assessment type $1 (execute, open).
+gatekeeper() {
+  local args=(--assess --type "$1" --verbose=2) assessment
+  [ "$1" != open ] || args+=(--context context:primary-signature)
+  assessment="$(spctl "${args[@]}" "$2" 2>&1)" ||
+    fail "Gatekeeper rejects $(basename "$2"): $assessment"
+  grep '^source=Notarized Developer ID$' <<<"$assessment" >/dev/null ||
+    fail "Gatekeeper accepts $(basename "$2") but not as notarized: $assessment"
+}
 
 step "checking $tag"
 git -C "$ROOT" fetch --quiet --tags origin master
@@ -145,62 +194,59 @@ expect RCGitSourceCommit "$commit"
 expect RCGitSourceRoot ""
 
 step "commits in $tag (G: good signature, N: none, other: see git help log, %G?)"
-if [ "$previous" = - ]; then
-  git -C "$ROOT" log --format='%h %G? %an  %s' -n 30 "$commit"
+"$ROOT/scripts/release-commits.sh" "$previous" "$commit"
+if [ "${RCGIT_RELEASE_CONFIRMED:-}" = "$commit" ]; then
+  echo "confirmed in release.sh before $tag was pushed"
 else
-  git -C "$ROOT" log --format='%h %G? %an  %s' "$previous..$commit"
-  git -C "$ROOT" diff --shortstat "$previous" "$commit"
+  printf 'Type %s to sign this build as team %s: ' "$tag" "$team"
+  read -r answer || answer=""
+  [ "$answer" = "$tag" ] || fail "not confirmed; nothing was signed"
 fi
-printf 'Type %s to sign this build as team %s: ' "$tag" "$team"
-read -r answer || answer=""
-[ "$answer" = "$tag" ] || fail "not confirmed; nothing was signed"
 
 step "signing as team $team"
 codesign --force --options runtime --timestamp --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
-details="$(codesign --display --verbose=2 "$app" 2>&1)"
-signed_team="$(sed -n 's/^TeamIdentifier=//p' <<<"$details")"
-[ "$signed_team" = "$team" ] || fail "the signature names team '$signed_team', not $team"
+check_team "$app" "the signature"
 grep '^CodeDirectory .*flags=.*(runtime)' <<<"$details" >/dev/null ||
   fail "the signature lacks the hardened runtime"
 entitlements="$(codesign --display --entitlements - --xml "$app" 2>/dev/null)" || entitlements=""
 [ -z "$entitlements" ] || fail "the signature carries entitlements; a release carries none"
 
-step "notarizing (this waits for Apple)"
+step "notarizing the app (this waits for Apple)"
 submit="$work/RCGit-$version.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$submit"
-xcrun notarytool submit "$submit" --keychain-profile "$PROFILE" --wait --timeout 1h \
-  --output-format json >"$work/notary.json" || true
-status="$(plutil -extract status raw "$work/notary.json" 2>/dev/null)" || status=""
-submission="$(plutil -extract id raw "$work/notary.json" 2>/dev/null)" || submission=""
-if [ -n "$submission" ]; then
-  # Every submission this script makes goes in the ledger, accepted or not, before anything
-  # else can fail: notary-audit.sh flags any accepted submission the ledger lacks.
-  mkdir -p "$(dirname "$LEDGER")"
-  printf '%s %s %s %s\n' "$submission" "${status:-unknown}" "$tag" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$LEDGER"
-fi
-if [ "$status" != Accepted ]; then
-  cat "$work/notary.json" >&2
-  if [ -n "$submission" ]; then
-    xcrun notarytool log "$submission" --keychain-profile "$PROFILE" >&2 || true
-  fi
-  fail "notarization ended '${status:-without a status}' (submission ${submission:-none})"
-fi
+notarize "$submit"
+app_submission="$submission"
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
-assessment="$(spctl --assess --type execute --verbose=2 "$app" 2>&1)" ||
-  fail "Gatekeeper rejects the stapled bundle: $assessment"
-grep '^source=Notarized Developer ID$' <<<"$assessment" >/dev/null ||
-  fail "Gatekeeper accepts the bundle but not as notarized: $assessment"
+gatekeeper execute "$app"
+
+step "building the disk image"
+# $work/bundle holds only RCGit.app, extracted alone from the archive.
+ln -s /Applications "$work/bundle/Applications"
+image="$work/RCGit-$version.dmg"
+hdiutil create -volname RCGit -srcfolder "$work/bundle" -fs HFS+ -format UDZO -quiet "$image"
+codesign --force --timestamp --sign "$identity" "$image"
+codesign --verify --strict "$image"
+check_team "$image" "the disk image's signature"
+
+step "notarizing the disk image (this waits for Apple)"
+notarize "$image"
+image_submission="$submission"
+xcrun stapler staple "$image"
+xcrun stapler validate "$image"
+gatekeeper open "$image"
 
 step "packing"
 out="$ROOT/build/release/$tag"
 mkdir -p "$out"
 zip="$out/RCGit-$version.zip"
-rm -f "$zip" "$zip.sha256"
+dmg="$out/RCGit-$version.dmg"
+rm -f "$zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-(cd "$out" && shasum -a 256 "RCGit-$version.zip" >"RCGit-$version.zip.sha256")
-digest="$(cut -d' ' -f1 "$zip.sha256")"
+mv "$image" "$dmg"
+zip_digest="$(shasum -a 256 "$zip" | cut -d' ' -f1)"
+dmg_digest="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
 
 notes="$out/notes.md"
 {
@@ -208,19 +254,28 @@ notes="$out/notes.md"
   echo
   echo "## Verify the download"
   echo
+  echo "Install from \`RCGit-$version.dmg\`: open it and drag RCGit to Applications."
+  echo "\`RCGit-$version.zip\` is the same app, for the in-app updater."
+  echo
   echo "Signed with Developer ID team \`$team\` and notarized by Apple"
-  echo "(notarization \`$submission\`)."
+  echo "(app notarization \`$app_submission\`, disk image notarization \`$image_submission\`)."
   echo
   echo '```sh'
-  echo "shasum -a 256 RCGit-$version.zip   # $digest"
+  echo "shasum -a 256 RCGit-$version.dmg   # $dmg_digest"
+  echo "shasum -a 256 RCGit-$version.zip   # $zip_digest"
   echo "codesign --display --verbose=2 RCGit.app 2>&1 | grep TeamIdentifier   # $team"
   echo "spctl --assess --type execute --verbose=2 RCGit.app   # Notarized Developer ID"
   echo '```'
 } >"$notes"
 
 step "creating the draft release"
-gh release create "$tag" "$zip" "$zip.sha256" -R "$REPO" --draft --verify-tag \
+gh release create "$tag" "$dmg" "$zip" -R "$REPO" --draft --verify-tag \
   --title "rc-git $version" --notes-file "$notes"
+if [ "$publish" = false ]; then
+  printf 'Draft %s is ready. Publish it now? [y/N] ' "$tag"
+  read -r answer || answer=""
+  [[ $answer != [yY] ]] || publish=true
+fi
 if [ "$publish" = true ]; then
   gh release edit "$tag" -R "$REPO" --draft=false --latest
   echo "published $tag"
