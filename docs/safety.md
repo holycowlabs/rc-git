@@ -1029,7 +1029,7 @@ installs anything.
 A release is `RCGit-<version>.zip` on a GitHub release of holycowlabs/rc-git: the release
 bundle (`scripts/build-app.sh --release`), signed with a Developer ID, notarized and stapled.
 Whoever holds the signing key can ship code that every installed copy trusts, so the key never
-goes to GitHub: GitHub builds, the maintainer's Mac signs.
+goes to GitHub: the maintainer's Mac builds the tagged commit and signs it.
 
 **Where the keys are.** The Developer ID Application certificate and its private key are in the
 maintainer's login keychain. The App Store Connect API key notarytool uses is in a notarytool
@@ -1037,23 +1037,24 @@ keychain profile (`xcrun notarytool store-credentials`). A backup of each is in 
 maintainer's password manager and nowhere else. No Actions secret holds any of them, and
 `scripts/secure-repo.sh --check` fails if any secret named like one appears. A stolen GitHub
 token, a repository takeover, a malicious workflow on a branch or a compromised action
-therefore gets no signing key: the most it can do is build something the maintainer then
-refuses to sign.
+therefore gets no signing key and no build to hand the maintainer: nothing on GitHub builds a
+release.
 
-**The build.** A pushed `v*` tag runs `.github/workflows/release.yml`, which no pull request
-event reaches. Its build job checks that the tag is `v` plus `scripts/release-version.sh` of
-the commit and that the commit is on `master`, then builds with no secret and no Rust cache (a
-pull request run could have written one) and uploads `RCGit-<version>-unsigned.tar`. A second
-job, which runs no project code, attests that file with Sigstore; it is kept out of the build
-job so no crate's build script can mint the token an attestation is signed with. The
-attestation's certificate names the attest job's runner, not the build's, so the attest job
-first reads the build job through the Actions API and fails unless it ran in the "GitHub
-Actions" runner group, on a GitHub-hosted runner.
+**The build.** `scripts/sign-release.sh` builds the tag on the maintainer's Mac, never from
+the working tree: it checks the tag's commit out into a worktree of its own under
+`~/Library/Caches/rc-git-release/src` and runs that commit's `scripts/build-app.sh --release
+--unsigned` there, which builds exactly the dependencies `Cargo.lock` pins (`--locked`). The
+worktree sits outside the checkout, so no cargo config but the commit's own and
+`~/.cargo/config.toml` reaches the build, and the build runs with an empty environment but for
+`HOME`, `PATH`, `TMPDIR`, `CARGO_HOME` and `RUSTUP_HOME`, so no `RUSTFLAGS`, `RUSTC_WRAPPER` or
+`CARGO_*` the maintainer's shell exports changes the binary. The cargo target folder beside it
+is kept between releases, so dependencies are not rebuilt; the workspace's own crates are, since
+a fresh checkout gives their files new modification times.
 
 **The signature.** `scripts/release.sh` lists the commits since the previous release and
 waits for the maintainer to type the tag before it tags `origin/master` and pushes it, since a
-pushed release tag is frozen. It waits for the build, then runs `scripts/sign-release.sh <tag>`
-with the confirmed commit in `RCGIT_RELEASE_CONFIRMED`, which:
+pushed release tag is frozen. It then runs `scripts/sign-release.sh <tag>` with the confirmed
+commit in `RCGIT_RELEASE_CONFIRMED`, which:
 
 1. refuses a tag that is not on `origin/master`, whose origin copy differs from the local one,
    or that is not `v` plus its commit's version;
@@ -1064,11 +1065,10 @@ with the confirmed commit in `RCGIT_RELEASE_CONFIRMED`, which:
    script says so;
 3. reads the team to sign as from `RELEASE_TEAM_ID` in `crates/rc-git-kit/src/app_build.rs` at
    that commit, the same constant the updater checks against;
-4. downloads the unsigned build of that tag's run and refuses it unless `gh attestation verify`
-   says its certificate identity is exactly `.github/workflows/release.yml` at that tag
-   (`--cert-identity`, not a pattern), for that commit, from a GitHub-hosted attest job;
-5. extracts only `RCGit.app` and refuses a bundle with any symlink in it, or whose identifier,
-   channel, version, commit or checkout stamp is not the release's;
+4. builds the tag's commit in a fresh worktree, as **The build** says, and refuses to go on
+   when the build fails;
+5. copies only `RCGit.app` out of the build and refuses a bundle with any symlink in it, or
+   whose identifier, channel, version, commit or checkout stamp is not the release's;
 6. lists the commits since the previous release with their signature status (`git log`
    `%G?`) and the size of the change, and signs nothing until the maintainer types the tag:
    the script signs what `master` holds, so the maintainer reads it first. When
@@ -1089,8 +1089,8 @@ with the confirmed commit in `RCGIT_RELEASE_CONFIRMED`, which:
 
 `scripts/tests/sign-release.test.sh` runs the main refusals against fake tools.
 
-**Who can publish.** Anyone who can push a tag can start a build; only the holder of the
-signing key can produce a zip the updater installs or Gatekeeper opens without a warning. The
+**Who can publish.** A pushed tag starts nothing on GitHub; only the holder of the signing key
+can build and sign a zip the updater installs or Gatekeeper opens without a warning. The
 `release tags: create` ruleset lets only a repository admin create a `v*` tag, and
 `release tags: frozen` blocks moving or deleting one while it stands (an admin can lift it).
 Immutable releases stop a published release's assets from changing. `secure-repo.sh --check`
@@ -1128,15 +1128,17 @@ Each download attempt has a folder of its own, mode 0700, removed when the attem
 **What this does not stop.** The maintainer signs what the tag's commit builds. A malicious
 commit merged to `master`, or a compromised dependency or build script, ships inside a signed
 release; review, the `master` ruleset, the merged pull request check, the commit list
-`sign-release.sh` shows, pinned
-dependencies and `cargo deny` are the control there. The keys sit in the
-maintainer's login keychain, and that macOS user runs untrusted code every day: each
-dependency's build script in every dev build. The keychain asks before codesign uses the key
-unless the maintainer chose Always Allow, which `docs/development.md` says not to; the notary
-profile is usable without asking, but notarizing alone cannot sign. A process that can answer
-or bypass that prompt as the maintainer can sign, notarize and publish. A separate macOS user
-that only signs would close this, at the cost of switching accounts for each release; rc-git
-chose the single account.
+`sign-release.sh` shows, pinned dependencies and `cargo deny` are the control there. The keys sit
+in the maintainer's login keychain, and that macOS user runs untrusted code every day: each
+dependency's build script in every dev build, and in the release build itself. Such a process
+can also write to the release build's kept cargo target folder
+(`~/Library/Caches/rc-git-release/target`), and a planted artifact cargo still takes as fresh is
+linked into the next release. The keychain asks before codesign uses the key unless the
+maintainer chose Always Allow, which `docs/development.md` says not to; the notary profile is
+usable without asking, but notarizing alone cannot sign. A process that can answer or bypass
+that prompt as the maintainer can sign, notarize and publish. A separate macOS user that only
+signs would close this, at the cost of switching accounts for each release; rc-git chose the
+single account.
 
 ### Incident runbook
 

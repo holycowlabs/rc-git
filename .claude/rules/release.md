@@ -12,6 +12,6 @@ paths:
 
 - Never put an Apple signing or notary key in an Actions secret, and never sign in CI: a stolen
   repo-admin token can push a workflow, tag it and approve its environment through the API.
-  GitHub builds and attests; `scripts/sign-release.sh` verifies the attestation and signs on
-  the maintainer's Mac. `scripts/check.sh` fails on any `secrets.` in a workflow
+  `scripts/sign-release.sh` builds the tag in a fresh worktree on the maintainer's Mac, never
+  the working tree, and signs there. `scripts/check.sh` fails on any `secrets.` in a workflow
   (`docs/solutions/architecture-patterns/ci-signing-secret-reachable-by-stolen-admin-token.md`).

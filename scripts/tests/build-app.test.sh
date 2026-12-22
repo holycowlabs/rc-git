@@ -35,7 +35,8 @@ scratch_git init --quiet --initial-branch=master
 scratch_git add -A
 scratch_git commit --quiet -m "chore: scratch checkout"
 
-# cargo "builds" by writing the binary where the profile puts it, and records the profile.
+# cargo "builds" by writing the binary where the profile puts it, under CARGO_TARGET_DIR when
+# set, naming that folder inside the binary; it records the profile.
 cat >"$bin/cargo" <<EOF
 #!/usr/bin/env bash
 profile=""
@@ -46,9 +47,10 @@ while [ \$# -gt 0 ]; do
   shift
 done
 echo "\$profile\$locked" >>"$state/cargo"
-mkdir -p "$checkout/target/\$profile"
-printf '#!/bin/sh\n' >"$checkout/target/\$profile/RCGit"
-chmod +x "$checkout/target/\$profile/RCGit"
+target="\${CARGO_TARGET_DIR:-$checkout/target}"
+mkdir -p "\$target/\$profile"
+printf '#!/bin/sh\n# built in %s\n' "\$target" >"\$target/\$profile/RCGit"
+chmod +x "\$target/\$profile/RCGit"
 EOF
 cat >"$bin/codesign" <<EOF
 #!/usr/bin/env bash
@@ -56,7 +58,10 @@ echo "\$*" >>"$state/codesign"
 EOF
 chmod +x "$bin/cargo" "$bin/codesign"
 
-build() { env -u RCGIT_SIGN_IDENTITY PATH="$bin:$PATH" /bin/bash "$checkout/scripts/build-app.sh" "$@"; }
+build() {
+  env -u RCGIT_SIGN_IDENTITY -u CARGO_TARGET_DIR PATH="$bin:$PATH" \
+    /bin/bash "$checkout/scripts/build-app.sh" "$@"
+}
 reset() { rm -f "${state:?}"/*; }
 key() { plutil -extract "$2" raw "$1/Contents/Info.plist" 2>/dev/null || echo "<missing>"; }
 
@@ -98,6 +103,16 @@ if ! out="$(build --release --unsigned 2>&1)"; then fail "unsigned release faile
 [[ "$(key "$release" RCGitBuildLabel)" == "" ]] || fail "release stamped a label"
 [[ "$(key "$release" CFBundleShortVersionString)" == 0.1.1 ]] ||
   fail "release version: $(key "$release" CFBundleShortVersionString)"
+
+# scripts/sign-release.sh builds into a target folder outside the checkout.
+reset
+shared="$sandbox/shared-target"
+if ! out="$(env -u RCGIT_SIGN_IDENTITY CARGO_TARGET_DIR="$shared" PATH="$bin:$PATH" \
+  /bin/bash "$checkout/scripts/build-app.sh" --release --unsigned 2>&1)"; then
+  fail "release with CARGO_TARGET_DIR failed: $out"
+fi
+grep -Fx "# built in $shared" "$release/Contents/MacOS/RCGit" >/dev/null ||
+  fail "the bundle does not hold the binary built in CARGO_TARGET_DIR"
 
 reset
 if ! out="$(RCGIT_SIGN_IDENTITY="Developer ID Application: Test (TEAM123456)" \

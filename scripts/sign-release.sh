@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Signs, notarizes and publishes a release, on the maintainer's Mac: the Developer ID key and the
-# notary key never leave it (docs/safety.md, "Release signing").
+# Builds, signs, notarizes and publishes a release, on the maintainer's Mac: the Developer ID key
+# and the notary key never leave it (docs/safety.md, "Release signing").
 #
 #   scripts/sign-release.sh <tag> [--publish]
 #
@@ -8,9 +8,14 @@
 # 2. Refuses unless every commit since the previous release came through a pull request merged
 #    into master: a commit pushed straight to master (a stolen admin token) never ships. With no
 #    previous release there is nothing to check from, and it says so.
-# 3. Downloads the unsigned bundle that .github/workflows/release.yml built for that tag, and
-#    refuses it unless its attestation was signed by exactly that workflow at that tag, for
-#    that commit. (The workflow itself refuses a build job that ran off GitHub's runners.)
+# 3. Checks the tag's commit out into a fresh worktree (never your working tree) and builds it
+#    there with that commit's scripts/build-app.sh --release --unsigned. The worktree sits
+#    outside your checkout, so no cargo config of yours but ~/.cargo's reaches the build, and
+#    the build gets an empty environment but for HOME, PATH, TMPDIR, CARGO_HOME and
+#    RUSTUP_HOME, so no RUSTFLAGS, RUSTC_WRAPPER or CARGO_* of your shell changes it. The
+#    cargo target folder is kept between releases, so dependencies are not rebuilt; the
+#    workspace's own crates are, since a fresh checkout gives their files new times. Both live
+#    in RCGIT_RELEASE_CACHE (default ~/Library/Caches/rc-git-release).
 # 4. Checks the bundle: one RCGit.app, no symlink anywhere in it, the release identifier,
 #    channel, version and commit.
 # 5. Before signing, lists the commits since the previous release (with their signature
@@ -36,10 +41,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="${RCGIT_RELEASE_REPO:-holycowlabs/rc-git}"
-WORKFLOW=".github/workflows/release.yml"
 RELEASE_BUNDLE_ID="com.timeturnback.rcgit"
 PROFILE="${RCGIT_NOTARY_PROFILE:-rc-git-notary}"
 LEDGER="${RCGIT_RELEASE_LEDGER:-$HOME/Library/Application Support/rc-git-release/notarizations}"
+CACHE="${RCGIT_RELEASE_CACHE:-$HOME/Library/Caches/rc-git-release}"
 
 usage() { echo "usage: sign-release.sh <tag> [--publish]"; }
 tag="${1:-}"
@@ -129,7 +134,13 @@ identity="$(security find-identity -v -p codesigning |
 [ -n "$identity" ] || fail "no valid Developer ID Application identity for team $team in your keychain"
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+src="$CACHE/src"
+# Removes the build worktree, this run's or one a stopped run left; the target folder stays.
+drop_source() {
+  git -C "$ROOT" worktree remove --force "$src" 2>/dev/null || true
+  git -C "$ROOT" worktree prune
+}
+trap 'rm -rf "$work"; drop_source' EXIT
 
 previous="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || previous=-
 step "checking each commit since ${previous/#-/the start} came through a merged pull request"
@@ -160,25 +171,25 @@ else
   fi
 fi
 
-step "fetching the unsigned build"
-run_id="$(gh run list -R "$REPO" --workflow release.yml --branch "$tag" --event push \
-  --json databaseId,headSha,conclusion \
-  --jq "[.[] | select(.headSha == \"$commit\" and .conclusion == \"success\") | .databaseId][0] // empty")"
-[ -n "$run_id" ] || fail "no successful $WORKFLOW run for $tag at $commit; wait for it, or push the tag"
-gh run download "$run_id" -R "$REPO" -n unsigned -D "$work/artifact"
-archive="$work/artifact/RCGit-$version-unsigned.tar"
-[ -f "$archive" ] && [ ! -L "$archive" ] || fail "run $run_id has no RCGit-$version-unsigned.tar"
-gh attestation verify "$archive" -R "$REPO" \
-  --cert-identity "https://github.com/$REPO/$WORKFLOW@refs/tags/$tag" \
-  --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners \
-  >/dev/null ||
-  fail "the unsigned build's attestation does not match $WORKFLOW at $tag ($commit)"
+step "building $tag in a fresh worktree"
+drop_source
+[ ! -e "$src" ] || fail "$src is in the way and is no worktree of this checkout; remove it"
+mkdir -p "$CACHE"
+git -C "$ROOT" worktree add --quiet --detach "$src" "$commit"
+built="$(git -C "$src" rev-parse HEAD)"
+[ "$built" = "$commit" ] || fail "the build worktree is at $built, not $tag ($commit)"
+build_env=(HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" CARGO_TARGET_DIR="$CACHE/target")
+[ -z "${CARGO_HOME:-}" ] || build_env+=(CARGO_HOME="$CARGO_HOME")
+[ -z "${RUSTUP_HOME:-}" ] || build_env+=(RUSTUP_HOME="$RUSTUP_HOME")
+(cd "$src" && env -i "${build_env[@]}" scripts/build-app.sh --release --unsigned) ||
+  fail "the release build of $tag failed; nothing was signed"
 
 step "checking the bundle"
+built_app="$src/build/release/RCGit.app"
+[ -d "$built_app" ] && [ ! -L "$built_app" ] || fail "the build left no RCGit.app in build/release"
 mkdir "$work/bundle"
-tar -xf "$archive" -C "$work/bundle" RCGit.app
 app="$work/bundle/RCGit.app"
-[ -d "$app" ] && [ ! -L "$app" ] || fail "the archive holds no RCGit.app folder"
+ditto "$built_app" "$app"
 links="$(find "$app" -type l)"
 [ -z "$links" ] || fail "the bundle holds symlinks, which a release never does: $links"
 plist="$app/Contents/Info.plist"
@@ -222,7 +233,7 @@ xcrun stapler validate "$app"
 gatekeeper execute "$app"
 
 step "building the disk image"
-# $work/bundle holds only RCGit.app, extracted alone from the archive.
+# $work/bundle holds only RCGit.app, copied alone from the build.
 ln -s /Applications "$work/bundle/Applications"
 image="$work/RCGit-$version.dmg"
 hdiutil create -volname RCGit -srcfolder "$work/bundle" -fs HFS+ -format UDZO -quiet "$image"

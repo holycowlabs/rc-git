@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the version scripts/build-app.sh stamps for a commit: the major and minor of
 # CFBundleShortVersionString in that commit's crates/rc-git-app/Info.plist, then the commit
-# count. The release workflow refuses a tag that is not "v" plus this, and the person cutting a
-# release runs it to name the tag (docs/development.md, "Releases").
+# count. scripts/sign-release.sh refuses a tag that is not "v" plus this, and the person cutting
+# a release runs it to name the tag (docs/development.md, "Releases").
 #
 #   scripts/release-version.sh                  the version of HEAD
 #   scripts/release-version.sh origin/master    the version of any commit
