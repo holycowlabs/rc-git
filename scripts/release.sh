@@ -8,21 +8,15 @@
 #    pushed until you do: a pushed release tag cannot be moved or deleted.
 # 2. Tags origin/master with it and pushes the tag, or reuses the tag when origin already has it
 #    on that commit (a run that stopped halfway).
-# 3. Waits for .github/workflows/release.yml to build and attest that tag, and stops when it
-#    fails.
-# 4. Runs scripts/sign-release.sh on the tag, telling it which commit you confirmed so it does
-#    not ask again: it checks every commit came through a merged pull request, signs with your
-#    Developer ID, notarizes the app and its disk image, leaves a draft release, and asks
-#    whether to publish it.
+# 3. Runs scripts/sign-release.sh on the tag, telling it which commit you confirmed so it does
+#    not ask again: it checks every commit came through a merged pull request, builds the tag in
+#    a fresh worktree, signs with your Developer ID, notarizes the app and its disk image, leaves
+#    a draft release, and asks whether to publish it.
 #
 # The tag is signed when git has a signing key configured, annotated otherwise.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO="${RCGIT_RELEASE_REPO:-holycowlabs/rc-git}"
-# How long to wait for the build run to appear, and how often to look, in seconds.
-WAIT="${RCGIT_RELEASE_WAIT:-300}"
-POLL="${RCGIT_RELEASE_POLL:-10}"
 
 if [ $# -ne 0 ]; then
   echo "usage: release.sh" >&2
@@ -73,21 +67,5 @@ else
   git -C "$ROOT" push --quiet origin "refs/tags/$tag"
 fi
 
-step "waiting for the release build of $tag"
-run_id=""
-waited=0
-while :; do
-  run_id="$(gh run list -R "$REPO" --workflow release.yml --branch "$tag" --event push \
-    --json databaseId,headSha \
-    --jq "[.[] | select(.headSha == \"$commit\") | .databaseId][0] // empty")"
-  [ -z "$run_id" ] || break
-  [ "$waited" -lt "$WAIT" ] ||
-    fail "no release build started for $tag within ${WAIT}s; check the Actions tab"
-  sleep "$POLL"
-  waited=$((waited + POLL))
-done
-gh run watch "$run_id" -R "$REPO" --exit-status ||
-  fail "the release build of $tag (run $run_id) failed; nothing was signed"
-
-step "signing $tag"
+step "building and signing $tag"
 RCGIT_RELEASE_CONFIRMED="$commit" exec "$ROOT/scripts/sign-release.sh" "$tag"

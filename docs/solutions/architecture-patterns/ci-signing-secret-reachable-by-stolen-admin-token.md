@@ -2,7 +2,7 @@
 title: "A protected GitHub environment does not keep a CI signing key from a stolen admin token"
 date: 2026-12-21
 category: architecture-patterns
-module: .github/workflows/release.yml
+module: scripts/sign-release.sh
 problem_type: architecture_pattern
 component: infrastructure
 severity: high
@@ -22,7 +22,6 @@ tags:
   - github-actions
   - environments
   - secrets
-  - attestation
 ---
 
 # A protected GitHub environment does not keep a CI signing key from a stolen admin token
@@ -70,21 +69,16 @@ the org through a second account.
 
 ## Guidance
 
-**Rule: no Apple signing or notary key is ever an Actions secret. GitHub builds and attests;
-the maintainer's Mac verifies the attestation, then signs, notarizes and publishes.**
+**Rule: no Apple signing or notary key is ever an Actions secret. The maintainer's Mac builds
+the tagged commit, signs, notarizes and publishes; nothing on GitHub builds a release.**
 
-- `.github/workflows/release.yml` builds the unsigned bundle with no secret. A second job,
-  which runs no project code, attests it with `actions/attest`. That job has `id-token:
-  write`; the build job does not, so no crate's build script can mint the OIDC token.
 - `scripts/sign-release.sh <tag>` runs on the Mac:
   1. Refuses a tag not on `origin/master`, and any commit since the previous release that
      came through no pull request merged into `master`.
-  2. Downloads the run's artifact.
-  3. Runs `gh attestation verify` with the exact `--cert-identity` of `release.yml` at the
-     tag, `--source-ref refs/tags/<tag>`, `--source-digest <commit>` and
-     `--deny-self-hosted-runners`. A build from a branch workflow, or another commit, fails
-     here. The attest job checks separately that the build job ran on a GitHub-hosted
-     runner, since the certificate names only the attest job's runner.
+  2. Checks the tag's commit out into a fresh worktree outside the checkout and builds it
+     there with that commit's `scripts/build-app.sh --release --unsigned`, so the working
+     tree never reaches a release.
+  3. Refuses a bundle whose identifier, channel, version or commit stamp is not the tag's.
   4. Lists the commits since the previous release and waits for the maintainer to type the
      tag, unless `scripts/release.sh` already had it typed before pushing the tag.
   5. Signs with the keychain identity of `RELEASE_TEAM_ID`, notarizes the app and its disk
@@ -100,8 +94,9 @@ Whoever holds the Developer ID key can ship code that every installed copy trust
 installs any newer bundle with the release identifier, signed by `RELEASE_TEAM_ID` and
 notarized. A secret on GitHub is only as
 safe as the weakest admin credential, and those include long-lived CLI tokens. With the key
-on the Mac, a repository takeover can build what it likes, but the maintainer refuses to sign
-it and Gatekeeper and the updater refuse to run it.
+on the Mac, a repository takeover can push what it likes, but the maintainer builds and signs
+only the tag's commit after the merged pull request check, and Gatekeeper and the updater refuse
+anything else.
 
 ## When to Apply
 
@@ -120,20 +115,19 @@ env:
   DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
 ```
 
-After, the job reads nothing secret, and the Mac signs:
+After, no workflow builds a release, and the Mac builds and signs:
 
 ```sh
-git push origin v0.1.912
-scripts/sign-release.sh v0.1.912
+scripts/release.sh
 ```
 
 ## Verified By
 
 - A read-only security review on 2026-12-21 traced the attack.
 - `scripts/tests/sign-release.test.sh` runs the main refusals of `sign-release.sh` against
-  fake `gh`, `security`, `codesign`, `xcrun` and `spctl`. A failed attestation, a tag off `master` and a
-  mismatched commit stamp each stop the script before signing. Disabling the attestation or
-  the `master` check makes the test fail.
+  fake `gh`, `security`, `codesign`, `xcrun` and `spctl` and a fake `build-app.sh`. A failed
+  build, a tag off `master` and a mismatched commit stamp each stop the script before signing,
+  and an uncommitted edit in the working tree never reaches the build.
 - The `scripts/check.sh` step passes on the current tree. In a copy, it fails on an injected
   `${{ secrets.X }}` and on an injected `${{ secrets['X'] }}`.
 - Not yet run against real Apple or GitHub services: unverified end to end.

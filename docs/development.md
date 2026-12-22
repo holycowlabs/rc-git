@@ -62,8 +62,8 @@ dev app.
 `--release` refuses a checkout with any change, untracked files included, and stamps no
 checkout, so a released bundle never offers Rebuild and Relaunch. It signs with the identity
 `RCGIT_SIGN_IDENTITY` names and refuses to start without one, unless `--unsigned` leaves the
-bundle for a later signing step: the release workflow builds unsigned, and
-`scripts/sign-release.sh` signs on the maintainer's Mac.
+bundle for a later signing step: `scripts/sign-release.sh` builds unsigned in a worktree of
+the tag, then signs. `CARGO_TARGET_DIR`, when set, is where it looks for the binary.
 `scripts/tests/build-app.test.sh` checks both channels with a fake `cargo` and `codesign`. Keychain items are per host, not per app, so a new code identity
 asks for a remote's secret the first time it uses it.
 
@@ -285,9 +285,9 @@ RCGIT_BUILD_LABEL=try-1 scripts/build-app.sh     # this build only
 
 ## Releases
 
-A release is the tagged commit, built and attested by `.github/workflows/release.yml`, then
-signed, notarized and published from the maintainer's Mac by `scripts/sign-release.sh`. No
-Apple key is ever on GitHub. A release carries `RCGit-<version>.dmg`, which people install
+A release is the tagged commit, built, signed, notarized and published from the maintainer's
+Mac by `scripts/sign-release.sh`. No Apple key is ever on GitHub, and nothing there builds a
+release. A release carries `RCGit-<version>.dmg`, which people install
 from, and `RCGit-<version>.zip`, which the updater downloads. Released copies update themselves
 from GitHub releases (app menu ▸ Check for Updates…); a dev bundle never does: it rebuilds from
 its checkout with Rebuild and Relaunch (⌥⌘R). `docs/safety.md`, "Release signing", has the
@@ -329,9 +329,10 @@ scripts/release.sh
 
 It asks you twice. First it lists the commits on `origin/master` since the previous release
 and waits for you to type the tag, `v<version>` (`scripts/release-version.sh`). Read the list:
-a pushed release tag cannot be moved or deleted. Then it tags `origin/master`, pushes the tag,
-waits for the "Release build" run and runs `scripts/sign-release.sh`, which checks every commit
-since the previous release came through a merged pull request, signs and notarizes the app,
+a pushed release tag cannot be moved or deleted. Then it tags `origin/master`, pushes the tag
+and runs `scripts/sign-release.sh`, which checks every commit since the previous release came
+through a merged pull request, builds the tag in a fresh worktree (`docs/safety.md`, "Release
+signing"), signs and notarizes the app,
 builds, signs and notarizes the disk image, and leaves a draft release with notes from
 `CHANGELOG.md` (`scripts/release-notes.sh`). Last it asks whether to publish the draft; answer
 `y`, or review it on GitHub and publish it with the command it prints. A run that stopped after

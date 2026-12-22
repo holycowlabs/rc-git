@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs scripts/sign-release.sh against a scratch repository and a local "origin", with fake gh,
-# security, codesign, xcrun, spctl and hdiutil on PATH, so nothing is downloaded, signed or
-# published. Checks each refusal stops before signing or publishing, what a good run publishes,
-# the confirmation release.sh hands over, and the publish question.
+# security, codesign, xcrun, spctl and hdiutil on PATH and a fake build-app.sh committed in the
+# scratch repository, so nothing is compiled, signed or published. Checks it builds the tag's
+# commit in a worktree of its own, each refusal stops before signing or publishing, what a good
+# run publishes, the confirmation release.sh hands over, and the publish question.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,6 +30,34 @@ cp "$ROOT/scripts/sign-release.sh" "$ROOT/scripts/release-version.sh" \
 cp "$ROOT/crates/rc-git-app/Info.plist" "$repo/crates/rc-git-app/"
 printf '# Changelog\n\n## 2026-12-21\n\n### Added\n\n- Releases.\n' >"$repo/CHANGELOG.md"
 printf 'build/\n' >"$repo/.gitignore"
+# Stamps a bundle like build-app.sh --release --unsigned, from the checkout it runs in. Files in
+# $state change it: build-fails fails the build, stamp-commit stamps another commit, symlink
+# plants a symlink in the bundle.
+cat >"$repo/scripts/build-app.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+here="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+echo "build \$* in \$here at \$(git -C "\$here" rev-parse HEAD) target=\${CARGO_TARGET_DIR:-}" \
+  >>"$state/calls"
+echo "rustflags=\${RUSTFLAGS:-} wrapper=\${RUSTC_WRAPPER:-} home=\${HOME:-}" >>"$state/calls"
+[ ! -f "$state/build-fails" ] || exit 1
+mkdir -p "\$CARGO_TARGET_DIR"
+touch "\$CARGO_TARGET_DIR/kept"
+version="\$("\$here/scripts/release-version.sh" HEAD)"
+commit="\$(cat "$state/stamp-commit" 2>/dev/null || git -C "\$here" rev-parse HEAD)"
+app="\$here/build/release/RCGit.app"
+mkdir -p "\$app/Contents/MacOS"
+plist="\$app/Contents/Info.plist"
+cp "\$here/crates/rc-git-app/Info.plist" "\$plist"
+plutil -replace CFBundleIdentifier -string com.timeturnback.rcgit "\$plist"
+plutil -replace CFBundleShortVersionString -string "\$version" "\$plist"
+plutil -replace RCGitChannel -string release "\$plist"
+plutil -replace RCGitSourceCommit -string "\$commit" "\$plist"
+plutil -replace RCGitSourceRoot -string "" "\$plist"
+printf '#!/bin/sh\n' >"\$app/Contents/MacOS/RCGit"
+if [ -f "$state/symlink" ]; then ln -s /etc/passwd "\$app/Contents/MacOS/link"; fi
+EOF
+chmod +x "$repo/scripts/build-app.sh"
 
 scratch_git() {
   git -C "$repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c tag.gpgsign=false \
@@ -52,46 +81,16 @@ good_tag="v0.1.1"
 scratch_git tag "$good_tag"
 scratch_git push --quiet origin "$good_tag"
 
-# The unsigned build the fake gh downloads: a bundle stamped like build-app.sh --release.
-make_tar() {
-  local commit="$1" extra="${2:-}" version="${3:-0.1.1}"
-  echo "$version" >"$state/version"
-  local stage="$sandbox/stage"
-  rm -rf "$stage"
-  mkdir -p "$stage/RCGit.app/Contents/MacOS"
-  cp "$ROOT/crates/rc-git-app/Info.plist" "$stage/RCGit.app/Contents/Info.plist"
-  local plist="$stage/RCGit.app/Contents/Info.plist"
-  plutil -replace CFBundleIdentifier -string com.timeturnback.rcgit "$plist"
-  plutil -replace CFBundleShortVersionString -string "$version" "$plist"
-  plutil -replace RCGitChannel -string release "$plist"
-  plutil -replace RCGitSourceCommit -string "$commit" "$plist"
-  plutil -replace RCGitSourceRoot -string "" "$plist"
-  printf '#!/bin/sh\n' >"$stage/RCGit.app/Contents/MacOS/RCGit"
-  if [ "$extra" = symlink ]; then ln -s /etc/passwd "$stage/RCGit.app/Contents/MacOS/link"; fi
-  tar -C "$stage" -cf "$state/unsigned.tar" RCGit.app
-}
-
 cat >"$bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "gh \$*" >>"$state/calls"
 case "\$1 \$2" in
-"run list") echo 4242 ;;
-"run download")
-  dir=""
-  while [ \$# -gt 0 ]; do
-    if [ "\$1" = -D ]; then dir="\$2"; fi
-    shift
-  done
-  mkdir -p "\$dir"
-  cp "$state/unsigned.tar" "\$dir/RCGit-\$(cat "$state/version")-unsigned.tar"
-  ;;
 "api repos/holycowlabs/rc-git/commits/"*)
   [ ! -f "$state/api-fails" ] || exit 1
   sha="\${2#repos/holycowlabs/rc-git/commits/}"
   sha="\${sha%/pulls}"
   if grep -Fx "\$sha" "$state/direct" >/dev/null 2>&1; then echo ""; else echo 42; fi
   ;;
-"attestation verify") [ ! -f "$state/attestation-fails" ] ;;
 "release create") cp "\$(sed -n 's/.*--notes-file \([^ ]*\).*/\1/p' <<<"\$*")" "$state/notes.md" ;;
 esac
 EOF
@@ -136,16 +135,18 @@ EOF
 chmod +x "$bin"/*
 
 ledger="$state/ledger/notarizations"
+cache="$sandbox/cache"
 # Answers the confirmation with the tag itself unless ANSWER says otherwise, and the publish
 # question with PUBLISH (none by default: no answer leaves a draft).
 sign() {
   printf '%s\n%s\n' "${ANSWER-${1:-}}" "${PUBLISH:-}" |
-    RCGIT_RELEASE_LEDGER="$ledger" PATH="$bin:$PATH" /bin/bash "$repo/scripts/sign-release.sh" "$@"
+    RCGIT_RELEASE_LEDGER="$ledger" RCGIT_RELEASE_CACHE="$cache" PATH="$bin:$PATH" \
+      /bin/bash "$repo/scripts/sign-release.sh" "$@"
 }
 reset() {
-  rm -f "$state"/calls "$state"/notes.md "$state"/attestation-fails "$state"/signed-team \
-    "$state"/notary-status-* "$state"/gatekeeper-source "$state"/direct "$state"/api-fails
-  make_tar "$good_commit"
+  rm -f "$state"/calls "$state"/notes.md "$state"/build-fails "$state"/stamp-commit \
+    "$state"/symlink "$state"/signed-team "$state"/notary-status-* "$state"/gatekeeper-source \
+    "$state"/direct "$state"/api-fails
 }
 called() { grep -F -- "$1" "$state/calls" >/dev/null 2>&1; }
 
@@ -167,11 +168,20 @@ reset
 if ! out="$(sign "$good_tag" 2>&1)"; then fail "good run failed: $out"; fi
 called "codesign --force --options runtime --timestamp --sign 0123456789ABCDEF0123456789ABCDEF01234567" ||
   fail "did not sign with the team's identity"
-called "gh attestation verify" || fail "did not verify the attestation"
-grep -F -- "--source-digest $good_commit" "$state/calls" >/dev/null ||
-  fail "attestation not pinned to the tag's commit"
-grep -F -- "--cert-identity https://github.com/holycowlabs/rc-git/.github/workflows/release.yml@refs/tags/$good_tag" \
-  "$state/calls" >/dev/null || fail "attestation not pinned to the exact workflow identity"
+called "build --release --unsigned in $cache/src at $good_commit target=$cache/target" ||
+  fail "did not build the tag's commit in its own worktree: $(cat "$state/calls")"
+[[ -e "$cache/src" ]] && fail "the build worktree was left behind"
+scratch_git worktree list | grep -F "$cache/src" >/dev/null &&
+  fail "the build worktree is still registered"
+[[ -e "$cache/target/kept" ]] || fail "the cargo target folder was not kept"
+
+# The shell's RUSTFLAGS and RUSTC_WRAPPER never reach the release build; HOME does.
+reset
+if ! out="$(RUSTFLAGS=-Cplanted RUSTC_WRAPPER=planted sign "$good_tag" 2>&1)"; then
+  fail "a run with RUSTFLAGS set failed: $out"
+fi
+called "rustflags= wrapper= home=$HOME" ||
+  fail "the shell's environment reached the build: $(grep rustflags "$state/calls")"
 grep -F "sub-zip Accepted $good_tag " "$ledger" >/dev/null ||
   fail "app notarization not in the ledger"
 grep -F "sub-dmg Accepted $good_tag " "$ledger" >/dev/null ||
@@ -194,6 +204,33 @@ grep -F "app notarization \`sub-zip\`, disk image notarization \`sub-dmg\`" "$st
   >/dev/null || fail "notes lack the submissions"
 grep -F "RCGit-0.1.1.dmg" "$state/notes.md" >/dev/null || fail "notes do not name the disk image"
 grep -F "The first release of rc-git." "$state/notes.md" >/dev/null || fail "notes lack the first-release line"
+
+# Your working tree never reaches the build: an uncommitted edit to build-app.sh is ignored.
+reset
+cp "$repo/scripts/build-app.sh" "$sandbox/build-app.sh"
+printf '#!/bin/sh\nexit 1\n' >"$repo/scripts/build-app.sh"
+if ! out="$(sign "$good_tag" 2>&1)"; then
+  fail "an edit in the working tree reached the build: $out"
+fi
+cp "$sandbox/build-app.sh" "$repo/scripts/build-app.sh"
+
+# A worktree a stopped run left behind is replaced.
+reset
+scratch_git worktree add --quiet --detach "$cache/src" "$good_commit"
+echo stale >"$cache/src/stale.txt"
+if ! out="$(sign "$good_tag" 2>&1)"; then fail "a leftover build worktree stopped the run: $out"; fi
+
+# Anything else in the worktree's place stops the run.
+reset
+mkdir -p "$cache/src"
+expect_refusal "is in the way and is no worktree of this checkout" before-signing "$good_tag"
+rmdir "$cache/src"
+
+reset
+touch "$state/build-fails"
+expect_refusal "the release build of $good_tag failed; nothing was signed" before-signing \
+  "$good_tag"
+[[ -e "$cache/src" ]] && fail "a failed build left its worktree behind"
 
 reset
 PUBLISH=y sign "$good_tag" >/dev/null 2>&1 || fail "a run answering y failed"
@@ -247,15 +284,11 @@ scratch_git tag v0.1.7 "$good_commit"
 expect_refusal "origin's v0.1.7 is ''" before-signing v0.1.7
 
 reset
-touch "$state/attestation-fails"
-expect_refusal "attestation does not match" before-signing "$good_tag"
-
-reset
-make_tar "$good_commit" symlink
+touch "$state/symlink"
 expect_refusal "holds symlinks" before-signing "$good_tag"
 
 reset
-make_tar 0000000000000000000000000000000000000000
+echo 0000000000000000000000000000000000000000 >"$state/stamp-commit"
 expect_refusal "RCGitSourceCommit is '0000000000000000000000000000000000000000'" before-signing \
   "$good_tag"
 
@@ -300,19 +333,16 @@ scratch_git tag v0.1.3
 scratch_git push --quiet origin v0.1.3
 
 reset
-make_tar "$third" "" 0.1.3
 if ! out="$(sign v0.1.3 2>&1)"; then fail "a release of merged commits failed: $out"; fi
 [[ $out == *"from #42"* ]] || fail "the merged pull request is not named: $out"
 called "gh api repos/holycowlabs/rc-git/commits/$third/pulls" || fail "did not ask for $third's pull request"
 
 reset
-make_tar "$third" "" 0.1.3
 echo "$third" >"$state/direct"
 expect_refusal "1 commit(s) since v0.1.2 came through no merged pull request" before-signing v0.1.3
-called "gh run download" && fail "downloaded the build before refusing an unmerged commit"
+called "build " && fail "built before refusing an unmerged commit"
 
 reset
-make_tar "$third" "" 0.1.3
 touch "$state/api-fails"
 expect_refusal "cannot ask GitHub which pull request" before-signing v0.1.3
 
