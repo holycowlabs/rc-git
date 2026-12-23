@@ -2,6 +2,13 @@
 
 What changed in rc-git, newest first. Help ▸ Changelog shows this file in the app.
 
+## 2026-12-23
+
+### Changed
+
+- The toolbar's button that goes back to the default branch shows a branch with an arrow, no
+  longer an Undo arrow, and with View ▸ Fork Layout on it is named "Default Branch".
+
 ## 2026-12-22
 
 ### Added
@@ -24,6 +31,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   room: a branch and its remote branch on the same commit are one label with a cloud, and
   `origin/HEAD` no longer has its own. Point at the label to see every name.
 
+- With View ▸ Fork Layout on, the top of the sidebar in Files and Changes names the working tree
+  and its branch on one row, cut with an ellipsis when long. Point at it for the full name.
+
+- With View ▸ Fork Layout on, the toolbar's button names (Fetch, Pull, Push, Stash, Branch,
+  Default Branch, Sync) are smaller, so the repository name beside them stands out.
+
 - Diffs are easier to read: changed lines keep the normal text color on a stronger green or red
   band with only the + or - sign colored, line numbers are darker, and each hunk starts with a
   bar naming its lines, such as "Lines 52-58", instead of `@@ -52,6 +52,7 @@`. In Changes, point
@@ -43,6 +56,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   they used to open an alert.
 
 ### Fixed
+
+- With View ▸ Fork Layout on, Files shows how many files changed beside Local Changes, and the
+  toolbar's Stash works there. The count was "-" and Stash was grey until you opened History or
+  Changes.
 
 - With View ▸ Fork Layout on, the branch line and the commits to push or pull above the diff in
   Local Changes show in full. They were cut to half their height, with a blank gap under them.

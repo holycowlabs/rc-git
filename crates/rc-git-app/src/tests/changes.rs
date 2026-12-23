@@ -1181,6 +1181,30 @@ fn the_fork_bar_replaces_the_mode_switch_and_navigation_until_turned_off(cx: &mu
 }
 
 #[gpui::test]
+fn the_fork_bar_draws_its_button_names_at_twelve_points(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    for selector in [
+        "toolbar-label-Fetch",
+        "toolbar-label-Pull",
+        "toolbar-label-Push",
+        "toolbar-label-Stash",
+        "toolbar-label-Branch",
+        "toolbar-label-Default Branch",
+        "toolbar-label-Sync",
+    ] {
+        let label = visual
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        assert_eq!(
+            label.size.height,
+            gpui::px(15.),
+            "{selector}: 12 pt text at the button's 1.25 line height"
+        );
+    }
+}
+
+#[gpui::test]
 fn the_fork_bar_puts_the_push_count_in_a_badge(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let sync = opened.sync(cx);

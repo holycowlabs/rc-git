@@ -185,15 +185,14 @@ impl RepoWindow {
         model.update(cx, |model, cx| model.watch_worktree(watchers, &dirs, cx))
     }
 
-    /// Tells the change list whether it is on screen: this tab on Changes, or on History in
-    /// the Fork layout, whose Uncommitted Changes row reads it; and the window visible (not a
-    /// background tab, not minimized, not covered). A hidden list scans nothing; a
+    /// Tells the change list whether it is on screen: this tab on Changes, or on any mode in
+    /// the Fork layout, whose Local Changes count and Stash button read it; and the window
+    /// visible (not a background tab, not minimized, not covered). A hidden list scans nothing; a
     /// shown one catches up on what it missed.
     pub(super) fn sync_changes_visibility(&mut self, cx: &mut Context<Self>) {
         let read = match self.mode {
             ContentMode::Changes => true,
-            ContentMode::History => style::ForkLayout::on(cx),
-            ContentMode::Files => false,
+            ContentMode::History | ContentMode::Files => style::ForkLayout::on(cx),
         };
         let visible = read && self.visibility.is_visible();
         if let Some(parts) = &self.changes {

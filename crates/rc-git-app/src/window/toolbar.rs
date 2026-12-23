@@ -191,7 +191,7 @@ impl RepoWindow {
             .small()
             .ghost()
             .icon(Icon::new(icon(Glyph::NewBranch)))
-            .label("Branch")
+            .map(|button| small_label(button, "Branch"))
             .tooltip("New Branch from the Current Branch")
             .disabled(!enabled)
             .on_click(cx.listener(|this, _, window, cx| this.new_branch_at_head(window, cx)))
@@ -315,7 +315,7 @@ impl RepoWindow {
                     .small()
                     .ghost()
                     .icon(Icon::new(icon(Glyph::BackToDefault)))
-                    .when(labeled, |button| button.label("Default"))
+                    .when(labeled, |button| small_label(button, "Default Branch"))
                     .tooltip(back_to_default_tooltip(&default_title))
                     .disabled(!can_back)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -331,7 +331,7 @@ impl RepoWindow {
                     } else {
                         Glyph::Sync
                     })))
-                    .when(labeled, |button| button.label("Sync"))
+                    .when(labeled, |button| small_label(button, "Sync"))
                     .tooltip(tooltip)
                     .disabled(!sync_enabled)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -359,11 +359,21 @@ fn fork_button(button: BarButton, cx: &mut Context<RepoWindow>) -> impl IntoElem
         .small()
         .ghost()
         .icon(Icon::new(icon(glyph)))
-        .label(button.label)
+        .map(|this| small_label(this, button.label))
         .children(badge)
         .tooltip(button.tooltip)
         .disabled(!button.enabled)
         .on_click(cx.listener(move |this, _, _, cx| this.fork_action(action, cx)))
+}
+
+// gpui-component: Button::label ignores the button's own text_size => size a child instead
+fn small_label(button: Button, text: &'static str) -> Button {
+    button.accessibility_label(text).child(
+        div()
+            .debug_selector(move || format!("toolbar-label-{text}"))
+            .text_size(style::TEXT_CAPTION)
+            .child(text),
+    )
 }
 
 fn count_badge(count: usize, theme: &gpui_component::Theme) -> impl IntoElement + use<> {

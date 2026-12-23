@@ -476,10 +476,12 @@ fn the_arrow_keys_start_from_the_open_row_while_a_scan_hides_it(cx: &mut TestApp
     changes.update(cx, |changes, cx| changes.refresh(cx).detach());
     cx.run_until_parked();
     assert!(gate.wait_until_arrived(), "the rescan starts");
-    visual.dispatch_action(ShowFiles);
-    visual.run_until_parked();
-    visual.dispatch_action(ShowHistory);
-    visual.run_until_parked();
+    for visible in [false, true] {
+        changes.update(&mut visual, |changes, cx| {
+            changes.set_visible(visible, cx).detach();
+        });
+        visual.run_until_parked();
+    }
     assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), None);
     assert!(cx.read(|cx| pane.read(cx).worktree_open()));
     let model = cx.read(|cx| window.read(cx).model().clone());
