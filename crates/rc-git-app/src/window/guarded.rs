@@ -17,9 +17,7 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, PromptLevel, Task, Window};
 use rc_git_kit::background_tasks::{TaskKind, TaskOutcome};
 use rc_git_kit::blocking::blocking;
-use rc_git_kit::changes_view::{
-    CommitStep, NO_MESSAGE_TEXT, NO_MESSAGE_TITLE, commit_step, stash_step,
-};
+use rc_git_kit::changes_view::{CommitStep, commit_step, stash_step};
 use rc_git_kit::commit_identity::CommitIdentity;
 use rc_git_kit::guard_actions::{
     ActionError, ActionResult, Author, CommitRequest, Identity, StashRequest,
@@ -463,17 +461,6 @@ impl RepoWindow {
             prompted.is_some(),
         ) {
             CommitStep::Nothing => return,
-            CommitStep::NeedsMessage => {
-                alert(
-                    PromptLevel::Info,
-                    NO_MESSAGE_TITLE,
-                    NO_MESSAGE_TEXT,
-                    window,
-                    cx,
-                )
-                .detach();
-                return;
-            }
             CommitStep::AskIdentity => {
                 self.ask_identity(
                     Box::new(move |this, typed, window, cx| {
@@ -543,7 +530,7 @@ impl RepoWindow {
         let paths = parts.model.read(cx).ticked_paths();
         let author = self.author_step(cx);
         match stash_step(!paths.is_empty(), author.as_ref(), prompted.is_some()) {
-            CommitStep::Nothing | CommitStep::NeedsMessage => return,
+            CommitStep::Nothing => return,
             CommitStep::AskIdentity => {
                 self.ask_identity(
                     Box::new(move |this, typed, window, cx| {

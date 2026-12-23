@@ -13,7 +13,7 @@ pub fn worktree_letter(status: WorktreeStatus) -> Option<&'static str> {
     match status {
         WorktreeStatus::Unchanged => None,
         WorktreeStatus::Modified => Some("M"),
-        WorktreeStatus::Untracked => Some("U"),
+        WorktreeStatus::Untracked => Some("?"),
         WorktreeStatus::Ignored => Some("I"),
         WorktreeStatus::Deleted => Some("D"),
     }

@@ -25,6 +25,7 @@ pub fn status_mark(cell: Div, letter: &'static str, color: Hsla, cx: &App) -> Di
             .justify_center()
             .rounded(style::BADGE_RADIUS)
             .bg(color)
+            .text_size(style::TEXT_STATUS_SQUARE)
             .text_color(cx.theme().background)
             .child(letter),
     )

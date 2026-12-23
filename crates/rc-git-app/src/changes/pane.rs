@@ -99,7 +99,9 @@ impl WorktreeDiffPane {
                     .flex()
                     .items_center();
                 match state {
-                    Some(state) => slot.child(tick_box(state, true, cx)).into_any_element(),
+                    Some(state) => slot
+                        .child(tick_box(state, true, false, cx))
+                        .into_any_element(),
                     None => slot.into_any_element(),
                 }
             },

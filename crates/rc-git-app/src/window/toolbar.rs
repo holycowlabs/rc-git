@@ -121,7 +121,7 @@ impl RepoWindow {
         let can_stash = self
             .changes
             .as_ref()
-            .is_some_and(|parts| parts.list.read(cx).can_commit(cx));
+            .is_some_and(|parts| parts.list.read(cx).can_stash(cx));
         leading_buttons(self.sync_availability(cx).as_ref(), status, can_stash)
     }
 

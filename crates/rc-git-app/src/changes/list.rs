@@ -16,7 +16,7 @@ use gpui_component::{ActiveTheme, Disableable, Selectable, Sizable};
 use rc_git_core::StatusEntry;
 use rc_git_kit::change_tree::{ChangeGrouping, ChangeNode, visible_rows};
 use rc_git_kit::changes::{ChangesEvent, ChangesListNotice, ChangesModel, CommitAuthorModel};
-use rc_git_kit::changes_view::{stash_message, truncation_note};
+use rc_git_kit::changes_view::{has_message, stash_message, truncation_note};
 use rc_git_kit::sync::{SyncModel, pull_title, push_title};
 
 use crate::changes::{ChangesRequest, heading};
@@ -61,12 +61,16 @@ pub struct ChangeListView {
     pub(super) rows: Vec<ListRow>,
     /// Folders the user closed; every other folder is open.
     pub(super) collapsed: HashSet<String>,
-    pub(super) selected: HashSet<String>,
-    pub(super) anchor: Option<usize>,
+    pub(crate) selected: HashSet<String>,
+    /// Where a ⇧ press or ⇧ arrow extends the selection from, by [`ChangeNode::key`].
+    pub(super) anchor: Option<String>,
+    /// The row the arrow keys move from, by [`ChangeNode::key`].
+    pub(crate) cursor: Option<String>,
     pub(super) notice: ChangesListNotice,
     truncation: Option<String>,
     message: Entity<TextareaState>,
-    pub(super) focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
+    pub(super) stash_focus: FocusHandle,
     pub(super) scroll: UniformListScrollHandle,
     /// How many times the rows were rebuilt, for the tests that count them.
     rebuilds: usize,
@@ -97,13 +101,12 @@ impl ChangeListView {
                 ChangesEvent::TicksChanged | ChangesEvent::StashChanged => cx.notify(),
                 ChangesEvent::DiffChanged | ChangesEvent::Error(_) => {}
             }),
-            cx.subscribe(&message, |this, _, event: &InputEvent, cx| {
-                if let InputEvent::PressEnter {
+            cx.subscribe(&message, |this, _, event: &InputEvent, cx| match event {
+                InputEvent::PressEnter {
                     secondary: true, ..
-                } = event
-                {
-                    this.commit(cx);
-                }
+                } => this.commit(cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }),
         ];
         if let Some(author) = &author {
@@ -122,10 +125,12 @@ impl ChangeListView {
             collapsed: HashSet::new(),
             selected: HashSet::new(),
             anchor: None,
+            cursor: None,
             notice: rc_git_kit::changes::ChangesState::Idle.notice(false),
             truncation: None,
             message,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
+            stash_focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             rebuilds: 0,
             _subscriptions: subscriptions,
@@ -156,6 +161,7 @@ impl ChangeListView {
     pub fn set_message(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.message
             .update(cx, |message, cx| message.set_value(text, window, cx));
+        cx.notify();
     }
 
     /// Empties the commit box after a commit or stash landed.
@@ -199,19 +205,21 @@ impl ChangeListView {
             .collect();
         let keys: HashSet<&String> = rows.iter().map(|row| &row.key).collect();
         self.selected.retain(|key| keys.contains(key));
+        self.anchor.take_if(|key| !keys.contains(key));
+        self.cursor.take_if(|key| !keys.contains(key));
         self.rows = rows;
-        if self.anchor.is_some_and(|anchor| anchor >= self.rows.len()) {
-            self.anchor = None;
-        }
     }
 
     pub(super) fn request(request: ChangesRequest, cx: &mut Context<Self>) {
         cx.emit(ChangeListEvent::Request(request));
     }
 
-    /// Commit, from the button or ⌘Return in the box.
+    /// Commit, from the button or ⌘Return in the box; nothing while the box is empty.
     pub fn commit(&mut self, cx: &mut Context<Self>) {
         let message = self.message(cx);
+        if !has_message(&message) {
+            return;
+        }
         Self::request(ChangesRequest::Commit(message), cx);
     }
 
@@ -248,6 +256,7 @@ impl ChangeListView {
             Button::new(id).small().label(label).disabled(!enabled)
         };
         div()
+            .debug_selector(|| "changes-sync".to_owned())
             .flex()
             .items_center()
             .gap(style::ROW_GAP)
@@ -297,13 +306,18 @@ impl ChangeListView {
             .child(toggle)
     }
 
-    /// Whether Commit and Stash run: something is ticked and the list is current.
-    pub(crate) fn can_commit(&self, cx: &gpui::App) -> bool {
+    /// Whether Stash runs: something is ticked and the list is current.
+    pub(crate) fn can_stash(&self, cx: &gpui::App) -> bool {
         self.notice.is_current && self.model.read(cx).tick_summary().has_selection
     }
 
+    /// Whether Commit runs: what Stash needs, and a message.
+    pub(crate) fn can_commit(&self, cx: &gpui::App) -> bool {
+        self.can_stash(cx) && has_message(&self.message.read(cx).value())
+    }
+
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let enabled = self.can_commit(cx);
+        let (can_stash, can_commit) = (self.can_stash(cx), self.can_commit(cx));
         let model = self.model.read(cx);
         let summary = model.tick_summary();
         let current = self.notice.is_current;
@@ -350,7 +364,7 @@ impl ChangeListView {
                         Button::new("stash-push")
                             .small()
                             .label("Stash")
-                            .disabled(!enabled)
+                            .disabled(!can_stash)
                             .on_click(cx.listener(|this, _, _, cx| this.stash(cx))),
                     )
                     .child(
@@ -358,7 +372,7 @@ impl ChangeListView {
                             .small()
                             .primary()
                             .label("Commit")
-                            .disabled(!enabled)
+                            .disabled(!can_commit)
                             .on_click(cx.listener(|this, _, _, cx| this.commit(cx))),
                     ),
             )
@@ -366,9 +380,10 @@ impl ChangeListView {
 }
 
 impl Render for ChangeListView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let truncation = self.truncation.clone();
         let muted = cx.theme().muted_foreground;
+        let sync_row = (!style::ForkLayout::on(cx)).then(|| self.render_sync_row(cx));
         div()
             .id("changes-section")
             .size_full()
@@ -377,7 +392,7 @@ impl Render for ChangeListView {
             .gap(style::ROW_GAP)
             .px(style::MARGIN)
             .pb(style::MARGIN)
-            .child(self.render_sync_row(cx))
+            .children(sync_row)
             .child(self.render_list_heading(cx))
             .child(self.render_files(cx))
             .when_some(truncation, |column, note| {
@@ -388,7 +403,7 @@ impl Render for ChangeListView {
                         .child(SharedString::from(note)),
                 )
             })
-            .children(self.render_stashes(cx))
+            .children(self.render_stashes(window, cx))
             .child(self.render_commit_box(cx))
     }
 }

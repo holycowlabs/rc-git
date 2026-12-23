@@ -1028,7 +1028,15 @@ impl RepoWindow {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(div().flex_none().child(parts.status_page.clone()))
+                .child(
+                    div()
+                        .debug_selector(|| "local-status-slot".to_owned())
+                        .flex_none()
+                        .max_h(gpui::relative(0.5))
+                        .flex()
+                        .flex_col()
+                        .child(parts.status_page.clone()),
+                )
                 .child(div().flex_1().min_h_0().child(parts.pane.clone()))
                 .into_any_element();
         }
