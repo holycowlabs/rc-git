@@ -186,3 +186,17 @@ fn stale_refs_replace_the_detail_and_keep_the_name() {
         "main \u{2014} Refs could not be re-read"
     );
 }
+
+#[test]
+fn on_one_line_the_working_tree_names_its_branch_without_on() {
+    let tree = BranchBanner::new(Symbol::WorkingTree, "Working Tree", Some("on feat/a"));
+    assert_eq!(tree.inline_detail(), Some("feat/a"));
+    assert_eq!(tree.full_text(), "Working Tree\non feat/a");
+    let stale = tree.marking_refs_stale(true);
+    assert_eq!(stale.inline_detail(), Some(STALE_REFS_DETAIL));
+    let commit = BranchBanner::new(Symbol::Commit, "1a2b3c4", Some("on hold"));
+    assert_eq!(commit.inline_detail(), Some("on hold"));
+    let main = BranchBanner::new(Symbol::Ref(RefKind::LocalBranch), "main", None);
+    assert_eq!(main.inline_detail(), None);
+    assert_eq!(main.full_text(), "main");
+}

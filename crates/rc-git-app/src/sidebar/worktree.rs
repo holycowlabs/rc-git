@@ -140,7 +140,7 @@ fn shortcut_glyph(mode: ContentMode) -> Glyph {
     }
 }
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div()
         .flex()
         .items_center()

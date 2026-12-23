@@ -11,13 +11,14 @@ pub mod tasks;
 pub mod worktree;
 
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder,
+    AnyElement, AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, prelude::FluentBuilder,
 };
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon};
 use rc_git_kit::back_forward::ContentMode;
-use rc_git_kit::branch_banner::BranchBanner;
+use rc_git_kit::branch_banner::{BranchBanner, Symbol};
 use rc_git_kit::branch_counts::BranchCountsModel;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::worktree_status::{
@@ -220,11 +221,82 @@ impl Sidebar {
         banner.marking_refs_stale(model.refs_stale())
     }
 
-    fn render_banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_banner_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let banner = self.banner(cx);
         let theme = cx.theme();
         let pickable = self.mode == ContentMode::Files;
-        let fork = style::ForkLayout::on(cx);
+        let full_text = SharedString::from(banner.full_text());
+        let detail = banner.inline_detail().map(str::to_owned);
+        let title_is_a_ref = matches!(banner.symbol, Symbol::Ref(_));
+        worktree::row()
+            .id("ref-banner")
+            .debug_selector(|| "ref-banner".to_owned())
+            .flex_none()
+            .mx(style::MARGIN)
+            .my(style::BAR_PADDING)
+            .px(style::ROW_GAP)
+            .rounded(style::RADIUS)
+            .when_some(banner_glyph(banner.symbol), |row, glyph| {
+                row.child(
+                    Icon::new(icon(glyph))
+                        .size(style::ICON_SIZE)
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(style::ROW_GAP)
+                    .child(
+                        div()
+                            .map(|title| {
+                                if title_is_a_ref {
+                                    title.min_w_0().truncate()
+                                } else {
+                                    title.flex_none().whitespace_nowrap()
+                                }
+                            })
+                            .text_size(style::TEXT_BODY)
+                            .text_color(theme.foreground)
+                            .child(SharedString::from(banner.title.clone())),
+                    )
+                    .when_some(detail, |line, detail| {
+                        line.child(
+                            div()
+                                .debug_selector(|| "ref-banner-detail".to_owned())
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(style::TEXT_CAPTION)
+                                .text_color(theme.muted_foreground)
+                                .child(SharedString::from(detail)),
+                        )
+                    }),
+            )
+            .tooltip(move |window, cx| Tooltip::new(full_text.clone()).build(window, cx))
+            .when(pickable, |row| {
+                row.child(
+                    Icon::new(icon(Glyph::Disclosure))
+                        .size(style::ICON_SIZE)
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::BannerClicked)))
+            })
+            .into_any_element()
+    }
+
+    fn render_banner(&self, cx: &mut Context<Self>) -> AnyElement {
+        if style::ForkLayout::on(cx) {
+            return self.render_banner_row(cx);
+        }
+        let banner = self.banner(cx);
+        let theme = cx.theme();
+        let pickable = self.mode == ContentMode::Files;
         let glyph = banner_glyph(banner.symbol);
         div()
             .id("ref-banner")
@@ -268,7 +340,7 @@ impl Sidebar {
                     }),
             )
             .when(pickable, |row| {
-                crate::theme::row_cursor(row, fork)
+                crate::theme::row_cursor(row, false)
                     .hover(|style| style.bg(theme.list_hover))
                     .child(
                         Icon::new(icon(Glyph::Disclosure))
@@ -277,6 +349,7 @@ impl Sidebar {
                     )
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::BannerClicked)))
             })
+            .into_any_element()
     }
 }
 

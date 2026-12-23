@@ -32,6 +32,7 @@ icon_assets!(
         ArrowUpFromLine,
         Archive,
         GitBranchPlus,
+        GitPullRequestArrow,
         FilePen,
         List
     ]
@@ -361,7 +362,7 @@ fn lucide(glyph: Glyph) -> IconName {
         Glyph::Forward | Glyph::Collapsed => IconName::ChevronRight,
         Glyph::Expanded => IconName::ChevronDown,
         Glyph::Sidebar => IconName::PanelLeft,
-        Glyph::BackToDefault => IconName::Undo2,
+        Glyph::BackToDefault => IconName::GitPullRequestArrow,
         Glyph::Sync => IconName::RefreshCw,
         Glyph::Fetch => IconName::CloudDownload,
         Glyph::Pull => IconName::ArrowDownToLine,

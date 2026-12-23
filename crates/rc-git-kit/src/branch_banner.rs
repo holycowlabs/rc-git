@@ -67,6 +67,25 @@ impl BranchBanner {
         }
     }
 
+    /// The detail beside the title on one line, where the working tree's branch needs no "on".
+    #[must_use]
+    pub fn inline_detail(&self) -> Option<&str> {
+        let detail = self.detail.as_deref()?;
+        if self.symbol == Symbol::WorkingTree {
+            return Some(detail.strip_prefix("on ").unwrap_or(detail));
+        }
+        Some(detail)
+    }
+
+    /// Both lines in full, for the tooltip of a banner cut short.
+    #[must_use]
+    pub fn full_text(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{}\n{detail}", self.title),
+            None => self.title.clone(),
+        }
+    }
+
     /// This banner, with its detail replaced by [`STALE_REFS_DETAIL`] when `stale`: the last
     /// listing stays on screen but no longer reads as current.
     #[must_use]

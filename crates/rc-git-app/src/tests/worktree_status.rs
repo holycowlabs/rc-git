@@ -90,7 +90,7 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
     );
     let window = open(&harness, cx, "/repo/tree");
     wait_until(cx, |cx| {
-        block(&window, cx).is_some_and(|status| status.mainline.is_some())
+        block(&window, cx).is_some_and(|status| status.mainline.is_some() && status.changes_current)
     });
     assert_eq!(
         block(&window, cx),
@@ -105,8 +105,8 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
                 ahead: "3".to_owned(),
                 behind: "1".to_owned(),
             }),
-            changes: "-".to_owned(),
-            changes_current: false,
+            changes: "0".to_owned(),
+            changes_current: true,
         })
     );
     assert_eq!(
@@ -605,5 +605,43 @@ fn tab_in_history_keeps_the_keyboard_while_the_sidebar_is_hidden(cx: &mut TestAp
     assert!(
         visual.update(|window, cx| history.focus_handle(cx).is_focused(window)),
         "a hidden sidebar takes no focus"
+    );
+}
+
+#[gpui::test]
+fn files_counts_the_local_changes_without_opening_changes(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
+    let window = open(&harness, cx, "/repo/main");
+    wait_until(cx, |cx| {
+        block(&window, cx).is_some_and(|block| block.changes == "0" && block.changes_current)
+    });
+}
+
+#[gpui::test]
+fn files_names_a_long_branch_on_one_row(cx: &mut TestAppContext) {
+    let settings = Arc::new(MemorySettings::new());
+    ForkLayoutPreference::new(settings.clone())
+        .toggle()
+        .unwrap();
+    let repo = forked_repo();
+    repo.state().head.ref_name = Some(format!("refs/heads/{}", "long-name/".repeat(12)));
+    let harness = harness_with_worktrees(cx, &[("/repo/main", repo)], &[], &settings);
+    open(&harness, cx, "/repo/main");
+    let tab = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].clone());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.run_until_parked();
+    let banner = visual.debug_bounds("ref-banner").unwrap();
+    let height = visual.update(|_, cx| crate::style::pixels(crate::style::FORK_ROW_HEIGHT, cx));
+    assert_eq!(banner.size.height, height);
+    let detail = visual.debug_bounds("ref-banner-detail").unwrap();
+    assert!(
+        detail.right() < banner.right(),
+        "the branch ends before the picker's arrows"
     );
 }
