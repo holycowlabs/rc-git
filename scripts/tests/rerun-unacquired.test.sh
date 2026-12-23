@@ -79,17 +79,17 @@ expect_rerun no-machine
 [[ "$(cat "$ANSWERS/fields")" == $'branch=a&b\nevent=push' ]] ||
   fail "no-machine: newest run not looked up by branch and event"
 
-fresh second-rerun
-mv "$ANSWERS/actions_runs_7_attempts_1.json" "$ANSWERS/actions_runs_7_attempts_2.json"
-mv "$ANSWERS/actions_runs_7_attempts_1_jobs.json" "$ANSWERS/actions_runs_7_attempts_2_jobs.json"
-answer actions_runs_7 '{"status": "completed", "run_attempt": 2, "event": "push",
+fresh last-rerun
+mv "$ANSWERS/actions_runs_7_attempts_1.json" "$ANSWERS/actions_runs_7_attempts_5.json"
+mv "$ANSWERS/actions_runs_7_attempts_1_jobs.json" "$ANSWERS/actions_runs_7_attempts_5_jobs.json"
+answer actions_runs_7 '{"status": "completed", "run_attempt": 5, "event": "push",
   "head_branch": "master"}'
-rerun 7 2
-expect_rerun second-rerun
+rerun 7 5
+expect_rerun last-rerun
 
 fresh last-attempt
-rerun 7 3
-expect_left last-attempt "attempt 3 is the last"
+rerun 7 6
+expect_left last-attempt "attempt 6 is the last"
 
 fresh cancelled-run
 answer actions_runs_7_attempts_1 '{"conclusion": "cancelled"}'
