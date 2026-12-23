@@ -33,7 +33,7 @@ usage: rc-git [--time] <command> <repo> [args]
        rc-git [--config-path <dir>] auth login|status|logout [args]
        rc-git [--time] [--config-path <dir>] pr list|view|checks|logs|diff|merge|auto-merge|rerun|delete-branch [args]
        rc-git [--time] [--config-path <dir>] dump <repo> [--view files|history] [--rows N] [--json]
-       rc-git [--time] [--config-path <dir>] render <repo> --out <file.png> [--view files|history]
+       rc-git [--time] [--config-path <dir>] render <repo> --out <file.png> [--view files|history|changes] [--commit <rev>] [--dark]
 
   --config-path <dir>  keep GitHub accounts and tokens apart from the app's own:
                        settings in <dir>/settings.plist, tokens under a keychain service
@@ -49,9 +49,12 @@ usage: rc-git [--time] <command> <repo> [args]
                                           Dates are UTC. An error the tab shows prints
                                           error<TAB>message and exits 1
 
-  render  <repo> --out <file.png> [--view files|history]
+  render  <repo> --out <file.png> [--view files|history|changes] [--commit <rev>] [--dark]
                                           the app's own window for a new tab on <repo>, drawn
                                           off screen once it stops changing and saved as a PNG.
+                                          changes opens the first changed file's diff.
+                                          --commit draws history with that commit's first
+                                          changed file's diff open. --dark uses the dark theme.
                                           Nothing the window would save is written
 
   head    <repo>                          branch and commit HEAD points to

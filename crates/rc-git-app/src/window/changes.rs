@@ -222,8 +222,8 @@ impl RepoWindow {
         }
     }
 
-    /// The Changes models, for tests.
-    #[cfg(test)]
+    /// The Changes models, for tests and off-screen drawing.
+    #[cfg(any(test, feature = "render"))]
     pub(crate) fn changes(&self) -> Option<&ChangesParts> {
         self.changes.as_ref()
     }

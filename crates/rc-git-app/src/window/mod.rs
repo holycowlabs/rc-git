@@ -829,7 +829,7 @@ impl RepoWindow {
     }
 
     /// The History pane.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "render"))]
     pub(crate) fn history(&self) -> &Entity<HistoryPane> {
         &self.history
     }

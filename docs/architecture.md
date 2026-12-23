@@ -123,12 +123,19 @@ kind for a ref, `*` on the current row, and the name. A ref prints its full shor
 the `RCGit` binary (`main.rs` only calls `rc_git_app::run`), and its `render` feature adds
 `rc_git_app::render`: a `HeadlessAppContext` with CoreText and the Metal headless renderer opens
 the repository through `Shell::open`, as a launch does, then captures the window until the
-picture is the same five times in a row (fifty when the model never reports the view ready, such
-as an unborn HEAD), within 20 s. GPUI has the headless window and the screenshot only under its
+picture is the same five times in a row (fifty when Files or History never reports ready, such
+as on an unborn HEAD), within 20 s. GPUI has the headless window and the screenshot only under its
 `test-support` feature, so `render` turns that on; the CLI enables `render`, and
 `scripts/build-app.sh` builds `-p rc-git-app` alone, so the RCGit bundle never carries it.
 Settings are read from the app's store (or `--config-path`) through a layer that keeps every
 write in memory: the window saves recents, tabs and its frame, and none of that reaches disk.
+
+`--view changes` and `--commit <rev>` also open a diff, as a click would: the first file on the
+change list, or the commit's first changed file in the detail's Changes tab. That happens once the
+list has loaded, and the picture then waits for the diff: a view still loading after 20 s is an
+error, never a picture of its placeholder. A revision is resolved before the window
+opens, so one that names no commit fails without a picture. `--dark` sets the dark theme after the
+window opens, because GPUI reports the off-screen window's own appearance, always light, on open.
 
 ## Opening a repository
 

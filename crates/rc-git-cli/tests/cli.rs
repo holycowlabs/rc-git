@@ -2955,6 +2955,61 @@ fn render_draws_the_same_png_twice_and_each_view_differently() {
     assert_ne!(first, std::fs::read(history).unwrap());
 }
 
+#[test]
+fn render_draws_the_changes_view_a_commit_and_the_dark_theme() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let shot = |name: &str, args: &[&str]| {
+        let out = shots.path().join(name);
+        let run = render(&fx, &config, &out, args);
+        assert!(run.status.success(), "{args:?}: {}", stderr(&run));
+        std::fs::read(out).unwrap()
+    };
+    let history = shot("history.png", &["--view", "history"]);
+    let head = shot("head.png", &["--commit", "HEAD"]);
+    assert_ne!(history, head);
+    assert_ne!(head, shot("parent.png", &["--commit", "HEAD~1"]));
+
+    let clean = shot("clean.png", &["--view", "changes"]);
+    fx.write("aaa.txt", b"one\n");
+    let one = shot("one.png", &["--view", "changes"]);
+    assert_ne!(clean, one);
+    assert_eq!(one, shot("again.png", &["--view", "changes"]));
+    assert_ne!(one, shot("dark.png", &["--view", "changes", "--dark"]));
+    fx.write("aaa.txt", b"two\n");
+    assert_ne!(
+        one,
+        shot("two.png", &["--view", "changes"]),
+        "the first file's diff is not in the picture"
+    );
+}
+
+#[test]
+fn render_rejects_a_revision_that_is_no_commit_and_a_commit_outside_history() {
+    let fx = Fixture::standard();
+    let config = Fixture::empty_dir();
+    let shots = Fixture::empty_dir();
+    let out = shots.path().join("shot.png");
+    for (rev, message) in [
+        ("nope", "'nope' is not a revision in this repository"),
+        ("HEAD^{tree}", "is a tree, expected a commit"),
+    ] {
+        let run = render(&fx, &config, &out, &["--commit", rev]);
+        assert_eq!(run.status.code(), Some(1), "{rev}");
+        assert!(stderr(&run).contains(message), "{}", stderr(&run));
+    }
+    let clash = render(
+        &fx,
+        &config,
+        &out,
+        &["--commit", "HEAD", "--view", "changes"],
+    );
+    assert_eq!(clash.status.code(), Some(2));
+    assert!(stderr(&clash).contains("--commit draws the history view"));
+    assert!(!out.exists());
+}
+
 fn folder_bytes(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -2989,7 +3044,7 @@ fn render_rejects_a_missing_out_a_bad_view_and_a_missing_repository() {
 
     let bad = rc_git(&["render", repo, "--out", "x.png", "--view", "blame"]);
     assert_eq!(bad.status.code(), Some(2));
-    assert!(stderr(&bad).contains("--view takes files or history, not 'blame'"));
+    assert!(stderr(&bad).contains("--view takes files, history or changes, not 'blame'"));
 
     let flag_first = rc_git(&["render", "--out", "x.png"]);
     assert_eq!(flag_first.status.code(), Some(2));

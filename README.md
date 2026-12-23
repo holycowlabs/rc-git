@@ -77,11 +77,14 @@ cargo run --release -p rc-git-cli -- blame ~/code/some-repo main src/main.rs
 cargo run --release -p rc-git-cli -- status ~/code/some-repo
 cargo run --release -p rc-git-cli -- dump ~/code/some-repo --view history
 cargo run --release -p rc-git-cli -- render ~/code/some-repo --out shot.png
+cargo run --release -p rc-git-cli -- render ~/code/some-repo --out shot.png --commit HEAD --dark
 ```
 
 `dump` prints what a new tab on the repository shows (the sidebar and the open list), read from
 the app's own model, so a change to what the app shows can be checked as text. `render` draws
-the app's window for that tab off screen and saves it as a PNG.
+the app's window for that tab off screen and saves it as a PNG: `--view history` or
+`--view changes` picks the view, `--commit <rev>` opens one commit's diff and `--dark` uses the
+dark theme.
 
 ## Safety
 
