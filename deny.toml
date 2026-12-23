@@ -9,10 +9,6 @@ targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 version = 2
 yanked = "deny"
 ignore = [
-    # Marvin Attack on the `rsa` crate (russh's id_rsa support). No fixed release exists.
-    # A timing side channel needing many observed private-key operations; rc-git performs
-    # one interactive ssh signature per sync on a desktop, so the oracle is not exposed.
-    "RUSTSEC-2023-0071",
     # Unmaintained, no fixed release, and reached only through the GPUI stack (gpui-component,
     # gpui-base, gpui-pre, usvg); none is a direct dependency. Notices, not vulnerabilities:
     # drop each entry once GPUI moves off the crate.
