@@ -32,7 +32,7 @@ run="$1"
 attempt="$2"
 repo="repos/${GITHUB_REPOSITORY:?set it to owner/name}"
 
-max_attempts=3 # the first run and two reruns
+max_attempts=6 # the first run and five reruns
 unacquired="The job was not acquired by Runner of type hosted"
 
 leave() {

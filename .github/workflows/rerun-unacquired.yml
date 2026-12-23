@@ -1,9 +1,9 @@
 name: Rerun CI without a runner
 
 # GitHub sometimes has no machine for the macOS job: after 15 minutes it cancels the job and the
-# run goes red with nothing tested. This reruns such a run, at most twice; a real failure stays red.
-# The second rerun relies on workflow_run firing again for a rerun made with github.token. GitHub's
-# docs do not say it does; public repositories with the same setup show it.
+# run goes red with nothing tested. This reruns such a run, at most five times; a real failure
+# stays red. Later reruns rely on workflow_run firing again for a rerun made with github.token.
+# GitHub's docs do not say it does; run 51340260465 shows it.
 #
 # workflow_run runs with a write token even for a fork's pull request. It is safe here: the job
 # checks out the default branch only, takes no artifact or cache, and passes the script two
@@ -18,7 +18,7 @@ permissions: {}
 jobs:
   rerun:
     name: Rerun
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 6
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

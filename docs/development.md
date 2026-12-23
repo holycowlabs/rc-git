@@ -241,7 +241,8 @@ the tree check itself fails, or the push changes `Cargo.lock`, a `Cargo.toml` or
 requests. A new push cancels the older run of the same pull
 request or of master: only the latest master commit gets a verdict, and it includes the
 older commits. When a run is red only because GitHub had no machine for a job,
-`.github/workflows/rerun-unacquired.yml` waits five minutes and reruns that job, at most twice.
+`.github/workflows/rerun-unacquired.yml` waits five minutes and reruns that job, at most five
+times.
 Actions are pinned to commit hashes; Dependabot bumps them and Cargo dependencies weekly.
 
 ## Versions
