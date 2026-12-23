@@ -193,6 +193,7 @@ jobs:
       - run: scripts/changelog-check.sh "$RANGE"
         env:
           RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+      - run: scripts/tests/rerun-unacquired.test.sh
       - run: scripts/tests/commit-subject-check.test.sh
       - run: scripts/commit-subject-check.sh "$RANGE"
         env:
