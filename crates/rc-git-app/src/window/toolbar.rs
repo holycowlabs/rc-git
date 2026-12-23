@@ -167,15 +167,29 @@ impl RepoWindow {
             .when_some(title, |row, title| {
                 row.child(
                     div()
+                        .debug_selector(|| "compact-repository".to_owned())
+                        .flex_none()
+                        .max_w(style::COMPACT_REPOSITORY_MAXIMUM)
+                        .overflow_hidden()
+                        .text_ellipsis_middle()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(foreground)
                         .child(SharedString::from(title.repository)),
                 )
                 .child(
                     div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis_middle()
                         .text_color(muted)
-                        .text_ellipsis()
-                        .child(SharedString::from(format!("{} \u{25be}", title.branch))),
+                        .child(SharedString::from(title.branch)),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "compact-title-arrow".to_owned())
+                        .flex_none()
+                        .text_color(muted)
+                        .child("\u{25be}"),
                 )
             })
             .hover(move |row| row.text_color(foreground))

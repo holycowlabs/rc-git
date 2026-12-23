@@ -44,6 +44,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - A long path in a list of changed files is cut before the file name, not through it. Point at
   the path above a diff to see all of it.
 
+- With View ▸ Compact Layout on, a long branch name in the toolbar is cut in the middle with an
+  ellipsis, and the ▾ after it stays.
+
 ## 2026-12-22
 
 ### Added

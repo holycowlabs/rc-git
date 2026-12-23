@@ -170,3 +170,10 @@ fn long_branches_that_differ_at_the_end_look_different_in_the_sidebar() {
     let (_, import) = drawn_window(&format!("{LONG_BRANCH}-import"));
     assert_ne!(export, import);
 }
+
+#[test]
+fn long_branches_that_differ_at_the_end_look_different_in_the_toolbar() {
+    let (export, _) = drawn_window(&format!("{LONG_BRANCH}-export"));
+    let (import, _) = drawn_window(&format!("{LONG_BRANCH}-import"));
+    assert_ne!(export, import);
+}

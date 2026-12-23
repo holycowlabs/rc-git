@@ -67,6 +67,9 @@ pub const SEGMENT_INSET: Pixels = px(2.);
 pub const SCOPE_SEGMENT_WIDTH: Rems = zoomed(64.);
 /// The height of the app-drawn toolbar row in the transparent titlebar.
 pub const TOOLBAR_HEIGHT: Pixels = px(38.);
+/// The widest the repository name in the compact toolbar's title gets, so the branch beside it
+/// keeps room.
+pub const COMPACT_REPOSITORY_MAXIMUM: Pixels = px(200.);
 /// Where the toolbar's controls start, past the window's close, minimize and zoom buttons.
 pub const TRAFFIC_LIGHT_INSET: Pixels = px(78.);
 /// Where the window buttons sit inside the toolbar row.
