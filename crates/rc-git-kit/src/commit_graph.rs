@@ -128,6 +128,9 @@ pub struct GraphBuilder {
     next_color: usize,
     /// Every commit already given a row; grows only with `rows`.
     emitted: HashSet<Oid>,
+    /// The commit whose line holds lane 0 from the first row on.
+    lead: Option<Oid>,
+    lead_row: Option<usize>,
 }
 
 impl GraphBuilder {
@@ -135,6 +138,41 @@ impl GraphBuilder {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty graph whose lane 0 and first color belong to `lead`, a commit the history will
+    /// list, however many newer commits come before it.
+    #[must_use]
+    pub fn led_by(lead: Oid) -> Self {
+        Self {
+            lanes: vec![Lane {
+                expected: lead,
+                color_index: 0,
+            }],
+            next_color: 1,
+            lead: Some(lead),
+            ..Self::default()
+        }
+    }
+
+    /// The commit whose line holds lane 0, when one does.
+    #[must_use]
+    pub fn lead(&self) -> Option<Oid> {
+        self.lead
+    }
+
+    /// Row `index` as drawn: the lead's line above its own row shows only with `lead_line`,
+    /// when something at the top of the list hangs off it.
+    #[must_use]
+    pub fn drawn_row(&self, index: usize, lead_line: bool) -> Option<GraphRow> {
+        let mut row = self.rows.get(index)?.clone();
+        let above = self.lead.is_some() && self.lead_row.is_none_or(|lead| index <= lead);
+        if above && !lead_line {
+            // no other lane enters a row at 0 before the lead's own row
+            row.edges
+                .retain(|edge| edge.from != 0 || edge.phase == Phase::Out);
+        }
+        Some(row)
     }
 
     /// The rows built so far, one per appended commit.
@@ -159,6 +197,9 @@ impl GraphBuilder {
 
     fn append_row(&mut self, commit: &CommitSummary) {
         self.emitted.insert(commit.oid);
+        if self.lead == Some(commit.oid) {
+            self.lead_row = Some(self.rows.len());
+        }
         let first_parent = commit
             .parents
             .first()
@@ -259,11 +300,17 @@ impl GraphBuilder {
         bottom: &mut Vec<Lane>,
         edges: &mut Vec<GraphEdge>,
     ) {
+        // the lead's lane may not be drawn above its row, so a merge line cannot end in it there
+        let shared = usize::from(self.lead.is_some() && self.lead_row.is_none());
         for parent in parents {
             if self.emitted.contains(parent) {
                 continue;
             }
-            if let Some(existing) = bottom.iter().position(|lane| lane.expected == *parent) {
+            let existing = bottom
+                .iter()
+                .skip(shared)
+                .position(|lane| lane.expected == *parent);
+            if let Some(existing) = existing.map(|at| at + shared) {
                 let color = bottom[existing].color_index;
                 edges.push(GraphEdge::new(commit_lane, existing, color, Phase::Out));
             } else {

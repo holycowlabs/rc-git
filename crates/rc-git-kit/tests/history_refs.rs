@@ -3,7 +3,7 @@
 
 use rc_git_core::{BrokenRef, Head, Oid, RefEntry, RefKind, RefListing, SkippedTip};
 use rc_git_kit::history_refs::{
-    BadgeKind, RefBadge, SkippedBranch, history_tips, ref_badges, skipped_branches,
+    BadgeKind, RefBadge, SkippedBranch, history_tips, join_remotes, ref_badges, skipped_branches,
 };
 use rc_git_kit::history_text::skipped_branches_label;
 use rc_git_kit::ref_tree::RefTreeState;
@@ -55,6 +55,14 @@ fn badge(kind: BadgeKind, label: &str) -> RefBadge {
     RefBadge {
         kind,
         label: label.to_owned(),
+        joined: Vec::new(),
+    }
+}
+
+fn joined(kind: BadgeKind, label: &str, joined: &[&str]) -> RefBadge {
+    RefBadge {
+        joined: joined.iter().map(|&name| name.to_owned()).collect(),
+        ..badge(kind, label)
     }
 }
 
@@ -136,6 +144,80 @@ fn hidden_refs_lose_their_badge_only_when_hiding_applies() {
     assert!(!hiding.contains_key(&oid(4)));
     let all = ref_badges(&listing(), &head(Some(1)), None);
     assert_eq!(all[&oid(3)], vec![badge(BadgeKind::Remote, "origin/fix")]);
+}
+
+#[test]
+fn a_remote_branch_and_its_remotes_head_join_the_local_branch_of_the_same_name() {
+    let badges = ref_badges(&listing(), &head(Some(1)), None);
+    let shown = join_remotes(&badges[&oid(1)]);
+    assert_eq!(
+        shown,
+        vec![
+            badge(BadgeKind::Head, "HEAD"),
+            joined(BadgeKind::Local, "main", &["origin/main", "origin/HEAD"]),
+        ]
+    );
+    assert!(shown[1].on_remote());
+    assert_eq!(
+        shown[1].full_names().as_deref(),
+        Some("main, origin/main, origin/HEAD")
+    );
+    assert_eq!(shown[0].full_names(), None);
+}
+
+#[test]
+fn every_remote_with_the_branch_joins_it() {
+    let row = [
+        badge(BadgeKind::Local, "main"),
+        badge(BadgeKind::Remote, "fork/main"),
+        badge(BadgeKind::Remote, "origin/main"),
+    ];
+    assert_eq!(
+        join_remotes(&row),
+        vec![joined(
+            BadgeKind::Local,
+            "main",
+            &["fork/main", "origin/main"]
+        )]
+    );
+}
+
+#[test]
+fn a_remote_branch_without_its_local_branch_keeps_its_badge_and_takes_the_remotes_head() {
+    let row = [
+        badge(BadgeKind::Local, "a"),
+        badge(BadgeKind::Remote, "origin/HEAD"),
+        badge(BadgeKind::Remote, "origin/feat/a"),
+        badge(BadgeKind::Tag, "v1"),
+    ];
+    let shown = join_remotes(&row);
+    assert_eq!(
+        shown,
+        vec![
+            badge(BadgeKind::Local, "a"),
+            joined(BadgeKind::Remote, "origin/feat/a", &["origin/HEAD"]),
+            badge(BadgeKind::Tag, "v1"),
+        ]
+    );
+    assert!(!shown[1].on_remote());
+}
+
+#[test]
+fn a_remotes_head_with_no_branch_of_that_remote_keeps_its_badge_before_the_tags() {
+    let row = [
+        badge(BadgeKind::Local, "main"),
+        badge(BadgeKind::Remote, "fork/HEAD"),
+        badge(BadgeKind::Remote, "origin/main"),
+        badge(BadgeKind::Tag, "v1"),
+    ];
+    assert_eq!(
+        join_remotes(&row),
+        vec![
+            joined(BadgeKind::Local, "main", &["origin/main"]),
+            badge(BadgeKind::Remote, "fork/HEAD"),
+            badge(BadgeKind::Tag, "v1"),
+        ]
+    );
 }
 
 fn skipped(name: &str, error: &str) -> SkippedBranch {

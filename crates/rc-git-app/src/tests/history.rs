@@ -9,11 +9,11 @@ use std::sync::Arc;
 use gpui::{Entity, Focusable, IntoElement, TestAppContext, VisualTestContext};
 use rc_git_core::{
     Blame, BlameRange, BlobDiff, ChangeKind, DiffHunk, DiffLine, DiffLineKind, EntryKind, LineEnd,
-    Oid, TreeChange,
+    Oid, RefKind, TreeChange,
 };
 use rc_git_kit::back_forward::{ContentMode, HistoryScope};
 use rc_git_kit::browser::{BrowserModel, FileState, HISTORY_PAGE_SIZE};
-use rc_git_kit::fake::{FakeRepository, commit_summary, oid};
+use rc_git_kit::fake::{FakeRepository, branch, commit_summary, oid};
 use rc_git_kit::layout_policy::{
     HISTORY_AUTHOR_WIDTH, HISTORY_COMMIT_FILES_SHARE, HISTORY_DATE_MIN_WIDTH, HISTORY_DETAIL_SHARE,
     HISTORY_DIFF_SHARE,
@@ -1523,4 +1523,48 @@ fn fork_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut Te
     wait_until(cx, |cx| {
         cx.read(|cx| window.read(cx).mode() == ContentMode::Files)
     });
+}
+
+#[gpui::test]
+fn fork_layout_joins_a_branch_and_its_remote_into_one_badge(cx: &mut TestAppContext) {
+    let fake = history_repo(3);
+    {
+        let mut state = fake.state();
+        state.commits.get_mut(&oid(MAIN_COMMIT)).unwrap()[0].oid = oid(MAIN_COMMIT);
+        for name in ["origin/HEAD", "origin/main"] {
+            state
+                .listing
+                .refs
+                .push(branch(name, oid(MAIN_COMMIT), RefKind::RemoteBranch));
+        }
+    }
+    let harness = harness(cx, &[("/repo/a", fake)]);
+    let window = open_settled(&harness, cx, "/repo/a");
+    let tab = only_tab(&harness, cx);
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    visual.dispatch_action(ShowHistory);
+    rows_shown(&window, &mut visual, cx);
+    assert!(
+        visual.debug_bounds("ref-badge-cloud").is_none(),
+        "off: every ref has its own badge"
+    );
+    harness
+        .shell
+        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+    visual.run_until_parked();
+    let cloud = visual
+        .debug_bounds("ref-badge-cloud")
+        .unwrap_or_else(|| panic!("main's badge has the cloud"));
+    let tag = visual.debug_bounds("ref-badge").unwrap();
+    assert!(
+        cloud.right() < tag.left(),
+        "v1 is the last badge, after main's"
+    );
+    let gap = f32::from(tag.left() - cloud.right());
+    let inset = f32::from(crate::style::FORK_BADGE_INSET + crate::style::FORK_BADGE_GAP);
+    assert_eq!(
+        gap.to_bits(),
+        inset.to_bits(),
+        "no origin badge between them"
+    );
 }

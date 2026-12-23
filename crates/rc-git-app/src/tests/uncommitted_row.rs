@@ -236,16 +236,15 @@ fn without_the_fork_layout_history_scans_nothing_and_shows_no_row(cx: &mut TestA
 }
 
 #[gpui::test]
-fn the_row_hides_while_heads_commit_is_not_listed(cx: &mut TestAppContext) {
+fn the_row_tops_the_list_before_heads_commit_is_loaded(cx: &mut TestAppContext) {
     let fake = dirty_repo();
     fake.state().commits.insert(
         oid(MAIN_COMMIT),
         vec![commit_summary(commit_oid(1), &[], "older")],
     );
-    let (_harness, _window, pane) = open_history(cx, fake.clone(), true);
-    wait_until(cx, |_| fake.state().status_calls > 0);
-    cx.run_until_parked();
-    assert_eq!(count(&pane, cx), None);
+    let (_harness, _window, pane) = open_history(cx, fake, true);
+    wait_until(cx, |cx| count(&pane, cx).is_some());
+    assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), Some(0));
 }
 
 #[gpui::test]
@@ -418,7 +417,7 @@ fn the_arrow_keys_move_between_the_row_and_heads_commit(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_row_sits_right_above_head_under_a_newer_commit(cx: &mut TestAppContext) {
+fn the_row_tops_the_list_over_a_newer_branchs_commit(cx: &mut TestAppContext) {
     let fake = dirty_repo();
     fake.state().commits.insert(
         oid(MAIN_COMMIT),
@@ -430,7 +429,7 @@ fn the_row_sits_right_above_head_under_a_newer_commit(cx: &mut TestAppContext) {
     );
     let (harness, window, pane) = open_history(cx, fake, true);
     wait_until(cx, |cx| count(&pane, cx).is_some());
-    assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), Some(1));
+    assert_eq!(cx.read(|cx| pane.read(cx).uncommitted_at(cx)), Some(0));
     let model = cx.read(|cx| window.read(cx).model().clone());
     let handle = harness
         .shell
@@ -442,13 +441,13 @@ fn the_row_sits_right_above_head_under_a_newer_commit(cx: &mut TestAppContext) {
     };
     visual.simulate_keystrokes("down");
     visual.run_until_parked();
-    assert_eq!(open(&mut visual), Some(commit_oid(9)));
-    visual.simulate_keystrokes("down");
-    visual.run_until_parked();
     assert!(
         visual.read(|cx| pane.read(cx).worktree_open()),
-        "the second row is the uncommitted changes"
+        "the first row is the uncommitted changes"
     );
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert_eq!(open(&mut visual), Some(commit_oid(9)));
     visual.simulate_keystrokes("down");
     visual.run_until_parked();
     assert_eq!(open(&mut visual), Some(oid(MAIN_COMMIT)));
@@ -489,8 +488,8 @@ fn the_arrow_keys_start_from_the_open_row_while_a_scan_hides_it(cx: &mut TestApp
     visual.run_until_parked();
     assert_eq!(
         visual.read(|cx| model.read(cx).diff_commit().map(|commit| commit.oid)),
-        Some(oid(MAIN_COMMIT)),
-        "down from the hidden row opens HEAD's commit, not the top one"
+        Some(commit_oid(9)),
+        "down from the hidden row opens the commit under it"
     );
     gate.open();
 }

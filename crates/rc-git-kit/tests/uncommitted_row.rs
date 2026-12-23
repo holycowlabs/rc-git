@@ -2,11 +2,11 @@
 //! and the working tree's changes as the History file list draws them.
 
 use rc_git_core::{ChangeKind, EntryKind, StatusEntry, WorktreeStatus};
-use rc_git_kit::commit_graph::{GraphEdge, GraphRow, Phase};
-use rc_git_kit::fake::oid;
+use rc_git_kit::commit_graph::{GraphBuilder, GraphEdge, GraphRow, Phase};
+use rc_git_kit::fake::{commit_summary, oid};
 use rc_git_kit::uncommitted_row::{
-    ListRow, RowInputs, count, graph_rows, list_index, list_row, row_index, stays_open,
-    tree_change, type_chips,
+    ListRow, RowInputs, commit_graph_row, count, graph_rows, list_index, list_row, own_graph_row,
+    place, row_index, stays_open, tree_change, type_chips,
 };
 use rc_git_kit::worktree_status::LocalChanges;
 
@@ -22,7 +22,7 @@ fn inputs() -> RowInputs {
     RowInputs {
         fork: true,
         filtered: false,
-        head_index: Some(0),
+        place: Some(0),
         changes: counted(3, true),
     }
 }
@@ -60,9 +60,9 @@ fn the_row_hides_over_a_search_or_a_path_scope() {
 }
 
 #[test]
-fn the_row_hides_while_heads_commit_is_not_loaded() {
+fn the_row_hides_without_a_place_in_the_list() {
     let unloaded = RowInputs {
-        head_index: None,
+        place: None,
         ..inputs()
     };
     assert_eq!(count(&unloaded), None);
@@ -70,9 +70,9 @@ fn the_row_hides_while_heads_commit_is_not_loaded() {
 }
 
 #[test]
-fn the_row_sits_right_above_heads_commit_wherever_it_is() {
+fn the_row_sits_at_its_place_on_a_dirty_tree() {
     let below_a_newer_branch = RowInputs {
-        head_index: Some(2),
+        place: Some(2),
         ..inputs()
     };
     assert_eq!(count(&below_a_newer_branch).as_deref(), Some("3"));
@@ -266,4 +266,48 @@ fn deleted_and_untracked_files_count_too() {
         entry("new.rs", WorktreeStatus::Untracked, false),
     ];
     assert_eq!(type_chips(&entries, 3).chips, vec![chip("rs", 2)]);
+}
+
+#[test]
+fn the_row_tops_the_list_while_heads_line_leads_else_sits_over_heads_commit() {
+    assert_eq!(place(true, 5, None), Some(0), "HEAD's commit is not loaded");
+    assert_eq!(place(true, 0, None), None, "nothing is loaded yet");
+    assert_eq!(place(false, 5, Some(2)), Some(2));
+    assert_eq!(place(false, 5, None), None);
+}
+
+#[test]
+fn a_leading_line_runs_from_the_row_to_heads_commit_only_while_the_row_shows() {
+    let [other, head, base] = [1, 2, 3].map(oid);
+    let commits = [
+        commit_summary(other, &[base], "newer, on another branch"),
+        commit_summary(head, &[base], "HEAD"),
+        commit_summary(base, &[], "base"),
+    ];
+    let mut led = GraphBuilder::led_by(head);
+    led.append(&commits);
+    let own = own_graph_row(&led, 0).unwrap();
+    assert_eq!((own.commit_lane, own.color_index), (0, 0));
+    assert_eq!(own.edges, [GraphEdge::new(0, 0, 0, Phase::Out)]);
+    let line = GraphEdge::new(0, 0, 0, Phase::Through);
+    let into = GraphEdge::new(0, 0, 0, Phase::Into);
+    let drawn = |index, row_at| commit_graph_row(&led, index, row_at).unwrap().edges;
+    assert!(drawn(0, Some(0)).contains(&line));
+    assert!(drawn(1, Some(0)).contains(&into));
+    assert!(
+        !drawn(0, None).contains(&line),
+        "a clean tree draws no line"
+    );
+    assert!(!drawn(1, None).contains(&into));
+    assert_eq!(
+        drawn(2, None),
+        drawn(2, Some(0)),
+        "below HEAD nothing changes"
+    );
+
+    let mut plain = GraphBuilder::new();
+    plain.append(&commits);
+    assert_eq!(own_graph_row(&plain, 1).unwrap().commit_lane, 1);
+    let joined = commit_graph_row(&plain, 1, Some(1)).unwrap();
+    assert!(joined.edges.contains(&GraphEdge::new(1, 1, 1, Phase::Into)));
 }

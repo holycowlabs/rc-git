@@ -152,7 +152,7 @@ impl RepoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let model = cx.new(|cx| BrowserModel::new(Arc::clone(&settings), cx));
+        let model = Self::browser_model(&settings, cx);
         let tree = cx.new(|cx| FileTreeView::new(model.clone(), window, cx));
         let refs = cx.new(|cx| RefListView::new(model.clone(), window, cx));
         let (pull_requests, section, pull_request_page) =
@@ -251,6 +251,14 @@ impl RepoWindow {
         }
     }
 
+    fn browser_model(settings: &SharedSettings, cx: &mut Context<Self>) -> Entity<BrowserModel> {
+        cx.new(|cx| {
+            let mut model = BrowserModel::new(Arc::clone(settings), cx);
+            model.set_head_leads(style::ForkLayout::on(cx), cx);
+            model
+        })
+    }
+
     /// Turns the Fork layout's reads on or off; the shell has set the global already.
     pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
         self.sidebar
@@ -261,6 +269,8 @@ impl RepoWindow {
             });
         }
         self.sync_changes_visibility(cx);
+        self.model
+            .update(cx, |model, cx| model.set_head_leads(on, cx));
         self.history.update(cx, HistoryPane::worktree_changed);
     }
 

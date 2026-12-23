@@ -11,6 +11,7 @@ use rc_git_kit::browser::{
     BrowserEvent, BrowserModel, HISTORY_CACHE_LIMIT, HISTORY_PAGE_SIZE, REVEAL_PAGE_LIMIT,
     SEARCH_FIRST_SCAN_CHUNK,
 };
+use rc_git_kit::commit_graph::GraphBuilder;
 use rc_git_kit::fake::{FakeRepository, branch, commit_summary, oid};
 use rc_git_kit::history_refs::SkippedBranch;
 use rc_git_kit::ref_tree::RefTreeState;
@@ -1590,4 +1591,34 @@ async fn a_search_drops_a_running_reveal(cx: &mut TestAppContext) {
 
     assert!(revealed(&seen.borrow()).is_empty());
     assert_eq!(model.read_with(cx, |m, _| m.history_reveal_notice()), None);
+}
+
+#[gpui::test]
+async fn heads_line_leads_the_all_branches_graph_and_follows_a_checkout(cx: &mut TestAppContext) {
+    let model = model(cx);
+    let repo = repo();
+    attach(cx, &model, &repo).await;
+    model.update(cx, |m, cx| m.set_all_branches(true, cx));
+    load_all(cx, &model).await;
+    let lead = |cx: &mut TestAppContext| {
+        model.read_with(cx, |m, _| m.graph().and_then(GraphBuilder::lead))
+    };
+    assert_eq!(lead(cx), None, "off until asked for");
+    model.update(cx, |m, cx| m.set_head_leads(true, cx));
+    let head = model.read_with(cx, |m, _| m.head().and_then(|head| head.target));
+    assert!(head.is_some());
+    assert_eq!(lead(cx), head);
+    let rows = model.read_with(cx, |m, _| (m.graph_rows().len(), m.history().len()));
+    assert_eq!(rows.0, rows.1, "the loaded commits are laid out again");
+
+    let calls = repo.state().log_calls;
+    let other = oid(FEATURE_COMMIT);
+    repo.state().head = self::head("refs/heads/feature", Some(other));
+    model.update(cx, BrowserModel::refresh_refs).await;
+    assert_eq!(lead(cx), Some(other), "the tips are the same, HEAD is not");
+    assert_eq!(repo.state().log_calls, calls, "no commit is read again");
+
+    model.update(cx, |m, cx| m.set_all_branches(false, cx));
+    load_all(cx, &model).await;
+    assert_eq!(lead(cx), None, "main's own list never reaches feature");
 }

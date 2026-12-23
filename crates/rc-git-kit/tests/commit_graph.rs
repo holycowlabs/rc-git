@@ -381,3 +381,51 @@ fn a_merge_parent_emitted_before_the_merge_opens_no_lane() {
     );
     assert_eq!(builder.max_lane_count(), 1);
 }
+
+#[test]
+fn the_leads_line_keeps_lane_zero_under_newer_branches() {
+    let Ids { r, a, b, c, m } = ids();
+    let commits = [
+        commit(m, &[b]),
+        commit(b, &[r]),
+        commit(c, &[a]),
+        commit(a, &[r]),
+        commit(r, &[]),
+    ];
+    let mut led = GraphBuilder::led_by(a);
+    led.append(&commits);
+    let lanes: Vec<_> = led.rows().iter().map(|row| row.commit_lane).collect();
+    assert_eq!(lanes, [1, 1, 2, 0, 0]);
+    let colors: Vec<_> = led.rows().iter().map(|row| row.color_index).collect();
+    assert_eq!(colors, [1, 1, 2, 0, 0]);
+    assert!(
+        led.rows()[3].edges.contains(&edge(2, 0, 2, Phase::Into)),
+        "a branch built on the lead joins its line at the lead"
+    );
+    let clean = led.drawn_row(3, false).unwrap();
+    assert!(!clean.edges.contains(&edge(0, 0, 0, Phase::Into)));
+    assert!(clean.edges.contains(&edge(2, 0, 2, Phase::Into)));
+    assert!(clean.edges.contains(&edge(0, 0, 0, Phase::Out)));
+}
+
+#[test]
+fn a_merge_of_the_lead_draws_its_own_line_down_to_it() {
+    let Ids { r, a, b, m, .. } = ids();
+    let commits = [
+        commit(m, &[b, a]),
+        commit(b, &[r]),
+        commit(a, &[r]),
+        commit(r, &[]),
+    ];
+    let mut led = GraphBuilder::led_by(a);
+    led.append(&commits);
+    let merge = led.drawn_row(0, false).unwrap();
+    assert!(
+        merge
+            .edges
+            .iter()
+            .all(|edge| edge.phase == Phase::Out && edge.to != 0),
+        "no line ends in the lane that is not drawn: {merge:?}"
+    );
+    assert!(led.rows()[2].edges.contains(&edge(2, 0, 2, Phase::Into)));
+}
