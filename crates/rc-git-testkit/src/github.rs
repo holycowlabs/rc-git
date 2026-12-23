@@ -60,6 +60,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::accept_loop;
+
 /// The API version a correct client asks for.
 pub const API_VERSION: &str = "2022-11-28";
 
@@ -803,15 +805,10 @@ impl GitHubServer {
 }
 
 impl Drop for GitHubServer {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test kit opens a loopback connection to stop its own server"
-    )]
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        drop(TcpStream::connect(("127.0.0.1", self.port)));
         if let Some(handle) = self.handle.take() {
-            drop(handle.join());
+            accept_loop::stop(self.port, handle);
         }
     }
 }
@@ -1716,15 +1713,10 @@ impl StorageServer {
 }
 
 impl Drop for StorageServer {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test kit opens a loopback connection to stop its own server"
-    )]
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        drop(TcpStream::connect(("127.0.0.1", self.port)));
         if let Some(handle) = self.handle.take() {
-            drop(handle.join());
+            accept_loop::stop(self.port, handle);
         }
     }
 }
