@@ -239,6 +239,19 @@ fn an_open_commit_shows_its_files_and_the_first_diff(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_changed_files_row_is_as_wide_as_its_list_so_a_long_path_is_cut(cx: &mut TestAppContext) {
+    let (_harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
+    let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
+    pane.update(&mut visual, |pane, cx| {
+        pane.set_detail_tab(DetailTab::Changes, cx);
+    });
+    visual.run_until_parked();
+    let row = width_of(&mut visual, "changed-file");
+    let list = width_of(&mut visual, "files-count");
+    assert!((row - list).abs() < 1.0, "row {row} in a {list} wide list");
+}
+
+#[gpui::test]
 fn a_changed_file_click_shows_its_diff_in_the_changes_tab(cx: &mut TestAppContext) {
     let (_harness, window, _tab, pane) = open_newest_commit(cx, two_file_commit_repo());
     assert_eq!(

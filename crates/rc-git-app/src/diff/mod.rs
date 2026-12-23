@@ -88,6 +88,7 @@ use gpui::{
 use gpui_base::{SelectableText, TextSelection};
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants};
 use gpui_component::scroll::Scrollbar;
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{BlobDiff, DiffHunk, DiffLine, DiffLineKind};
@@ -816,6 +817,7 @@ impl DiffView {
             .border_color(theme.border)
             .child(
                 div()
+                    .id("diff-path-cell")
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
@@ -824,6 +826,9 @@ impl DiffView {
                     .text_size(style::TEXT_CAPTION)
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.foreground)
+                    .when_some(path.clone(), |cell, path| {
+                        cell.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                    })
                     .children(path.map(|path| SelectableText::new("diff-path", path))),
             )
             .children(modes)

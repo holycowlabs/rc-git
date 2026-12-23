@@ -25,6 +25,7 @@ use rc_git_kit::pull_requests::copy::{
 use rc_git_kit::pull_requests::model::PullRequestsModel;
 use rc_git_kit::pull_requests::single_line;
 
+use crate::cut_text::cut_path;
 use crate::diff::{DiffContent, DiffView};
 use crate::status::{change_color, status_mark};
 use crate::style;
@@ -269,15 +270,10 @@ fn file_row<T: 'static>(
             cx,
         ))
         .child(
-            div()
+            cut_path(label)
                 .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
                 .text_size(style::TEXT_BODY)
-                .text_color(foreground)
-                .child(SharedString::from(label.to_owned())),
+                .text_color(foreground),
         )
         .on_click(move |_, _, cx| {
             model.update(cx, |model, cx| model.select_changed_file(index, cx));

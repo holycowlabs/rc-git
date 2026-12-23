@@ -31,6 +31,7 @@ use rc_git_kit::uncommitted_row;
 
 use super::list::initials_square;
 use super::{DetailTab, HistoryEvent, HistoryPane, splits};
+use crate::cut_text::cut_path;
 use crate::icons::{Glyph, entry_glyph, icon, listing_icon};
 use crate::status::{change_color, status_mark};
 use crate::style::{self, points};
@@ -694,13 +695,7 @@ impl HistoryPane {
                     entry_glyph(change.entry, last_component(&row.name)),
                     cx,
                 ))
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_color(foreground)
-                        .child(SharedString::from(row.name.clone())),
-                )
+                .child(cut_path(&row.name).text_color(foreground))
                 .into_any_element(),
             None => div()
                 .flex()
@@ -724,6 +719,8 @@ impl HistoryPane {
         let change = row.change.clone();
         div()
             .id(("changed-file", index))
+            .debug_selector(|| "changed-file".to_owned())
+            .w_full()
             .flex()
             .items_center()
             .h(style::row_height(style::LIST_ROW_HEIGHT, cx))

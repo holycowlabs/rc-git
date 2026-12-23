@@ -41,6 +41,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Long branch names in the sidebar are cut in the middle, so branches that start the same can be
   told apart. Point at a cut name to see all of it.
 
+- A long path in a list of changed files is cut before the file name, not through it. Point at
+  the path above a diff to see all of it.
+
 ## 2026-12-22
 
 ### Added

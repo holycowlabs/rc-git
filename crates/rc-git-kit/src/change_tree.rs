@@ -339,6 +339,29 @@ pub fn last_component(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+/// `path` split before its last `/`, so the halves join back to `path` and the second one holds
+/// the file name; a path without a folder is all file name.
+#[must_use]
+pub fn split_file_name(path: &str) -> (&str, &str) {
+    path.split_at(path.rfind('/').unwrap_or(0))
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_file_name;
+
+    #[test]
+    fn a_path_splits_before_the_slash_of_its_file_name() {
+        assert_eq!(split_file_name("src/ui/row.rs"), ("src/ui", "/row.rs"));
+        assert_eq!(split_file_name("row.rs"), ("", "row.rs"));
+        assert_eq!(
+            split_file_name("a/old.rs \u{2192} b/new.rs"),
+            ("a/old.rs \u{2192} b", "/new.rs")
+        );
+        assert_eq!(split_file_name(""), ("", ""));
+    }
+}
+
 #[cfg(test)]
 mod visible_tests {
     use std::collections::HashSet;
