@@ -384,17 +384,29 @@ fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut 
 }
 
 #[gpui::test]
-fn an_empty_message_is_refused_before_the_guard(cx: &mut TestAppContext) {
+fn commit_waits_for_a_message_and_stash_does_not(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let list = cx.read(|cx| {
         let window = opened.window.read(cx);
         window.changes().map(|parts| parts.list.clone())
     });
     let list = list.unwrap_or_else(|| panic!("no list"));
-    cx.update(|cx| list.update(cx, ChangeListView::commit));
-    cx.run_until_parked();
-    assert!(opened.calls(ActionKind::Commit).is_empty());
-    assert!(cx.has_pending_prompt(), "the empty message is named");
+    let mut visual = opened.visual(cx);
+    for blank in ["", " \n "] {
+        list.update_in(&mut visual, |list, window, cx| {
+            list.set_message(blank, window, cx);
+            assert!(!list.can_commit(cx), "{blank:?} is no message");
+            assert!(list.can_stash(cx), "a stash needs no message");
+            list.commit(cx);
+        });
+        visual.run_until_parked();
+        assert!(opened.calls(ActionKind::Commit).is_empty());
+        assert!(!visual.has_pending_prompt(), "nothing to answer");
+    }
+    list.update_in(&mut visual, |list, window, cx| {
+        list.set_message("Ship it", window, cx);
+        assert!(list.can_commit(cx));
+    });
 }
 
 #[gpui::test]
@@ -1079,9 +1091,12 @@ fn fork_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
     let below_the_rows = bounds.bottom_left() + gpui::point(bounds.size.width / 2., gpui::px(-10.));
     visual.simulate_click(below_the_rows, gpui::Modifiers::none());
     visual.run_until_parked();
+    let fill = visual
+        .debug_bounds("selection-fill")
+        .unwrap_or_else(|| panic!("a click in the list focuses it, so the row fills blue"));
     assert!(
-        visual.debug_bounds("selection-fill").is_some(),
-        "a click in the list focuses it, so the selected row fills blue"
+        fill.size.width > bounds.size.width - gpui::px(4.),
+        "the fill spans the list, not only the name: {fill:?}"
     );
     visual.update(gpui::Window::blur);
     visual.run_until_parked();
@@ -1089,6 +1104,57 @@ fn fork_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
         visual.debug_bounds("selection-fill").is_none(),
         "the list lost focus, so the selection turns grey"
     );
+}
+
+#[gpui::test]
+fn fork_layout_fills_the_picked_stash_blue_only_while_the_stashes_have_focus(
+    cx: &mut TestAppContext,
+) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    let rows = visual
+        .debug_bounds("stash-rows")
+        .unwrap_or_else(|| panic!("the stash list is drawn"));
+    visual.simulate_click(
+        rows.origin + gpui::point(gpui::px(20.), gpui::px(10.)),
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+    let fill = visual
+        .debug_bounds("selection-fill")
+        .unwrap_or_else(|| panic!("the clicked stash fills blue"));
+    assert_eq!(fill.size.height, gpui::px(20.), "as tall as a History row");
+    visual.update(gpui::Window::blur);
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("selection-fill").is_none(),
+        "the stashes lost focus, so the selection turns grey"
+    );
+}
+
+#[gpui::test]
+fn the_changes_sync_row_shows_only_without_the_fork_bar(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let mut visual = fork_layout(&opened, true, cx);
+    assert!(visual.debug_bounds("changes-sync").is_none());
+    let mut visual = fork_layout(&opened, false, cx);
+    assert!(visual.debug_bounds("changes-sync").is_some());
+}
+
+#[gpui::test]
+fn fork_layout_tick_boxes_take_the_selection_blue_and_turn_white_on_it(cx: &mut TestAppContext) {
+    let _opened = open_changes(cx);
+    cx.update(|cx| {
+        use gpui_component::ActiveTheme;
+        let theme = cx.theme();
+        let blue = crate::theme::selection_fill(theme);
+        let (fill, mark, _) = crate::changes::tick_colors(false, true, theme);
+        assert_eq!((fill, mark), (blue, gpui::white()));
+        let (fill, mark, empty) = crate::changes::tick_colors(true, true, theme);
+        assert_eq!((fill, mark, empty), (gpui::white(), blue, gpui::white()));
+        let (fill, _, _) = crate::changes::tick_colors(false, false, theme);
+        assert_eq!(fill, theme.muted_foreground, "off: grey as before");
+    });
 }
 
 #[gpui::test]
@@ -1338,4 +1404,180 @@ fn the_uncommitted_row_menu_opens_local_changes_and_discards_every_listed_file(
         panic!("one discard: {calls:?}");
     };
     assert_eq!(*paths, listed);
+}
+
+fn change_list(opened: &Opened1, cx: &TestAppContext) -> Entity<ChangeListView> {
+    cx.read(|cx| {
+        let window = opened.window.read(cx);
+        window
+            .changes()
+            .unwrap_or_else(|| panic!("no Changes"))
+            .list
+            .clone()
+    })
+}
+
+#[gpui::test]
+fn the_change_list_takes_arrows_space_and_delete(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    let list = change_list(&opened, cx);
+    let mut visual = opened.visual(cx);
+    let selected = |visual: &VisualTestContext| {
+        let mut keys: Vec<String> =
+            visual.read(|cx| list.read(cx).selected.iter().cloned().collect());
+        keys.sort();
+        keys
+    };
+    let ticked = |visual: &VisualTestContext| visual.read(|cx| model.read(cx).ticked_paths());
+
+    visual.simulate_keystrokes("down");
+    assert!(selected(&visual).is_empty(), "the list has no focus yet");
+    list.update_in(&mut visual, |list, window, cx| {
+        window.focus(&list.focus, cx);
+    });
+
+    visual.simulate_keystrokes("down");
+    assert_eq!(selected(&visual), ["a.txt"]);
+    assert_eq!(
+        visual.read(|cx| model.read(cx).selected_path().map(str::to_owned)),
+        Some("a.txt".to_owned()),
+        "the diff follows the arrows"
+    );
+    visual.simulate_keystrokes("down shift-down");
+    assert_eq!(selected(&visual), ["b.txt", "c.txt"]);
+
+    visual.simulate_keystrokes("space");
+    assert_eq!(ticked(&visual), ["a.txt"]);
+    visual.simulate_keystrokes("space");
+    assert_eq!(ticked(&visual), ["a.txt", "b.txt", "c.txt"]);
+
+    visual.simulate_keystrokes("shift-up");
+    assert_eq!(
+        selected(&visual),
+        ["b.txt"],
+        "Shift+Up shrinks back to the anchor"
+    );
+
+    visual.simulate_keystrokes("shift-down backspace");
+    wait_until(cx, |cx| {
+        matches!(opened.sheet(cx), Some(OpenSheet::Challenge(_)))
+    });
+    assert!(
+        opened.calls(ActionKind::DiscardFiles).is_empty(),
+        "the guard asks first"
+    );
+    let Some(OpenSheet::Challenge(sheet)) = opened.sheet(cx) else {
+        panic!("discarding asks first");
+    };
+    let sheet = sheet
+        .upgrade()
+        .unwrap_or_else(|| panic!("the sheet is alive"));
+    let mut visual = opened.visual(cx);
+    sheet.update_in(
+        &mut visual,
+        crate::sheets::challenge::ChallengeSheet::confirm,
+    );
+    wait_until(cx, |_| !opened.calls(ActionKind::DiscardFiles).is_empty());
+    let calls = opened.calls(ActionKind::DiscardFiles);
+    let [ActionCall::DiscardFiles { paths, .. }] = calls.as_slice() else {
+        panic!("one discard: {calls:?}");
+    };
+    assert_eq!(*paths, ["b.txt", "c.txt"]);
+}
+
+#[gpui::test]
+fn left_and_right_fold_a_change_folder(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    opened.repo.state().status_report.entries = vec![
+        entry("src/a.rs", WorktreeStatus::Modified),
+        entry("src/b.rs", WorktreeStatus::Modified),
+        entry("top.rs", WorktreeStatus::Modified),
+    ];
+    model
+        .update(cx, |model, cx| {
+            model.set_grouping(ChangeGrouping::Folders, cx)
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    let list = change_list(&opened, cx);
+    model.update(cx, |model, cx| model.refresh(cx).detach());
+    wait_until(cx, |cx| {
+        cx.read(|cx| list.read(cx).labels() == ["src", "a.rs", "b.rs", "top.rs"])
+    });
+    let mut visual = opened.visual(cx);
+    list.update_in(&mut visual, |list, window, cx| {
+        window.focus(&list.focus, cx);
+    });
+    visual.simulate_keystrokes("down down down left");
+    let state = |visual: &VisualTestContext| {
+        visual.read(|cx| {
+            let list = list.read(cx);
+            (list.cursor.clone(), list.labels())
+        })
+    };
+    let names = |labels: &[&str]| labels.iter().map(|&name| name.to_owned()).collect();
+    let src = Some("src/".to_owned());
+    let all: Vec<String> = names(&["src", "a.rs", "b.rs", "top.rs"]);
+    assert_eq!(
+        state(&visual),
+        (src.clone(), all.clone()),
+        "Left on a file goes to its folder"
+    );
+    visual.simulate_keystrokes("left");
+    assert_eq!(state(&visual), (src.clone(), names(&["src", "top.rs"])));
+    visual.simulate_keystrokes("space");
+    assert_eq!(
+        visual.read(|cx| model.read(cx).ticked_paths()),
+        ["top.rs"],
+        "a folded folder still covers its files"
+    );
+    visual.simulate_keystrokes("right");
+    assert_eq!(state(&visual), (src, all));
+}
+
+#[gpui::test]
+fn tab_reaches_the_change_list(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let list = change_list(&opened, cx);
+    let mut visual = opened.visual(cx);
+    let reached = (0..40).any(|_| {
+        visual.simulate_keystrokes("tab");
+        list.update_in(&mut visual, |list, window, _| list.focus.is_focused(window))
+    });
+    assert!(reached);
+}
+
+#[gpui::test]
+fn keys_typed_with_a_rows_menu_open_leave_the_selection_alone(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    let list = change_list(&opened, cx);
+    let mut visual = opened.visual(cx);
+    list.update_in(&mut visual, |list, window, cx| {
+        window.focus(&list.focus, cx);
+    });
+    visual.simulate_keystrokes("down");
+    let ticked = visual.read(|cx| model.read(cx).ticked_paths());
+
+    let bounds = visual
+        .debug_bounds("change-list")
+        .unwrap_or_else(|| panic!("no change list"));
+    let second = gpui::point(bounds.left() + gpui::px(60.), bounds.top() + gpui::px(39.));
+    let none = gpui::Modifiers::none();
+    visual.simulate_mouse_down(second, gpui::MouseButton::Right, none);
+    visual.simulate_mouse_up(second, gpui::MouseButton::Right, none);
+    visual.run_until_parked();
+    assert!(
+        list.update_in(&mut visual, |list, window, _| {
+            !list.focus.is_focused(window)
+        }),
+        "the row's menu took the focus"
+    );
+
+    visual.simulate_keystrokes("space");
+    assert_eq!(visual.read(|cx| model.read(cx).ticked_paths()), ticked);
+    visual.simulate_keystrokes("backspace");
+    visual.run_until_parked();
+    assert!(opened.sheet(cx).is_none(), "nothing was asked");
 }

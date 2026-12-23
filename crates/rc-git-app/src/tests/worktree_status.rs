@@ -277,6 +277,11 @@ fn local_changes_opens_on_a_line_with_the_branch_and_its_counts(cx: &mut TestApp
             mode == ContentMode::Changes,
             "the line tops Local Changes only"
         );
+        if mode == ContentMode::Changes {
+            let page = visual.debug_bounds("local-status").unwrap();
+            let slot = visual.debug_bounds("local-status-slot").unwrap();
+            assert_eq!(page.size.height, slot.size.height, "no gap under the page");
+        }
     }
 }
 

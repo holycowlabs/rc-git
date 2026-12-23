@@ -9,6 +9,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Each GitHub release now has `RCGit-<version>.dmg`, signed and notarized like the app: open it
   and drag RCGit to Applications. The zip stays for the in-app updater.
 
+- The Changes list takes the keyboard once you click it or Tab to it: the up and down arrows
+  move and show each file's diff, Shift extends the selection, Left and Right fold and unfold
+  folders, Space ticks or unticks the selected files, and Delete asks to discard them.
+
 ### Changed
 
 - Diffs are easier to read: changed lines keep the normal text color on a stronger green or red
@@ -18,6 +22,21 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 - When a line was edited, its diff marks the words that changed inside the removed and the added
   line, side by side too.
+
+- With View ▸ Fork Layout on, the Changes list looks like History: larger file names, blue tick
+  boxes, bigger status letters, the sidebar's heading style, and stashes that fill blue when
+  picked. Its own Fetch, Pull and Push row is gone, as the toolbar has the same buttons.
+
+- Untracked files are marked `?` in Changes, as `git status` marks them, no longer `U`, which
+  git uses for a merge conflict. `rc-git dump` prints `?` for them too.
+
+- In Changes, the Commit button and ⌘Return do nothing until you type a commit message, where
+  they used to open an alert.
+
+### Fixed
+
+- With View ▸ Fork Layout on, the branch line and the commits to push or pull above the diff in
+  Local Changes show in full. They were cut to half their height, with a blank gap under them.
 
 ## 2026-12-21
 

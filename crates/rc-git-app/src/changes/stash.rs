@@ -5,7 +5,7 @@
 
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
 };
 use gpui_component::button::Button;
 use gpui_component::tooltip::Tooltip;
@@ -43,17 +43,20 @@ impl ChangeListView {
         }
     }
 
-    fn render_stash_rows(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_stash_rows(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let model = self.model.read(cx);
         if let StashListState::Failed(message) = model.stash_state() {
             return placeholder(SharedString::from(message.clone()), cx).into_any_element();
         }
         let picked = model.selected_stash_index();
         let fork = style::ForkLayout::on(cx);
+        let focused = self.stash_focus.is_focused(window);
         let theme = cx.theme();
         let mut rows = div().flex().flex_col();
         for (index, entry) in model.stashes().iter().enumerate() {
             let oid = SharedString::from(entry.oid.to_hex());
+            let selected = picked == Some(index);
+            let lit = fork && selected && focused;
             rows = rows.child(
                 div()
                     .id(("stash", index))
@@ -62,19 +65,27 @@ impl ChangeListView {
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_size(style::TEXT_CAPTION)
-                    .when(picked == Some(index), |row| row.bg(theme.list_active))
-                    .map(|row| crate::theme::row_hover(row, fork, theme.list_hover))
+                    .text_size(style::changes_text(cx))
+                    .when(fork, |row| {
+                        row.h(style::FORK_ROW_HEIGHT)
+                            .line_height(style::FORK_ROW_HEIGHT)
+                    })
+                    .map(|row| crate::theme::row_fill(row, selected, lit, fork, theme))
                     .child(SharedString::from(stash_label(entry)))
                     .tooltip(move |window, cx| Tooltip::new(oid.clone()).build(window, cx))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| this.pick_stash(index, cx)),
+                        cx.listener(move |this, _, window, cx| {
+                            window.focus(&this.stash_focus, cx);
+                            this.pick_stash(index, cx);
+                        }),
                     ),
             );
         }
         div()
             .id("stash-rows")
+            .debug_selector(|| "stash-rows".to_owned())
+            .track_focus(&self.stash_focus)
             .size_full()
             .overflow_y_scroll()
             .child(rows)
@@ -84,6 +95,7 @@ impl ChangeListView {
     /// The stash group, or `None` when a repository with no stash hides it.
     pub(super) fn render_stashes(
         &self,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let model = self.model.read(cx);
@@ -107,7 +119,7 @@ impl ChangeListView {
                         .rounded(style::RADIUS)
                         .border(style::HAIRLINE)
                         .border_color(border)
-                        .child(self.render_stash_rows(cx)),
+                        .child(self.render_stash_rows(window, cx)),
                 )
                 .child(
                     div()

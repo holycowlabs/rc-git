@@ -11,6 +11,7 @@ use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{StatusEntry, TreeChange};
 
 use crate::natural_sort;
+use crate::ref_filter::OutlineKey;
 
 /// What a change list row is built from: anything that names one repository path.
 pub trait ChangeListEntry: Clone {
@@ -204,6 +205,47 @@ pub fn visible_rows<'a, E, S: std::hash::BuildHasher>(
     out
 }
 
+/// What an [`OutlineKey`] does to a change list: both name a row by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeStep {
+    /// Select this row.
+    Move(usize),
+    /// Fold or unfold this folder.
+    Toggle(usize),
+}
+
+/// What `key` does in a list of `count` rows with the row at `at` selected, as a Finder
+/// outline: Up and Down step one row and stop at the ends, Left folds an open folder or goes to
+/// the folder holding the row, Right unfolds a folded one. `shape` gives a row's depth, and
+/// whether it is open when it is a folder. `None` when the key does nothing there.
+#[must_use]
+pub fn change_step(
+    count: usize,
+    at: Option<usize>,
+    key: OutlineKey,
+    shape: impl Fn(usize) -> (usize, Option<bool>),
+) -> Option<ChangeStep> {
+    let at = at.filter(|&at| at < count);
+    match key {
+        OutlineKey::Up => crate::picker::moved(at, -1, count).map(ChangeStep::Move),
+        OutlineKey::Down => crate::picker::moved(at, 1, count).map(ChangeStep::Move),
+        OutlineKey::Right => at
+            .filter(|&at| shape(at).1 == Some(false))
+            .map(ChangeStep::Toggle),
+        OutlineKey::Left => {
+            let at = at?;
+            let (depth, open) = shape(at);
+            if open == Some(true) {
+                return Some(ChangeStep::Toggle(at));
+            }
+            (0..at)
+                .rev()
+                .find(|&row| shape(row).0 < depth)
+                .map(ChangeStep::Move)
+        }
+    }
+}
+
 /// A folder's files, and the folders under it, while the tree is being built.
 struct Level<E> {
     folders: HashMap<String, Level<E>>,
@@ -345,6 +387,29 @@ mod visible_tests {
         let nodes = nodes(&entries, ChangeGrouping::Folders);
         let rows = visible_rows(&nodes, &HashSet::from(["a".to_owned()]));
         assert_eq!(labels(&rows), ["a", "  x.rs", "a"]);
+    }
+
+    #[test]
+    fn arrow_keys_walk_and_fold_a_change_list_as_an_outline() {
+        // a (open) > x.rs; b (closed); top.rs
+        let rows = [(0, Some(true)), (1, None), (0, Some(false)), (0, None)];
+        let step = |at, key| change_step(rows.len(), at, key, |row| rows[row]);
+        assert_eq!(step(None, OutlineKey::Down), Some(ChangeStep::Move(0)));
+        assert_eq!(step(Some(0), OutlineKey::Down), Some(ChangeStep::Move(1)));
+        assert_eq!(step(Some(3), OutlineKey::Down), Some(ChangeStep::Move(3)));
+        assert_eq!(step(Some(0), OutlineKey::Up), Some(ChangeStep::Move(0)));
+        assert_eq!(step(Some(1), OutlineKey::Left), Some(ChangeStep::Move(0)));
+        assert_eq!(step(Some(0), OutlineKey::Left), Some(ChangeStep::Toggle(0)));
+        assert_eq!(step(Some(2), OutlineKey::Left), None);
+        assert_eq!(
+            step(Some(2), OutlineKey::Right),
+            Some(ChangeStep::Toggle(2))
+        );
+        assert_eq!(step(Some(0), OutlineKey::Right), None);
+        assert_eq!(step(Some(3), OutlineKey::Right), None);
+        assert_eq!(step(None, OutlineKey::Left), None);
+        let empty = change_step(0, Some(4), OutlineKey::Down, |_| (0, None));
+        assert_eq!(empty, None);
     }
 
     #[test]

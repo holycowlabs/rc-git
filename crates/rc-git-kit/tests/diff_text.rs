@@ -12,7 +12,7 @@ use rc_git_kit::diff_text::{
 #[test]
 fn worktree_status_letters_match_git_status() {
     assert_eq!(worktree_letter(WorktreeStatus::Modified), Some("M"));
-    assert_eq!(worktree_letter(WorktreeStatus::Untracked), Some("U"));
+    assert_eq!(worktree_letter(WorktreeStatus::Untracked), Some("?"));
     assert_eq!(worktree_letter(WorktreeStatus::Ignored), Some("I"));
     assert_eq!(worktree_letter(WorktreeStatus::Deleted), Some("D"));
 }

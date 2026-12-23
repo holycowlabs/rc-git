@@ -752,7 +752,8 @@ fn text_style<E: Styled>(row: E, heading: bool, fork: bool, cx: &gpui::App) -> E
     }
 }
 
-fn heading_look(
+/// A sidebar section heading's size, weight and color.
+pub(crate) fn heading_look(
     fork: bool,
     tertiary: gpui::Hsla,
     secondary: gpui::Hsla,

@@ -197,11 +197,7 @@ fn commit_row(line: CommitLine, foreground: gpui::Hsla, muted: gpui::Hsla) -> An
                 .child(SharedString::from(line.title)),
         )
         .child(cell(line.author, AUTHOR_WIDTH, muted))
-        .child(
-            cell(line.short_hash, HASH_WIDTH, muted)
-                .font_family(style::MONOSPACE_FONT)
-                .text_size(style::TEXT_MONOSPACE),
-        )
+        .child(cell(line.short_hash, HASH_WIDTH, muted).font_features(style::tabular_figures()))
         .child(cell(line.date, DATE_WIDTH, muted))
         .into_any_element()
 }
@@ -268,9 +264,10 @@ impl Render for StatusPage {
             .collect();
         div()
             .id("local-status")
+            .debug_selector(|| "local-status".to_owned())
             .flex()
             .flex_col()
-            .max_h(gpui::relative(0.5))
+            .min_h_0()
             .overflow_y_scroll()
             .py(style::BAR_PADDING)
             .border_b(style::HAIRLINE)

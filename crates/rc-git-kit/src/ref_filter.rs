@@ -241,7 +241,7 @@ pub fn ref_rows(
     rows
 }
 
-/// An arrow key in the sidebar's focused ref tree.
+/// An arrow key in a focused outline: the sidebar's ref tree or the change list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutlineKey {
     /// The up arrow: the row above.

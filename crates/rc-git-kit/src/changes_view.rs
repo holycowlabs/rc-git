@@ -12,12 +12,6 @@ use crate::diff_text;
 /// What the diff pane says before a file is picked.
 pub const SELECT_A_FILE: &str = "Select a file";
 
-/// The alert title for a Commit with an empty message.
-pub const NO_MESSAGE_TITLE: &str = "No commit message";
-
-/// The alert text for a Commit with an empty message.
-pub const NO_MESSAGE_TEXT: &str = "Enter a commit message first.";
-
 /// The note under the change list when the scan stopped at its cap, `None` otherwise.
 #[must_use]
 pub fn truncation_note(state: &ChangesState) -> Option<String> {
@@ -78,14 +72,18 @@ pub fn shows_stash_group(has_stashes: bool, state: &StashListState) -> bool {
 /// What a Commit or Stash click does next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommitStep {
-    /// Nothing is selected: nothing happens.
+    /// Nothing is selected, or a commit has no message: nothing happens.
     Nothing,
-    /// The message is empty: say so.
-    NeedsMessage,
     /// Nobody is set to record: ask for an identity first, then run.
     AskIdentity,
     /// Plan the action and follow the decision.
     Run,
+}
+
+/// Whether the commit box's text names a commit: more than whitespace.
+#[must_use]
+pub fn has_message(raw: &str) -> bool {
+    !raw.trim().is_empty()
 }
 
 /// The step before a commit. `author` is `None` while the first read has not landed, which
@@ -97,11 +95,8 @@ pub fn commit_step(
     author: Option<&CommitAuthor>,
     prompted: bool,
 ) -> CommitStep {
-    if !has_selection {
+    if !has_selection || !has_message(message) {
         return CommitStep::Nothing;
-    }
-    if message.trim().is_empty() {
-        return CommitStep::NeedsMessage;
     }
     identity_step(author, prompted)
 }
@@ -227,7 +222,7 @@ mod tests {
         );
         assert_eq!(
             commit_step(true, " \n ", Some(&saved), false),
-            CommitStep::NeedsMessage
+            CommitStep::Nothing
         );
         assert_eq!(
             commit_step(true, "msg", Some(&unset), false),

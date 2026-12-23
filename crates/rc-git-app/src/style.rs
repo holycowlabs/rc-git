@@ -230,6 +230,16 @@ pub fn row_height(height: Rems, cx: &App) -> Rems {
     }
 }
 
+/// A changed file's or stash's text in the Changes sidebar: [`TEXT_CAPTION`], or [`TEXT_BODY`]
+/// while View ▸ Fork Layout is on.
+pub fn changes_text(cx: &App) -> Rems {
+    if ForkLayout::on(cx) {
+        TEXT_BODY
+    } else {
+        TEXT_CAPTION
+    }
+}
+
 /// The gap between History's columns while View ▸ Fork Layout is on.
 pub const FORK_COLUMN_GAP: Pixels = px(12.);
 
@@ -304,7 +314,9 @@ pub const FORK_BADGE_TITLE_GAP: Pixels = px(7.);
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
 /// The side of a status letter's colored square in the Fork layout.
-pub const STATUS_SQUARE_SIZE: Rems = zoomed(13.);
+pub const STATUS_SQUARE_SIZE: Rems = zoomed(14.);
+/// The letter in [`STATUS_SQUARE_SIZE`]'s square.
+pub const TEXT_STATUS_SQUARE: Rems = zoomed(11.);
 /// The width a dialog's fields take.
 pub const SHEET_FIELD_WIDTH: Pixels = px(300.);
 /// Markdown preview: the body and code text sizes (`MarkdownRenderer.Theme`).
