@@ -1035,3 +1035,51 @@ fn a_recognized_process_asks_the_open_panel_and_a_cancel_says_nothing(cx: &mut T
         .read_with(cx, |shell, _| shell.windows().len());
     assert_eq!(count, 0);
 }
+
+/// The compact toolbar's title, its repository name and its arrow, for `path` on `branch_name`.
+fn compact_title(
+    cx: &mut TestAppContext,
+    path: &str,
+    branch_name: &str,
+) -> [gpui::Bounds<gpui::Pixels>; 3] {
+    let fake = repo();
+    fake.state().head.ref_name = Some(format!("refs/heads/{branch_name}"));
+    let harness = harness(cx, &[(path, fake)]);
+    open_settled(&harness, cx, path);
+    let handle = harness
+        .shell
+        .read_with(cx, |shell, _| shell.windows()[0].handle);
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    harness
+        .shell
+        .update(&mut visual, Shell::toggle_compact_layout);
+    visual.run_until_parked();
+    ["compact-title", "compact-repository", "compact-title-arrow"]
+        .map(|selector| visual.debug_bounds(selector).unwrap())
+}
+
+#[gpui::test]
+fn the_compact_title_draws_the_repository_name_whole_beside_a_short_branch(
+    cx: &mut TestAppContext,
+) {
+    let [_, beside_short, _] = compact_title(cx, "/repo/weekly-reports", "main");
+    let [_, beside_long, _] = compact_title(cx, "/repo/weekly-reports", &"long-branch-".repeat(20));
+    assert_eq!(beside_short.size.width, beside_long.size.width);
+    let [_, one_letter, _] = compact_title(cx, "/repo/w", "main");
+    let whole = one_letter.size.width * 14.;
+    assert!(
+        (beside_short.size.width - whole).abs() < gpui::px(14.),
+        "{} of {whole}",
+        beside_short.size.width
+    );
+}
+
+#[gpui::test]
+fn the_compact_title_keeps_its_arrow_after_a_long_branch(cx: &mut TestAppContext) {
+    let [title, _, arrow] = compact_title(cx, "/repo/a", &"long-branch-".repeat(20));
+    assert!(arrow.size.width > gpui::px(0.));
+    assert!(
+        arrow.right() <= title.right(),
+        "arrow {arrow:?} in {title:?}"
+    );
+}
