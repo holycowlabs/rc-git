@@ -25,6 +25,12 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - View ▸ Side-by-Side Diff stays in the menu while Compact Layout is off, greyed out, instead of
   disappearing.
 
+### Fixed
+
+- Hiding the sidebar, expanding the diff or leaving Changes while the change list or the commit
+  message had the keyboard no longer greys out the window's menu commands and shortcuts, such as
+  Show Sidebar and Fetch, until you click in the window.
+
 ## 2026-12-22
 
 ### Added
