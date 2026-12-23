@@ -42,6 +42,7 @@ use rc_git_kit::sync::{SyncEvent, SyncModel};
 use crate::app::OpenedRepository;
 use crate::blame::BlamePanel;
 use crate::changes::ChangesRequest;
+use crate::changes::list::ChangeListView;
 use crate::files::pane::FilePane;
 use crate::files::tree::FileTreeView;
 use crate::fixed_rem::fixed_rem;
@@ -49,9 +50,10 @@ use crate::history::search::Clock;
 use crate::history::{HistoryEvent, HistoryPane, UncommittedAction};
 use crate::inbox::Inbox;
 use crate::menus::{
-    CloseTab, GoToBranch, MergeAllWindows, Minimize, MoveTabToNewWindow, NextTab, PreviousTab,
-    ShowChanges, ShowFiles, ShowHistory, ToggleAllBranches, ToggleDiffExpanded, ToggleFullScreen,
-    ToggleSidebar, Zoom,
+    CloseTab, Commit, DiscardAllChanges, GoToBranch, MergeAllWindows, Minimize, MoveTabToNewWindow,
+    NextTab, PreviousTab, ShowChanges, ShowFiles, ShowHistory, StashChanges, TickAll,
+    ToggleAllBranches, ToggleDiffExpanded, ToggleFullScreen, ToggleSideBySideDiff, ToggleSidebar,
+    UntickAll, Zoom,
 };
 use crate::menus::{Find, SearchCommits, ShowBlame, ShowFileHistory};
 use crate::pull_requests::page::PullRequestPage;
@@ -84,10 +86,12 @@ pub enum WindowEvent {
     OpenPaths(Vec<PathBuf>),
     /// The window became the main one.
     BecameFront,
-    /// Something a menu title names changed: the default branch.
+    /// Something a menu title names changed: the default branch, the sidebar, full screen.
     MenusStale,
     /// The user flipped Show All Branches, which every tab of the repository shares.
     AllBranchesChanged,
+    /// The user flipped Side-by-Side Diff, which every tab shares.
+    ToggleSideBySideDiff,
 }
 
 /// The repository a window shows.
@@ -112,6 +116,9 @@ pub struct RepoWindow {
     picker: Option<Entity<RefListView>>,
     split: Entity<ResizableState>,
     layout: SidebarLayout,
+    /// Whether the sidebar was collapsed and the window in full screen at the last render,
+    /// which the View menu's titles name.
+    menu_look: (bool, bool),
     shown: Option<Shown>,
     has_work_dir: bool,
     notice: Option<RestoreNotice>,
@@ -223,6 +230,7 @@ impl RepoWindow {
             blame: BlamePanel::new(rc_git_mac::local_utc_offset),
             picker: None,
             split,
+            menu_look: (layout.collapsed(), false),
             layout,
             shown: None,
             has_work_dir: false,
@@ -414,7 +422,6 @@ impl RepoWindow {
     }
 
     /// The sidebar's width and collapse.
-    #[cfg(test)]
     pub(crate) fn layout(&self) -> &SidebarLayout {
         &self.layout
     }
@@ -867,15 +874,17 @@ impl RepoWindow {
         match action {
             UncommittedAction::Commit => self.switch_mode(ContentMode::Changes, cx),
             UncommittedAction::Stash => self.fork_action(BarAction::Stash, cx),
-            UncommittedAction::DiscardAll => {
-                let Some(parts) = &self.changes else {
-                    return;
-                };
-                let paths = parts.model.read(cx).listed_paths();
-                if !paths.is_empty() {
-                    self.changes_request(ChangesRequest::Discard(paths), window, cx);
-                }
-            }
+            UncommittedAction::DiscardAll => self.discard_all(window, cx),
+        }
+    }
+
+    fn discard_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parts) = &self.changes else {
+            return;
+        };
+        let paths = parts.model.read(cx).listed_paths();
+        if !paths.is_empty() {
+            self.changes_request(ChangesRequest::Discard(paths), window, cx);
         }
     }
 
@@ -943,6 +952,22 @@ impl RepoWindow {
     #[must_use]
     pub fn diff_expanded(&self, cx: &gpui::App) -> bool {
         self.history.read(cx).diff_expanded()
+    }
+
+    /// Whether the window was in full screen at the last render.
+    #[must_use]
+    pub fn full_screen(&self) -> bool {
+        self.menu_look.1
+    }
+
+    /// Has the shell retitle the menus when the sidebar or full screen changed since the last
+    /// render: every way either changes, a resize included, renders the window.
+    fn follow_menu_look(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let look = (self.layout.collapsed(), window.is_fullscreen());
+        if look != self.menu_look {
+            self.menu_look = look;
+            cx.emit(WindowEvent::MenusStale);
+        }
     }
 
     fn sidebar_hidden(&self, cx: &gpui::App) -> bool {
@@ -1327,6 +1352,34 @@ impl HistoryCommands {
     }
 }
 
+/// Side-by-Side Diff has a handler only with `fork` on: GPUI greys a menu item only when no
+/// handler answers its action.
+fn window_actions(
+    root: gpui::Stateful<gpui::Div>,
+    fork: bool,
+    cx: &mut Context<RepoWindow>,
+) -> gpui::Stateful<gpui::Div> {
+    root.on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
+        .on_action(cx.listener(|_, _: &Minimize, window, _| window.minimize_window()))
+        .on_action(cx.listener(|_, _: &Zoom, window, _| window.zoom_window()))
+        .on_action(cx.listener(|_, _: &CloseTab, window, _| window.remove_window()))
+        .on_action(cx.listener(|_, _: &MergeAllWindows, window, _| window.merge_all_windows()))
+        .on_action(cx.listener(|_, _: &MoveTabToNewWindow, window, _| {
+            window.move_tab_to_new_window();
+        }))
+        .on_action(cx.listener(|_, _: &NextTab, window, cx| {
+            SystemWindowTabController::select_next_tab(cx, window.window_handle().window_id());
+        }))
+        .on_action(cx.listener(|_, _: &PreviousTab, window, cx| {
+            SystemWindowTabController::select_previous_tab(cx, window.window_handle().window_id());
+        }))
+        .when(fork, |root| {
+            root.on_action(cx.listener(|_, _: &ToggleSideBySideDiff, _, cx| {
+                cx.emit(WindowEvent::ToggleSideBySideDiff);
+            }))
+        })
+}
+
 fn history_actions(
     root: gpui::Stateful<gpui::Div>,
     commands: HistoryCommands,
@@ -1352,9 +1405,62 @@ fn history_actions(
     })
 }
 
+/// Which Changes commands can run now: Stash wherever its toolbar button does, the others only
+/// while the change list is on screen, so nobody commits or discards a list they cannot see.
+#[derive(Debug, Clone, Copy, Default)]
+struct ChangesCommands {
+    commit: bool,
+    stash: bool,
+    listed: bool,
+}
+
+impl ChangesCommands {
+    fn of(window: &RepoWindow, cx: &gpui::App) -> Self {
+        let Some(parts) = &window.changes else {
+            return Self::default();
+        };
+        let shown = window.mode == ContentMode::Changes && !window.sidebar_hidden(cx);
+        let list = parts.list.read(cx);
+        Self {
+            commit: shown && list.can_commit(cx),
+            stash: (shown || crate::style::ForkLayout::on(cx)) && list.can_stash(cx),
+            listed: shown && list.lists_changes(),
+        }
+    }
+}
+
+fn changes_actions(
+    root: gpui::Stateful<gpui::Div>,
+    commands: ChangesCommands,
+    cx: &mut Context<RepoWindow>,
+) -> gpui::Stateful<gpui::Div> {
+    root.when(commands.commit, |root| {
+        root.on_action(cx.listener(|this, _: &Commit, _, cx| {
+            this.with_change_list(cx, ChangeListView::commit);
+        }))
+    })
+    .when(commands.stash, |root| {
+        root.on_action(cx.listener(|this, _: &StashChanges, _, cx| {
+            this.with_change_list(cx, ChangeListView::stash);
+        }))
+    })
+    .when(commands.listed, |root| {
+        root.on_action(cx.listener(|this, _: &TickAll, _, cx| {
+            this.with_change_list(cx, |list, cx| list.tick_all(true, cx));
+        }))
+        .on_action(cx.listener(|this, _: &UntickAll, _, cx| {
+            this.with_change_list(cx, |list, cx| list.tick_all(false, cx));
+        }))
+        .on_action(cx.listener(|this, _: &DiscardAllChanges, window, cx| {
+            this.discard_all(window, cx);
+        }))
+    })
+}
+
 impl Render for RepoWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.apply_fit(window, cx);
+        self.follow_menu_look(window, cx);
         let toolbar = self.render_toolbar(window, cx);
         let tab_bar = tab_bar::render(window, cx);
         let notice = self.render_notice(cx);
@@ -1393,7 +1499,11 @@ impl Render for RepoWindow {
                 this.switch_mode(ContentMode::Changes, cx);
             }))
             .on_action(cx.listener(|this, _: &GoToBranch, window, cx| this.choose_ref(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .when(!self.diff_fills_window(cx), |root| {
+                root.on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                    this.toggle_sidebar(cx);
+                }))
+            })
             .on_action(cx.listener(|this, _: &ToggleDiffExpanded, _, cx| {
                 this.toggle_diff_expanded(cx);
             }))
@@ -1401,25 +1511,10 @@ impl Render for RepoWindow {
                 this.toggle_all_branches(cx);
             }))
             .map(|root| history_actions(root, commands, cx))
+            .map(|root| changes_actions(root, ChangesCommands::of(self, cx), cx))
             .map(|root| sync::sync_actions(root, availability, has_author, cx))
             .map(|root| panels::panel_actions(root, shown, mode, cx))
-            .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
-            .on_action(cx.listener(|_, _: &Minimize, window, _| window.minimize_window()))
-            .on_action(cx.listener(|_, _: &Zoom, window, _| window.zoom_window()))
-            .on_action(cx.listener(|_, _: &CloseTab, window, _| window.remove_window()))
-            .on_action(cx.listener(|_, _: &MergeAllWindows, window, _| window.merge_all_windows()))
-            .on_action(cx.listener(|_, _: &MoveTabToNewWindow, window, _| {
-                window.move_tab_to_new_window();
-            }))
-            .on_action(cx.listener(|_, _: &NextTab, window, cx| {
-                SystemWindowTabController::select_next_tab(cx, window.window_handle().window_id());
-            }))
-            .on_action(cx.listener(|_, _: &PreviousTab, window, cx| {
-                SystemWindowTabController::select_previous_tab(
-                    cx,
-                    window.window_handle().window_id(),
-                );
-            }))
+            .map(|root| window_actions(root, fork, cx))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|_, _, _, cx| cx.emit(WindowEvent::Navigate(Direction::Back))),

@@ -106,6 +106,9 @@ pub const DIFF_SHORTCUTS: [MenuShortcut; 1] = [shortcut(
     "cmd-shift-d",
 )];
 
+/// Repository ▸ Commit, which the Swift app never had either, so it stays out of [`SHORTCUTS`].
+pub const CHANGES_SHORTCUTS: [MenuShortcut; 1] = [shortcut("commit", "Commit", "cmd-enter")];
+
 /// Second chords for the zoom commands, bound after [`ZOOM_SHORTCUTS`] so the menu keeps
 /// showing the Command ones: the menu shows a command's first binding.
 pub const ZOOM_ALIASES: [MenuShortcut; 3] = [

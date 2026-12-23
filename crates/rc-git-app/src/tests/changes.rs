@@ -34,7 +34,10 @@ use rc_git_kit::sync::{SyncModel, SyncState, reconcile_command};
 use crate::app::{Opened, Services, Shell};
 use crate::changes::list::ChangeListView;
 use crate::history::{HistoryEvent, UncommittedAction};
-use crate::menus::{CancelSync, Fetch, ShowChanges};
+use crate::menus::{
+    CancelSync, Commit, DiscardAllChanges, Fetch, ShowChanges, ShowHistory, StashChanges, TickAll,
+    ToggleDiffExpanded, ToggleSidebar, UntickAll,
+};
 use crate::sheets::OpenSheet;
 use crate::sheets::credentials::CredentialSheet;
 use crate::sheets::host_key::HostKeySheet;
@@ -1573,6 +1576,21 @@ fn tab_reaches_the_change_list(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_sidebar_command_waits_while_the_diff_fills_the_window(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let mut visual = opened.visual(cx);
+    let available = |visual: &mut VisualTestContext| {
+        visual.run_until_parked();
+        visual.update(|window, cx| window.is_action_available(&ToggleSidebar, cx))
+    };
+    assert!(available(&mut visual));
+    visual.dispatch_action(ToggleDiffExpanded);
+    assert!(!available(&mut visual), "no sidebar to show or hide");
+    visual.dispatch_action(ToggleDiffExpanded);
+    assert!(available(&mut visual));
+}
+
+#[gpui::test]
 fn keys_typed_with_a_rows_menu_open_leave_the_selection_alone(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let model = opened.changes(cx);
@@ -1604,4 +1622,98 @@ fn keys_typed_with_a_rows_menu_open_leave_the_selection_alone(cx: &mut TestAppCo
     visual.simulate_keystrokes("backspace");
     visual.run_until_parked();
     assert!(opened.sheet(cx).is_none(), "nothing was asked");
+}
+
+#[gpui::test]
+fn the_repository_menu_ticks_commits_and_discards_only_while_changes_shows(
+    cx: &mut TestAppContext,
+) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    let list = change_list(&opened, cx);
+    let mut visual = opened.visual(cx);
+    visual.run_until_parked();
+    let available = |visual: &mut VisualTestContext, action: &dyn gpui::Action| {
+        visual.run_until_parked();
+        visual.update(|window, cx| window.is_action_available(action, cx))
+    };
+    assert!(!available(&mut visual, &Commit), "no message yet");
+    assert!(available(&mut visual, &StashChanges));
+
+    visual.dispatch_action(UntickAll);
+    assert!(visual.read(|cx| model.read(cx).ticked_paths().is_empty()));
+    assert!(!available(&mut visual, &StashChanges), "nothing is ticked");
+    visual.dispatch_action(TickAll);
+    assert_eq!(visual.read(|cx| model.read(cx).ticked_paths()).len(), 3);
+
+    list.update_in(&mut visual, |list, window, cx| {
+        list.set_message("Ship it", window, cx);
+    });
+    assert!(available(&mut visual, &Commit));
+    visual.dispatch_action(ShowHistory);
+    assert!(!available(&mut visual, &Commit));
+    assert!(!available(&mut visual, &TickAll));
+    assert!(!available(&mut visual, &DiscardAllChanges));
+    assert!(
+        !available(&mut visual, &StashChanges),
+        "no list and no Stash button on screen"
+    );
+    visual.update(|_, cx| {
+        cx.set_global(crate::style::ForkLayout(true));
+        cx.refresh_windows();
+    });
+    assert!(
+        available(&mut visual, &StashChanges),
+        "the toolbar has Stash"
+    );
+    visual.update(|_, cx| {
+        cx.set_global(crate::style::ForkLayout(false));
+        cx.refresh_windows();
+    });
+    visual.dispatch_action(ShowChanges);
+    assert!(available(&mut visual, &DiscardAllChanges));
+
+    let listed: [&dyn gpui::Action; 4] = [&Commit, &TickAll, &UntickAll, &DiscardAllChanges];
+    for hide in [&ToggleSidebar as &dyn gpui::Action, &ToggleDiffExpanded] {
+        for shown in [false, true] {
+            visual.update(|window, cx| window.dispatch_action(hide.boxed_clone(), cx));
+            for action in listed {
+                assert_eq!(
+                    available(&mut visual, action),
+                    shown,
+                    "{} after {}",
+                    action.name(),
+                    hide.name()
+                );
+            }
+        }
+    }
+
+    visual.update(|_, cx| {
+        let bindings = crate::menus::key_bindings(cx).unwrap_or_else(|error| panic!("{error}"));
+        cx.bind_keys(bindings);
+    });
+    for (typing, commits) in [(false, 1), (true, 2)] {
+        list.update_in(&mut visual, |list, window, cx| {
+            list.set_message("Ship it", window, cx);
+            if typing {
+                list.focus_message(window, cx);
+            } else {
+                window.focus(&list.focus, cx);
+            }
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("cmd-enter");
+        wait_until(cx, |cx| cx.read(|cx| list.read(cx).message(cx).is_empty()));
+        cx.run_until_parked();
+        assert_eq!(
+            opened.calls(ActionKind::Commit).len(),
+            commits,
+            "one commit a press, typing: {typing}"
+        );
+        let model = model.clone();
+        wait_until(cx, |cx| {
+            cx.read(|cx| model.read(cx).tick_summary().has_selection)
+        });
+    }
 }

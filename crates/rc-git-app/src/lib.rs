@@ -110,6 +110,8 @@ fn on_shell<A: gpui::Action + Clone>(
     });
 }
 
+const README_PAGE: &str = "https://github.com/holycowlabs/rc-git#readme";
+
 /// Registers the commands the shell answers, app-wide.
 fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     on_shell(shell, cx, |shell, _: &NewTab, cx| {
@@ -142,9 +144,6 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     on_shell(shell, cx, |shell, _: &ToggleForkLayout, cx| {
         shell.toggle_fork_layout(cx);
     });
-    on_shell(shell, cx, |shell, _: &menus::ToggleSideBySideDiff, cx| {
-        shell.toggle_side_by_side_diff(cx);
-    });
     on_shell(shell, cx, |shell, _: &menus::ZoomIn, cx| {
         shell.zoom_in(cx);
     });
@@ -169,6 +168,7 @@ fn register_actions(shell: &Entity<Shell>, cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
+    cx.on_action(|_: &menus::ShowHelp, cx| cx.open_url(README_PAGE));
     cx.on_action(|_: &menus::ShowChangelog, cx| changelog::show(cx));
 }
 

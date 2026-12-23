@@ -3,11 +3,14 @@
 //! whose pane lands in a later phase has its action and binding but no handler, so GPUI
 //! shows it disabled until the phase that wires it.
 
-use gpui::{Action, App, KeyBinding, Menu, MenuItem, OsAction, SharedString, actions};
+use gpui::{
+    Action, App, KeyBinding, Menu, MenuItem, OsAction, SharedString, SystemMenuType, actions,
+};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use rc_git_kit::back_forward::ContentMode;
 use rc_git_kit::menu_shortcuts::{
-    DIFF_SHORTCUTS, MenuShortcut, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS, search_title,
+    CHANGES_SHORTCUTS, DIFF_SHORTCUTS, MenuShortcut, SHORTCUTS, ZOOM_ALIASES, ZOOM_SHORTCUTS,
+    search_title,
 };
 use rc_git_kit::recent_repositories::display_path;
 use rc_git_kit::sync::back_to_default_title;
@@ -33,6 +36,8 @@ actions!(
         CheckForUpdates,
         /// The About window: the bundle's name and the build it was stamped with.
         ShowAbout,
+        /// Opens the README in the browser.
+        ShowHelp,
         /// The Changelog window: what changed in each build, from `CHANGELOG.md`.
         ShowChangelog,
         /// Adds an empty tab.
@@ -115,6 +120,16 @@ actions!(
         BackToDefault,
         /// Cancels a running sync (phase 5).
         CancelSync,
+        /// Commits the ticked changes with the typed message.
+        Commit,
+        /// Ticks every listed change.
+        TickAll,
+        /// Unticks every listed change.
+        UntickAll,
+        /// Stashes the ticked changes.
+        StashChanges,
+        /// Discards every listed change, once the guard's question is answered.
+        DiscardAllChanges,
         /// The commit identity sheet (phase 5).
         CommitIdentity,
         /// Minimizes the window.
@@ -218,6 +233,7 @@ fn window_action(id: &str) -> Option<Box<dyn Action>> {
         "sync" => Box::new(Sync),
         "back_to_default" => Box::new(BackToDefault),
         "cancel_sync" => Box::new(CancelSync),
+        "commit" => Box::new(Commit),
         "minimize" => Box::new(Minimize),
         "previous_tab" => Box::new(PreviousTab),
         "next_tab" => Box::new(NextTab),
@@ -227,13 +243,14 @@ fn window_action(id: &str) -> Option<Box<dyn Action>> {
 }
 
 /// Every row that binds a key: [`SHORTCUTS`], then the zoom chords the menu shows, then their
-/// aliases, so the menu shows the first, then the diff chords.
+/// aliases, so the menu shows the first, then the diff and Changes chords.
 fn bound_rows() -> impl Iterator<Item = &'static MenuShortcut> {
     SHORTCUTS
         .iter()
         .chain(&ZOOM_SHORTCUTS)
         .chain(&ZOOM_ALIASES)
         .chain(&DIFF_SHORTCUTS)
+        .chain(&CHANGES_SHORTCUTS)
 }
 
 /// One binding per row of [`bound_rows`], in that order.
@@ -256,7 +273,7 @@ pub fn key_bindings(cx: &App) -> anyhow::Result<Vec<KeyBinding>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "one flag per View menu checkmark"
+    reason = "one flag per View menu checkmark or title"
 )]
 pub struct MenuState {
     /// The app's name, in About, Hide and Quit.
@@ -277,6 +294,10 @@ pub struct MenuState {
     pub diff_expanded: bool,
     /// Whether the front tab's History lists every branch, for the checkmark.
     pub all_branches: bool,
+    /// Whether the front tab's sidebar is open, which titles Show or Hide Sidebar.
+    pub sidebar_open: bool,
+    /// Whether the front window is in full screen, which titles Enter or Exit Full Screen.
+    pub full_screen: bool,
     /// The front tab's mode, which titles the search command.
     pub mode: ContentMode,
     /// The front tab's default branch, which titles Back to Default.
@@ -326,7 +347,7 @@ pub fn menus(state: &MenuState) -> Vec<Menu> {
         view_menu(state),
         repository_menu(state),
         window_menu(),
-        help_menu(),
+        help_menu(state),
     ]
 }
 
@@ -355,6 +376,8 @@ fn app_menu(state: &MenuState) -> Menu {
             update,
             rebuild_now,
             Some(MenuItem::separator()),
+            Some(MenuItem::os_submenu("Services", SystemMenuType::Services)),
+            Some(MenuItem::separator()),
             Some(titled(format!("Hide {name}"), HideApp)),
             item("hide_others"),
             Some(titled("Show All", ShowAll)),
@@ -380,6 +403,7 @@ fn file_menu(state: &MenuState) -> Menu {
     if !recent.is_empty() {
         recent.push(MenuItem::separator());
     }
+    recent.extend(item("open_recent_repository"));
     recent.push(titled("Clear Menu", ClearRecents));
     Menu::new("File").items(
         [
@@ -387,7 +411,6 @@ fn file_menu(state: &MenuState) -> Menu {
             item("reopen_closed_tab"),
             item("open_repository"),
             Some(MenuItem::submenu(Menu::new("Open Recent").items(recent))),
-            item("open_recent_repository"),
             Some(MenuItem::separator()),
             item("go_to_file"),
             item("go_to_branch"),
@@ -441,13 +464,25 @@ fn edit_menu() -> Menu {
     )
 }
 
+/// What toggling the sidebar does now: the View menu's item and the toolbar button's tooltip.
+#[must_use]
+pub fn sidebar_title(open: bool) -> &'static str {
+    if open { "Hide Sidebar" } else { "Show Sidebar" }
+}
+
+fn full_screen_title(full_screen: bool) -> &'static str {
+    if full_screen {
+        "Exit Full Screen"
+    } else {
+        title_of("enter_full_screen")
+    }
+}
+
 fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
     let fork = titled(FORK_LAYOUT_TITLE, ToggleForkLayout).checked(state.fork_layout);
-    let side_by_side = item("side_by_side_diff")
-        .filter(|_| state.fork_layout)
-        .map(|item| item.checked(state.side_by_side_diff));
+    let side_by_side = item("side_by_side_diff").map(|item| item.checked(state.side_by_side_diff));
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
     let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
     Menu::new("View").items(
@@ -470,8 +505,11 @@ fn view_menu(state: &MenuState) -> Menu {
             item("file_history"),
             Some(titled(search_title(state.mode), SearchCommits)),
             Some(MenuItem::separator()),
-            item("toggle_sidebar"),
-            item("enter_full_screen"),
+            Some(titled(sidebar_title(state.sidebar_open), ToggleSidebar)),
+            Some(titled(
+                full_screen_title(state.full_screen),
+                ToggleFullScreen,
+            )),
             Some(MenuItem::separator()),
             item("zoom_in"),
             item("zoom_out"),
@@ -508,6 +546,12 @@ fn repository_menu(state: &MenuState) -> Menu {
             )),
             item("cancel_sync"),
             Some(MenuItem::separator()),
+            item("commit"),
+            Some(titled("Tick All", TickAll)),
+            Some(titled("Untick All", UntickAll)),
+            Some(titled("Stash Changes\u{2026}", StashChanges)),
+            Some(titled("Discard All Changes\u{2026}", DiscardAllChanges)),
+            Some(MenuItem::separator()),
             Some(titled("Commit Identity\u{2026}", CommitIdentity)),
         ]
         .into_iter()
@@ -533,8 +577,11 @@ fn window_menu() -> Menu {
     )
 }
 
-fn help_menu() -> Menu {
-    Menu::new("Help").items([titled("Changelog", ShowChangelog)])
+fn help_menu(state: &MenuState) -> Menu {
+    Menu::new("Help").items([
+        titled(format!("{} Help", state.app_name), ShowHelp),
+        titled("Changelog", ShowChangelog),
+    ])
 }
 
 #[cfg(test)]
@@ -548,6 +595,26 @@ mod tests {
                 MenuItem::Submenu(submenu) => names(submenu, out),
                 MenuItem::Separator | MenuItem::SystemMenu(_) => {}
             }
+        }
+    }
+
+    fn state() -> MenuState {
+        MenuState {
+            app_name: "rc-git".to_owned(),
+            recents: Vec::new(),
+            home: "/Users/me".to_owned(),
+            shows_hidden_files: false,
+            wraps_lines: false,
+            fork_layout: false,
+            side_by_side_diff: false,
+            diff_expanded: false,
+            all_branches: false,
+            sidebar_open: true,
+            full_screen: false,
+            mode: ContentMode::Files,
+            default_branch: None,
+            sync_titles: None,
+            release: false,
         }
     }
 
@@ -565,6 +632,7 @@ mod tests {
             .iter()
             .chain(&ZOOM_SHORTCUTS)
             .chain(&DIFF_SHORTCUTS)
+            .chain(&CHANGES_SHORTCUTS)
         {
             let name = action_for(row.id).map(|action| action.name().to_owned());
             assert!(seen.insert(name), "{} reuses an action", row.id);
@@ -590,19 +658,9 @@ mod tests {
     #[test]
     fn every_bound_command_is_in_a_menu() {
         let state = MenuState {
-            app_name: "rc-git".to_owned(),
             recents: vec!["/tmp/a".to_owned()],
-            home: "/Users/me".to_owned(),
-            shows_hidden_files: false,
-            wraps_lines: false,
             fork_layout: true,
-            side_by_side_diff: false,
-            diff_expanded: false,
-            all_branches: false,
-            mode: ContentMode::Files,
-            default_branch: None,
-            sync_titles: None,
-            release: false,
+            ..state()
         };
         let mut shown = Vec::new();
         for menu in menus(&state) {
@@ -623,19 +681,8 @@ mod tests {
 
     fn view_titles(fork_layout: bool) -> Vec<String> {
         let state = MenuState {
-            app_name: "rc-git".to_owned(),
-            recents: Vec::new(),
-            home: "/Users/me".to_owned(),
-            shows_hidden_files: false,
-            wraps_lines: false,
             fork_layout,
-            side_by_side_diff: false,
-            diff_expanded: false,
-            all_branches: false,
-            mode: ContentMode::Files,
-            default_branch: None,
-            sync_titles: None,
-            release: false,
+            ..state()
         };
         let mut titles = Vec::new();
         for item in view_menu(&state).items {
@@ -647,9 +694,9 @@ mod tests {
     }
 
     #[test]
-    fn the_side_by_side_item_shows_only_with_fork_layout_on() {
+    fn the_side_by_side_item_shows_with_fork_layout_on_or_off() {
         let side_by_side = title_of("side_by_side_diff").to_owned();
-        assert!(!view_titles(false).contains(&side_by_side));
+        assert!(view_titles(false).contains(&side_by_side));
         assert!(view_titles(true).contains(&side_by_side));
     }
 
@@ -658,21 +705,7 @@ mod tests {
     }
 
     fn app_items_for(release: bool) -> Vec<String> {
-        let state = MenuState {
-            app_name: "rc-git".to_owned(),
-            recents: Vec::new(),
-            home: "/Users/me".to_owned(),
-            shows_hidden_files: false,
-            wraps_lines: false,
-            fork_layout: false,
-            side_by_side_diff: false,
-            diff_expanded: false,
-            all_branches: false,
-            mode: ContentMode::Files,
-            default_branch: None,
-            sync_titles: None,
-            release,
-        };
+        let state = MenuState { release, ..state() };
         let mut titles = Vec::new();
         for item in app_menu(&state).items {
             if let MenuItem::Action { name, .. } = item {
@@ -683,12 +716,38 @@ mod tests {
     }
 
     #[test]
-    fn the_help_menu_offers_the_changelog() {
-        let menu = help_menu();
+    fn the_help_menu_offers_the_readme_then_the_changelog() {
+        let menu = help_menu(&state());
         assert_eq!(menu.name.as_ref(), "Help");
         let mut shown = Vec::new();
         names(&menu, &mut shown);
-        assert_eq!(shown, vec![ShowChangelog.name().to_owned()]);
+        assert_eq!(shown, [ShowHelp.name(), ShowChangelog.name()]);
+        assert!(matches!(
+            menu.items.first(),
+            Some(MenuItem::Action { name, .. }) if name == "rc-git Help"
+        ));
+    }
+
+    #[test]
+    fn the_recent_picker_sits_in_the_open_recent_submenu_alone() {
+        let picker = OpenRecentRepository.name().to_owned();
+        let file = file_menu(&state());
+        let top = file.items.iter().filter_map(|item| match item {
+            MenuItem::Action { action, .. } => Some(action.name()),
+            _ => None,
+        });
+        assert!(!top.into_iter().any(|name| name == picker));
+        let mut all = Vec::new();
+        names(&file, &mut all);
+        assert_eq!(all.iter().filter(|name| **name == picker).count(), 1);
+    }
+
+    #[test]
+    fn the_app_menu_holds_the_system_services() {
+        assert!(app_menu(&state()).items.iter().any(|item| matches!(
+            item,
+            MenuItem::SystemMenu(menu) if matches!(menu.menu_type, SystemMenuType::Services)
+        )));
     }
 
     #[test]

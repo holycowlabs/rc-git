@@ -164,6 +164,14 @@ impl ChangeListView {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub(crate) fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(
+            &gpui::Focusable::focus_handle(self.message.read(cx), cx),
+            cx,
+        );
+    }
+
     /// Empties the commit box after a commit or stash landed.
     pub fn clear_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_message("", window, cx);
@@ -304,6 +312,10 @@ impl ChangeListView {
             .justify_between()
             .child(heading("Changes", cx))
             .child(toggle)
+    }
+
+    pub(crate) fn lists_changes(&self) -> bool {
+        self.notice.is_current && !self.rows.is_empty()
     }
 
     /// Whether Stash runs: something is ticked and the list is current.

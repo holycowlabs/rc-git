@@ -26,7 +26,7 @@ use rc_git_kit::window_geometry::sidebar_frames;
 use crate::app::{Shell, Tab};
 use crate::diff::SideBySideDiff;
 use crate::list_rows::WrapLines;
-use crate::menus::{ShowHistory, ToggleSidebar};
+use crate::menus::{ShowHistory, ToggleFullScreen, ToggleSideBySideDiff, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
 use crate::style::ForkLayout;
 use crate::tests::support::{
@@ -410,6 +410,27 @@ fn the_side_by_side_toggle_waits_for_the_fork_layout_and_saves_the_choice(cx: &m
 }
 
 #[gpui::test]
+fn the_side_by_side_command_is_grey_until_the_fork_layout_is_on(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_window(&harness, cx);
+    let available = |cx: &mut TestAppContext| {
+        sized(&tab, 900., cx).update(|window, cx| {
+            window.is_action_available(&ToggleSideBySideDiff, cx)
+                || cx.is_action_available(&ToggleSideBySideDiff)
+        })
+    };
+    assert!(!available(cx));
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert!(available(cx));
+    sized(&tab, 900., cx).dispatch_action(ToggleSideBySideDiff);
+    cx.run_until_parked();
+    assert!(cx.read(SideBySideDiff::on));
+    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert!(!available(cx));
+}
+
+#[gpui::test]
 fn the_side_by_side_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[], &settings);
@@ -761,6 +782,37 @@ fn a_new_window_opens_its_sidebar_after_another_window_closed_its_own(cx: &mut T
         !sidebar_collapsed(&second, cx),
         "the saved collapse is not carried into a new window"
     );
+}
+
+#[gpui::test]
+fn the_view_menu_titles_follow_the_sidebar_and_full_screen(cx: &mut TestAppContext) {
+    let harness = harness(cx, &[("/repo/a", repo())]);
+    open_settled(&harness, cx, "/repo/a");
+    let tab = only_window(&harness, cx);
+    let shown = |title: &str, cx: &TestAppContext| {
+        cx.read(gpui::App::get_menus)
+            .expect("a menu bar")
+            .iter()
+            .flat_map(|menu| &menu.items)
+            .any(|item| matches!(item, gpui::OwnedMenuItem::Action { name, .. } if name == title))
+    };
+    sized(&tab, 900., cx);
+    assert!(shown("Hide Sidebar", cx));
+    sized(&tab, 900., cx).dispatch_action(ToggleSidebar);
+    cx.run_until_parked();
+    assert!(shown("Show Sidebar", cx) && !shown("Hide Sidebar", cx));
+    sized(&tab, 900., cx).dispatch_action(ToggleSidebar);
+    cx.run_until_parked();
+    sized(&tab, 500., cx);
+    assert!(shown("Show Sidebar", cx), "the narrow window closed it");
+
+    assert!(shown("Enter Full Screen", cx));
+    sized(&tab, 900., cx).dispatch_action(ToggleFullScreen);
+    sized(&tab, 1200., cx);
+    assert!(shown("Exit Full Screen", cx) && !shown("Enter Full Screen", cx));
+    sized(&tab, 1200., cx).dispatch_action(ToggleFullScreen);
+    sized(&tab, 900., cx);
+    assert!(shown("Enter Full Screen", cx));
 }
 
 #[gpui::test]

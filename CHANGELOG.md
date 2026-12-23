@@ -4,10 +4,24 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ## 2026-12-23
 
+### Added
+
+- Help ▸ rc-git Help opens the README in your browser, and the app menu has the standard macOS
+  Services submenu.
+
 ### Changed
 
 - The toolbar's button that goes back to the default branch shows a branch with an arrow, no
   longer an Undo arrow, and with View ▸ Fork Layout on it is named "Default Branch".
+
+- The View menu says what the command does now: Hide Sidebar or Show Sidebar, and Exit Full
+  Screen while the window is in full screen.
+
+- Open Recent Repository… (⌃R) moved into the File ▸ Open Recent submenu, so the File menu has
+  one entry for recent repositories.
+
+- View ▸ Side-by-Side Diff stays in the menu while Fork Layout is off, greyed out, instead of
+  disappearing.
 
 ## 2026-12-22
 
@@ -19,6 +33,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - The Changes list takes the keyboard once you click it or Tab to it: the up and down arrows
   move and show each file's diff, Shift extends the selection, Left and Right fold and unfold
   folders, Space ticks or unticks the selected files, and Delete asks to discard them.
+
+- The Repository menu has Commit (⌘Return), Tick All, Untick All, Stash Changes… and Discard All
+  Changes… for Local Changes. Each is grey while it cannot run.
 
 ### Changed
 
