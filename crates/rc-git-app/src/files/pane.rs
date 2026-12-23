@@ -15,6 +15,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_kit::browser::{BrowserEvent, BrowserModel, FileEntry, FileState, OpenPathOutcome};
 use rc_git_kit::file_pane::{header, load_anyway_size, placeholder, shows_preview};
+use rc_git_kit::history_text::matches_count;
 use rc_git_kit::import_links::ImportLinkMap;
 use rc_git_kit::markdown::MarkdownDocument;
 use rc_git_kit::text_document::{FileReveal, TextDocument};
@@ -469,7 +470,7 @@ impl FilePane {
         let count = match (self.find.current, self.find.matches.len()) {
             (_, 0) => "No matches".to_owned(),
             (Some(index), total) => format!("{} of {total}", index + 1),
-            (None, total) => format!("{total} matches"),
+            (None, total) => matches_count(total),
         };
         div()
             .key_context("FindBar")

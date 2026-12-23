@@ -125,9 +125,23 @@ pub fn search_progress(
         return format!("Search stopped: {error}");
     }
     if searching {
-        return format!("Searched {scanned} commits\u{2026}");
+        return format!("Searched {}\u{2026}", counted(scanned, "commit", "commits"));
     }
-    format!("{matches} matches in {scanned} commits")
+    format!(
+        "{} in {}",
+        matches_count(matches),
+        counted(scanned, "commit", "commits")
+    )
+}
+
+/// How many matches a search found: `1 match`, `3 matches`.
+#[must_use]
+pub fn matches_count(count: usize) -> String {
+    counted(count, "match", "matches")
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 /// Hex digits a short commit hash shows, as in the Swift app's `Oid.short`.
@@ -382,6 +396,12 @@ mod tests {
         assert_eq!(
             search_progress(3, 900, false, None),
             "3 matches in 900 commits"
+        );
+        assert_eq!(search_progress(1, 1, false, None), "1 match in 1 commit");
+        assert_eq!(search_progress(0, 2, false, None), "0 matches in 2 commits");
+        assert_eq!(
+            search_progress(0, 1, true, None),
+            "Searched 1 commit\u{2026}"
         );
         assert_eq!(
             search_progress(3, 900, false, Some("bad pack")),
