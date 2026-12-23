@@ -757,10 +757,12 @@ impl RepoWindow {
 
     /// The window's own changes: its size, whether it is in front, its appearance, and its
     /// tab group, which the tab bar draws.
-    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 6] {
+    fn window_observers(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 7] {
         let id = window.window_handle().window_id();
         let mut shown = tab_bar::shown_tabs(id, cx);
         [
+            // the window's commands are handled on its root, so focus left on a hidden view greys them all
+            cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.layout.window_resized(window, cx);
                 cx.notify();

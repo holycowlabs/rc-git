@@ -1719,3 +1719,39 @@ fn the_repository_menu_ticks_commits_and_discards_only_while_changes_shows(
         });
     }
 }
+
+#[gpui::test]
+fn hiding_what_had_the_keyboard_keeps_the_window_commands(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let list = change_list(&opened, cx);
+    let mut visual = opened.visual(cx);
+    let hides: [(&dyn gpui::Action, &dyn gpui::Action); 3] = [
+        (&ToggleSidebar, &ToggleSidebar),
+        (&ToggleDiffExpanded, &ToggleDiffExpanded),
+        (&ShowHistory, &ShowChanges),
+    ];
+    for typing in [false, true] {
+        for (hide, undo) in hides {
+            list.update_in(&mut visual, |list, window, cx| {
+                if typing {
+                    list.focus_message(window, cx);
+                } else {
+                    window.focus(&list.focus, cx);
+                }
+            });
+            visual.run_until_parked();
+            visual.update(|window, cx| window.dispatch_action(hide.boxed_clone(), cx));
+            visual.run_until_parked();
+            for action in [undo, &ShowChanges, &Fetch] {
+                assert!(
+                    visual.update(|window, cx| window.is_action_available(action, cx)),
+                    "{} after {}, typing: {typing}",
+                    action.name(),
+                    hide.name()
+                );
+            }
+            visual.update(|window, cx| window.dispatch_action(undo.boxed_clone(), cx));
+            visual.run_until_parked();
+        }
+    }
+}
