@@ -612,7 +612,7 @@ impl HistoryPane {
         let (inputs, between) = self.row_inputs(cx)?;
         uncommitted_row::row_index(&inputs).or_else(|| {
             let hidden_open = self.worktree_open() && uncommitted_row::stays_open(&inputs, between);
-            inputs.head_index.filter(|_| hidden_open)
+            inputs.place.filter(|_| hidden_open)
         })
     }
 
@@ -644,14 +644,21 @@ impl HistoryPane {
             }
         };
         let model = self.model.read(cx);
+        let loaded = model.history();
+        let leads = model.graph().is_some_and(|graph| graph.lead().is_some());
+        let head_index = || {
+            let head = model.head()?.target?;
+            loaded.iter().position(|commit| commit.oid == head)
+        };
         let inputs = RowInputs {
             fork: crate::style::ForkLayout::on(cx),
             filtered: model.search_filter().is_some()
                 || *model.history_scope() != HistoryScope::All,
-            head_index: model
-                .head()
-                .and_then(|head| head.target)
-                .and_then(|head| model.history().iter().position(|commit| commit.oid == head)),
+            place: uncommitted_row::place(
+                leads,
+                loaded.len(),
+                if leads { None } else { head_index() },
+            ),
             changes,
         };
         Some((inputs, between_scans))

@@ -15,6 +15,15 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Changed
 
+- With View ▸ Fork Layout on, History of all branches or of the checked-out branch puts your work
+  first: the checked-out branch takes the graph's first column and color, and the Uncommitted
+  Changes row is on top, with a line down to `HEAD`. Other branches are drawn beside it, still
+  sorted by date, even when their commits are newer.
+
+- With View ▸ Fork Layout on, a History row shows fewer branch labels, so the commit title has
+  room: a branch and its remote branch on the same commit are one label with a cloud, and
+  `origin/HEAD` no longer has its own. Point at the label to see every name.
+
 - Diffs are easier to read: changed lines keep the normal text color on a stronger green or red
   band with only the + or - sign colored, line numbers are darker, and each hunk starts with a
   bar naming its lines, such as "Lines 52-58", instead of `@@ -52,6 +52,7 @@`. In Changes, point

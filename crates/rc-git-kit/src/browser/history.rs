@@ -224,6 +224,45 @@ impl BrowserModel {
         self.graph.rows()
     }
 
+    /// The graph behind [`Self::graph_rows`]; `None` while a path scope or search shows a
+    /// filtered list.
+    #[must_use]
+    pub fn graph(&self) -> Option<&GraphBuilder> {
+        (self.history_scope == HistoryScope::All && self.search_filter.is_none())
+            .then_some(&*self.graph)
+    }
+
+    /// Gives the graph's first lane and color to `HEAD`'s line while the list walks from
+    /// `HEAD`, or back to whichever branch has the newest commit.
+    pub fn set_head_leads(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.head_leads != on {
+            self.head_leads = on;
+            self.lead_graph();
+            Self::changed(BrowserEvent::HistoryChanged, cx);
+        }
+    }
+
+    /// The commit whose line leads the graph. Only a walked tip can: a line to a commit the
+    /// list never reaches would have no end.
+    fn graph_lead(&self) -> Option<Oid> {
+        let head = self.head.as_ref()?.target?;
+        let walked = self.history_tips.as_ref()?.contains(&head);
+        (self.head_leads && walked).then_some(head)
+    }
+
+    /// Lays the loaded commits out again when another commit leads the graph now: two branches
+    /// can swap `HEAD` without changing the walked tips. A path scope holds other commits, and
+    /// leaving it comes back here.
+    fn lead_graph(&mut self) {
+        let lead = self.graph_lead();
+        if self.graph.lead() == lead || self.history_scope != HistoryScope::All {
+            return;
+        }
+        let mut graph = lead.map_or_else(GraphBuilder::new, GraphBuilder::led_by);
+        graph.append(&self.history);
+        self.graph = Arc::new(graph);
+    }
+
     /// The widest the current graph has been, for sizing the graph column.
     #[must_use]
     pub fn graph_max_lane_count(&self) -> usize {
@@ -461,6 +500,7 @@ impl BrowserModel {
             self.history_complete = false;
             self.graph = Arc::new(GraphBuilder::new());
         }
+        self.lead_graph();
         Self::changed(BrowserEvent::HistoryChanged, cx);
     }
 
@@ -534,6 +574,7 @@ impl BrowserModel {
         let hiding = self.all_branches.then_some(&self.ref_tree);
         self.badges = ref_badges(&self.refs, &head, hiding);
         if self.walk_tips(self.history_anchor) == self.history_tips {
+            self.lead_graph();
             Self::changed(BrowserEvent::HistoryChanged, cx);
         } else {
             self.reset_history(self.history_anchor, cx);

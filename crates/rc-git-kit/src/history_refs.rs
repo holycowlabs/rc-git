@@ -30,6 +30,33 @@ pub struct RefBadge {
     pub kind: BadgeKind,
     /// The text it shows: `HEAD` or the ref's short name.
     pub label: String,
+    /// The other refs at this commit it stands for; only [`join_remotes`] fills it.
+    pub joined: Vec<String>,
+}
+
+impl RefBadge {
+    fn new(kind: BadgeKind, label: &str) -> Self {
+        Self {
+            kind,
+            label: label.to_owned(),
+            joined: Vec::new(),
+        }
+    }
+
+    /// Whether a local branch's badge also stands for its remote branch at the same commit.
+    #[must_use]
+    pub fn on_remote(&self) -> bool {
+        self.kind == BadgeKind::Local && !self.joined.is_empty()
+    }
+
+    /// Every ref it stands for, `None` when that is only its label.
+    #[must_use]
+    pub fn full_names(&self) -> Option<String> {
+        if self.joined.is_empty() {
+            return None;
+        }
+        Some(format!("{}, {}", self.label, self.joined.join(", ")))
+    }
 }
 
 /// The tips the all-branches History walks: every local and remote branch `state` does not
@@ -72,18 +99,63 @@ pub fn ref_badges(
     });
     let mut badges: HashMap<Oid, Vec<RefBadge>> = HashMap::new();
     if let Some(target) = head.target {
-        badges.entry(target).or_default().push(RefBadge {
-            kind: BadgeKind::Head,
-            label: "HEAD".to_owned(),
-        });
+        badges
+            .entry(target)
+            .or_default()
+            .push(RefBadge::new(BadgeKind::Head, "HEAD"));
     }
     for (entry, kind) in entries {
-        badges.entry(entry.target).or_default().push(RefBadge {
-            kind,
-            label: entry.short_name.clone(),
-        });
+        badges
+            .entry(entry.target)
+            .or_default()
+            .push(RefBadge::new(kind, &entry.short_name));
     }
     badges
+}
+
+/// One commit's `badges` with fewer labels: a remote branch joins the local branch of the same
+/// name, and a remote's `HEAD` joins the badge of another branch of that remote. A ref with
+/// nothing to join keeps its own badge.
+#[must_use]
+pub fn join_remotes(badges: &[RefBadge]) -> Vec<RefBadge> {
+    let (remote_heads, others): (Vec<&RefBadge>, Vec<&RefBadge>) = badges
+        .iter()
+        .partition(|badge| matches!(remote_parts(badge), Some((_, "HEAD"))));
+    let mut shown: Vec<RefBadge> = Vec::with_capacity(badges.len());
+    for badge in others {
+        let local = remote_parts(badge).and_then(|(_, branch)| {
+            shown
+                .iter_mut()
+                .find(|shown| shown.kind == BadgeKind::Local && shown.label == branch)
+        });
+        match local {
+            Some(local) => local.joined.push(badge.label.clone()),
+            None => shown.push(badge.clone()),
+        }
+    }
+    for badge in remote_heads {
+        let sibling = remote_parts(badge).and_then(|(remote, _)| {
+            let of_remote = |name: &str| name.split_once('/').is_some_and(|(of, _)| of == remote);
+            shown.iter_mut().find(|shown| {
+                (shown.kind == BadgeKind::Remote && of_remote(&shown.label))
+                    || shown.joined.iter().any(|name| of_remote(name))
+            })
+        });
+        if let Some(sibling) = sibling {
+            sibling.joined.push(badge.label.clone());
+        } else {
+            let at = shown.partition_point(|shown| shown.kind <= BadgeKind::Remote);
+            shown.insert(at, badge.clone());
+        }
+    }
+    shown
+}
+
+fn remote_parts(badge: &RefBadge) -> Option<(&str, &str)> {
+    if badge.kind != BadgeKind::Remote {
+        return None;
+    }
+    badge.label.split_once('/')
 }
 
 /// A branch the all-branches History could not walk, and why.

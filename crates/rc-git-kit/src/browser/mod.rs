@@ -248,6 +248,8 @@ pub struct BrowserModel {
     /// `all_branches` is on.
     history_tips: Option<Tips>,
     all_branches: bool,
+    /// Whether `HEAD`'s line takes the graph's first lane; see [`Self::set_head_leads`].
+    head_leads: bool,
     ref_tree: RefTreeState,
     badges: HashMap<Oid, Vec<RefBadge>>,
     graph: Arc<GraphBuilder>,
@@ -330,6 +332,7 @@ impl BrowserModel {
             history_anchor: None,
             history_tips: None,
             all_branches: false,
+            head_leads: false,
             ref_tree: RefTreeState::default(),
             badges: HashMap::new(),
             graph: Arc::default(),

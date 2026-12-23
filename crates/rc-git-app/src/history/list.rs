@@ -1,6 +1,7 @@
 //! The commit list half of the History pane: the search area, the scope and error bars, and
 //! the commit rows with their graph cells, paged as the list nears its end.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use gpui::{
@@ -13,12 +14,13 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
-use gpui_component::{ActiveTheme, Selectable, Sizable};
-use rc_git_core::{CommitSummary, Oid};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
+use rc_git_core::{CommitSummary, Oid, RefKind};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::BrowserModel;
 use rc_git_kit::dates::{format_fork_date_time, format_list_date_time};
-use rc_git_kit::history_refs::{BadgeKind, RefBadge};
+use rc_git_kit::history_refs::{BadgeKind, RefBadge, join_remotes};
 use rc_git_kit::history_text::{
     ListSource, author_color_index, author_initials, history_error_label, list_placeholder,
     scope_label, search_progress, short_hash, skipped_branches_label,
@@ -29,6 +31,7 @@ use rc_git_kit::uncommitted_row::{self, ListRow};
 
 use super::search::{Reveal, SearchControls};
 use super::{HistoryEvent, HistoryPane, UNCOMMITTED_MENU, graph};
+use crate::icons::{self, Glyph};
 use crate::menus::NextPane;
 use crate::style;
 
@@ -420,8 +423,7 @@ impl HistoryPane {
                         for index in range {
                             rows.push(match uncommitted_row::list_row(index, row_at) {
                                 ListRow::Commit(commit) => {
-                                    let joined = row_at == Some(commit);
-                                    this.render_row(commit, joined, focused, cx)
+                                    this.render_row(commit, row_at, focused, cx)
                                 }
                                 ListRow::Uncommitted => {
                                     this.render_uncommitted_row(row_at, focused, cx)
@@ -561,9 +563,9 @@ impl HistoryPane {
         self.select_commit(commit.clone(), cx);
     }
 
-    /// The Uncommitted Changes row over `HEAD`'s commit: a ring in `HEAD`'s lane and the
-    /// label, its other columns empty. A click opens the working tree's files in the detail.
-    /// `at`: `HEAD`'s commit index, whose graph row it hangs off. `focused`: whether the list has
+    /// The Uncommitted Changes row: a ring in `HEAD`'s lane and the label, its other columns
+    /// empty. A click opens the working tree's files in the detail. `at`: its list index.
+    /// `focused`: whether the list has
     /// focus, so a selected row draws the selection fill.
     fn render_uncommitted_row(
         &self,
@@ -574,8 +576,8 @@ impl HistoryPane {
         let weak = cx.entity().downgrade();
         let model = self.model.read(cx);
         let graph_row = at
-            .and_then(|head| model.graph_rows().get(head))
-            .map(|head| uncommitted_row::graph_rows(head).0);
+            .zip(model.graph())
+            .and_then(|(at, graph)| uncommitted_row::own_graph_row(graph, at));
         let width = graph::width(model.graph_max_lane_count());
         let selected = self.worktree_open();
         let lit = selected && focused && style::ForkLayout::on(cx);
@@ -638,12 +640,13 @@ impl HistoryPane {
             .into_any_element()
     }
 
-    /// Commit `index`'s row; `joined` draws the line up to the Uncommitted Changes row above,
-    /// `focused` says the list has focus, so a selected row draws the selection fill.
+    /// Commit `index`'s row; `row_at` is where the Uncommitted Changes row shows, whose line it
+    /// may carry, and `focused` says the list has focus, so a selected row draws the selection
+    /// fill.
     fn render_row(
         &self,
         index: usize,
-        joined: bool,
+        row_at: Option<usize>,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -653,13 +656,9 @@ impl HistoryPane {
         let columns = self.columns.current();
         let model = self.model.read(cx);
         let selected = model.diff_commit().map(|open| open.oid) == Some(commit.oid);
-        let graph_row = model.graph_rows().get(index).map(|row| {
-            if joined {
-                uncommitted_row::graph_rows(row).1
-            } else {
-                row.clone()
-            }
-        });
+        let graph_row = model
+            .graph()
+            .and_then(|graph| uncommitted_row::commit_graph_row(graph, index, row_at));
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let time = listed_time(&commit, model.search_filter());
@@ -756,7 +755,7 @@ pub fn now() -> i64 {
 }
 
 /// A badge on a selected, focused row: white text on a faint white fill.
-fn lit_badge(badge: gpui::Div) -> gpui::Div {
+fn lit_badge<B: Styled>(badge: B) -> B {
     badge
         .bg(gpui::white().opacity(crate::theme::SELECTED_BADGE_FILL))
         .text_color(gpui::white())
@@ -783,6 +782,7 @@ fn type_chip(text: String, lit: bool, theme: &gpui_component::Theme) -> gpui::Di
 }
 
 fn ref_badge(
+    index: usize,
     badge: &RefBadge,
     fork: bool,
     lit: bool,
@@ -794,8 +794,14 @@ fn ref_badge(
         BadgeKind::Remote => theme.magenta,
         BadgeKind::Tag => theme.yellow,
     };
+    let on_remote = badge.on_remote();
+    let names = badge.full_names().map(SharedString::from);
     div()
+        .id(("ref-badge", index))
         .debug_selector(|| "ref-badge".to_owned())
+        .when_some(names, |badge, names| {
+            badge.tooltip(move |window, cx| Tooltip::new(names.clone()).build(window, cx))
+        })
         .flex_none()
         .map(|badge| {
             if fork {
@@ -821,6 +827,17 @@ fn ref_badge(
             }
         })
         .child(SharedString::from(badge.label.clone()))
+        .when(on_remote, |badge| {
+            badge.gap(style::FORK_BADGE_GAP).child(
+                div()
+                    .debug_selector(|| "ref-badge-cloud".to_owned())
+                    .flex_none()
+                    .child(
+                        Icon::new(icons::icon(Glyph::Ref(RefKind::RemoteBranch)))
+                            .size(style::TEXT_FORK_BADGE),
+                    ),
+            )
+        })
 }
 
 fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoElement + use<> {
@@ -867,6 +884,11 @@ fn subject_cell(
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
     let badged = fork && !badges.is_empty();
+    let badges = if fork {
+        Cow::Owned(join_remotes(badges))
+    } else {
+        Cow::Borrowed(badges)
+    };
     div()
         .flex_1()
         .min_w_0()
@@ -881,7 +903,8 @@ fn subject_cell(
         .children(
             badges
                 .iter()
-                .map(|badge| ref_badge(badge, fork, lit, theme)),
+                .enumerate()
+                .map(|(index, badge)| ref_badge(index, badge, fork, lit, theme)),
         )
         .child(
             div()
