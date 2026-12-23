@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 
 use tempfile::TempDir;
 
+mod accept_loop;
 mod agent;
 pub mod github;
 mod http;

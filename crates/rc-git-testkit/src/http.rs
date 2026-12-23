@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
+use crate::accept_loop;
+
 /// Serves one repository over git's smart HTTP protocol from a background thread.
 /// Dropped, it stops listening and joins the thread.
 #[derive(Debug)]
@@ -164,16 +166,10 @@ impl HttpGitServer {
 }
 
 impl Drop for HttpGitServer {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test kit opens a loopback connection to stop its own server"
-    )]
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        // Unblock the accept loop with one throwaway connection.
-        drop(TcpStream::connect(("127.0.0.1", self.port)));
         if let Some(handle) = self.handle.take() {
-            drop(handle.join());
+            accept_loop::stop(self.port, handle);
         }
     }
 }
