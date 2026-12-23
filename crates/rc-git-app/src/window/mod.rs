@@ -63,7 +63,7 @@ use crate::sidebar::refs::{RefListEvent, RefListView};
 use crate::sidebar::worktree::WorktreeSources;
 use crate::sidebar::{FooterSections, Sidebar, SidebarEvent};
 use crate::style;
-use rc_git_kit::fork_bar::BarAction;
+use rc_git_kit::compact_bar::BarAction;
 use rc_git_kit::pull_requests::PullRequestService;
 use rc_git_kit::pull_requests::link::RepositoryLink;
 use rc_git_kit::pull_requests::model::{FlowEvent, PullRequestsModel};
@@ -262,15 +262,15 @@ impl RepoWindow {
     fn browser_model(settings: &SharedSettings, cx: &mut Context<Self>) -> Entity<BrowserModel> {
         cx.new(|cx| {
             let mut model = BrowserModel::new(Arc::clone(settings), cx);
-            model.set_head_leads(style::ForkLayout::on(cx), cx);
+            model.set_head_leads(style::CompactLayout::on(cx), cx);
             model
         })
     }
 
-    /// Turns the Fork layout's reads on or off; the shell has set the global already.
-    pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+    /// Turns the compact layout's reads on or off; the shell has set the global already.
+    pub fn set_compact_layout(&mut self, on: bool, cx: &mut Context<Self>) {
         self.sidebar
-            .update(cx, |sidebar, cx| sidebar.set_fork_layout(on, cx));
+            .update(cx, |sidebar, cx| sidebar.set_compact_layout(on, cx));
         if let Some(changes) = &self.changes {
             changes.model.update(cx, |model, cx| {
                 model.set_default_grouping(worktree_default_grouping(on), cx);
@@ -447,7 +447,7 @@ impl RepoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let name = rc_git_kit::fork_bar::repository_name(&repository.tab_path).to_owned();
+        let name = rc_git_kit::compact_bar::repository_name(&repository.tab_path).to_owned();
         window.set_window_title(&name);
         SystemWindowTabController::update_tab_title(
             cx,
@@ -873,7 +873,7 @@ impl RepoWindow {
     ) {
         match action {
             UncommittedAction::Commit => self.switch_mode(ContentMode::Changes, cx),
-            UncommittedAction::Stash => self.fork_action(BarAction::Stash, cx),
+            UncommittedAction::Stash => self.compact_action(BarAction::Stash, cx),
             UncommittedAction::DiscardAll => self.discard_all(window, cx),
         }
     }
@@ -1056,7 +1056,7 @@ impl RepoWindow {
         if self.mode == ContentMode::Changes
             && let Some(parts) = &self.changes
         {
-            if !crate::style::ForkLayout::on(cx) {
+            if !crate::style::CompactLayout::on(cx) {
                 return parts.pane.clone().into_any_element();
             }
             return div()
@@ -1105,7 +1105,7 @@ impl RepoWindow {
             .flex_col()
             .overflow_hidden()
             .map(|card| {
-                if style::ForkLayout::on(cx) {
+                if style::CompactLayout::on(cx) {
                     card.border_t(style::HAIRLINE).border_l(style::HAIRLINE)
                 } else {
                     card.rounded(style::RADIUS_LG).border(style::HAIRLINE)
@@ -1300,8 +1300,8 @@ impl RepoWindow {
     }
 }
 
-fn card_margins(area: gpui::Div, collapsed: bool, fork: bool) -> gpui::Div {
-    if fork {
+fn card_margins(area: gpui::Div, collapsed: bool, compact: bool) -> gpui::Div {
+    if compact {
         return area;
     }
     area.pr(style::CARD_INSET)
@@ -1352,11 +1352,11 @@ impl HistoryCommands {
     }
 }
 
-/// Side-by-Side Diff has a handler only with `fork` on: GPUI greys a menu item only when no
+/// Side-by-Side Diff has a handler only with `compact` on: GPUI greys a menu item only when no
 /// handler answers its action.
 fn window_actions(
     root: gpui::Stateful<gpui::Div>,
-    fork: bool,
+    compact: bool,
     cx: &mut Context<RepoWindow>,
 ) -> gpui::Stateful<gpui::Div> {
     root.on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
@@ -1373,7 +1373,7 @@ fn window_actions(
         .on_action(cx.listener(|_, _: &PreviousTab, window, cx| {
             SystemWindowTabController::select_previous_tab(cx, window.window_handle().window_id());
         }))
-        .when(fork, |root| {
+        .when(compact, |root| {
             root.on_action(cx.listener(|_, _: &ToggleSideBySideDiff, _, cx| {
                 cx.emit(WindowEvent::ToggleSideBySideDiff);
             }))
@@ -1423,7 +1423,7 @@ impl ChangesCommands {
         let list = parts.list.read(cx);
         Self {
             commit: shown && list.can_commit(cx),
-            stash: (shown || crate::style::ForkLayout::on(cx)) && list.can_stash(cx),
+            stash: (shown || crate::style::CompactLayout::on(cx)) && list.can_stash(cx),
             listed: shown && list.lists_changes(),
         }
     }
@@ -1468,7 +1468,7 @@ impl Render for RepoWindow {
         let picker = self.render_picker(tab_bar.is_some(), cx);
         let collapsed = self.sidebar_hidden(cx);
         let sidebar_width = self.layout.width_pixels();
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         let (chrome, foreground) = (cx.theme().sidebar, cx.theme().foreground);
         let card = Self::render_card(notice.map(IntoElement::into_any_element), content, cx);
         let commands = HistoryCommands::of(self, cx);
@@ -1514,7 +1514,7 @@ impl Render for RepoWindow {
             .map(|root| changes_actions(root, ChangesCommands::of(self, cx), cx))
             .map(|root| sync::sync_actions(root, availability, has_author, cx))
             .map(|root| panels::panel_actions(root, shown, mode, cx))
-            .map(|root| window_actions(root, fork, cx))
+            .map(|root| window_actions(root, compact, cx))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|_, _, _, cx| cx.emit(WindowEvent::Navigate(Direction::Back))),
@@ -1532,7 +1532,7 @@ impl Render for RepoWindow {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .map(|area| card_margins(area, collapsed, fork))
+                    .map(|area| card_margins(area, collapsed, compact))
                     .child(
                         quiet_divider(h_resizable("main-split").with_state(&self.split))
                             .child(

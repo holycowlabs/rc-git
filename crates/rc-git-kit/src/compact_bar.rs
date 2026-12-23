@@ -1,4 +1,4 @@
-//! The Fork layout's toolbar: its labeled Fetch, Pull, Push and Stash buttons and whether each
+//! The compact layout's toolbar: its labeled Fetch, Pull, Push and Stash buttons and whether each
 //! can run, the Branch button's starting point, and the repository and branch in its middle.
 //! Every button runs a request another surface already sends, so availability comes from the
 //! same sources: [`SyncAvailability`] for the remote actions, the commit box for Stash.

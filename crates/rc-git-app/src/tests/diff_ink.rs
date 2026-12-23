@@ -14,7 +14,7 @@ use rc_git_core::{DiffHunk, DiffLine, DiffLineKind, LineEnd};
 
 use crate::diff::{DiffContent, DiffView, SideBySideDiff};
 use crate::list_rows::WrapLines;
-use crate::style::ForkLayout;
+use crate::style::CompactLayout;
 use crate::tests::support::headless_app;
 
 /// The drawn width of a [`Page`].
@@ -39,7 +39,7 @@ impl Render for Page {
 fn page_pixels(lines: &[(DiffLineKind, &str)], side: bool) -> Vec<(u32, [i32; 3])> {
     let mut cx = headless_app();
     cx.update(|cx| {
-        cx.set_global(ForkLayout(side));
+        cx.set_global(CompactLayout(side));
         cx.set_global(SideBySideDiff(side));
     });
     let hunk = DiffHunk {

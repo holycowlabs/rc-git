@@ -53,7 +53,7 @@
 //!
 //! # Side by side
 //!
-//! With View > Fork Layout on and [`SideBySideDiff`] on (View > Side-by-Side Diff, ⇧⌘D, or the
+//! With View > Compact Layout on and [`SideBySideDiff`] on (View > Side-by-Side Diff, ⇧⌘D, or the
 //! path bar's Unified / Side by side buttons), the view draws
 //! [`rc_git_kit::diff_rows::side_by_side`]'s paired rows instead: old numbers and text on the
 //! left, new on the right, a muted fill on the shorter side of a change. The pairs are built on
@@ -65,7 +65,7 @@
 //! # The path bar
 //!
 //! [`DiffView::path_bar`] is the bar an owner draws over the view: the file's path, then, with
-//! Fork Layout on, the Unified / Side by side buttons, then the wrap toggle and the expand
+//! Compact Layout on, the Unified / Side by side buttons, then the wrap toggle and the expand
 //! toggle. Both dispatch their menu action from the view's focus,
 //! so the window's handler for [`ToggleDiffExpanded`] and the app's for [`ToggleWrapLines`]
 //! answer them as they answer the View menu.
@@ -113,7 +113,7 @@ const SIGN_WIDTH: usize = 1;
 /// The expand toggle's tooltip while the diff fills the window.
 const RESTORE_DIFF_TOOLTIP: &str = "Show the Panes Beside the Diff";
 
-/// Whether diffs draw side by side when View > Fork Layout is on. The shell sets it from the
+/// Whether diffs draw side by side when View > Compact Layout is on. The shell sets it from the
 /// saved preference; absent reads as off, the preference's default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SideBySideDiff(pub bool);
@@ -127,10 +127,10 @@ impl SideBySideDiff {
         cx.try_global::<Self>().is_some_and(|side| side.0)
     }
 
-    /// Whether diffs draw side by side now: chosen, and Fork Layout on.
+    /// Whether diffs draw side by side now: chosen, and Compact Layout on.
     #[must_use]
     pub fn on(cx: &App) -> bool {
-        style::ForkLayout::on(cx) && Self::chosen(cx)
+        style::CompactLayout::on(cx) && Self::chosen(cx)
     }
 }
 
@@ -774,7 +774,7 @@ impl DiffView {
         .into_any_element()
     }
 
-    /// The bar an owner draws over the view: `path`, then (with Fork Layout on) the Unified /
+    /// The bar an owner draws over the view: `path`, then (with Compact Layout on) the Unified /
     /// Side by side buttons, then the wrap and expand toggles.
     /// `expanded` is whether the owner shows the diff across the whole window.
     pub fn path_bar(&self, path: Option<SharedString>, expanded: bool, cx: &App) -> AnyElement {
@@ -783,7 +783,7 @@ impl DiffView {
         let wrap_focus = self.focus.clone();
         let mode_focus = self.focus.clone();
         let side = SideBySideDiff::chosen(cx);
-        let modes = style::ForkLayout::on(cx).then(|| {
+        let modes = style::CompactLayout::on(cx).then(|| {
             ButtonGroup::new("diff-mode")
                 .xsmall()
                 .child(Button::new("diff-unified").label("Unified").selected(!side))

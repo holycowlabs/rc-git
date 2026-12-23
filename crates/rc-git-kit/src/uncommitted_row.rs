@@ -1,4 +1,4 @@
-//! The Uncommitted Changes row the Fork layout draws in History: on top of the list while
+//! The Uncommitted Changes row the compact layout draws in History: on top of the list while
 //! `HEAD`'s line leads the graph, else right above `HEAD`'s commit. Whether it shows, where, what
 //! it says, the graph cells it and the commits draw, and the working tree's changes as the file
 //! list of an open commit lists them.
@@ -19,8 +19,8 @@ pub const TITLE: &str = "Uncommitted Changes";
 /// What decides whether the row shows.
 #[derive(Debug, Clone, Copy)]
 pub struct RowInputs {
-    /// Whether the Fork layout is on.
-    pub fork: bool,
+    /// Whether the compact layout is on.
+    pub compact: bool,
     /// Whether the list is narrowed: a search, or a path scope.
     pub filtered: bool,
     /// Where the row goes, from [`place`]; `None` when it has no place in the list.
@@ -41,7 +41,7 @@ pub fn place(leads: bool, loaded: usize, head_index: Option<usize>) -> Option<us
 }
 
 /// How many files changed, `3`, or `None` when the row does not show:
-/// the Fork layout is off, the list is narrowed, the row has no place, or no scan has counted a
+/// the compact layout is off, the list is narrowed, the row has no place, or no scan has counted a
 /// change.
 #[must_use]
 pub fn count(inputs: &RowInputs) -> Option<String> {
@@ -69,7 +69,7 @@ pub fn row_index(inputs: &RowInputs) -> Option<usize> {
 }
 
 fn open_place(inputs: &RowInputs) -> Option<usize> {
-    inputs.place.filter(|_| inputs.fork && !inputs.filtered)
+    inputs.place.filter(|_| inputs.compact && !inputs.filtered)
 }
 
 /// What list row `index` draws with the row at `row_at`.

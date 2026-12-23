@@ -257,7 +257,7 @@ fn file_row<T: 'static>(
         .px(style::MARGIN)
         .gap(style::ROW_GAP)
         .when(active, |row| row.bg(list_active))
-        .map(|row| crate::theme::row_cursor(row, style::ForkLayout::on(cx)))
+        .map(|row| crate::theme::row_cursor(row, style::CompactLayout::on(cx)))
         .child(status_mark(
             div()
                 .w(style::ICON_SIZE)

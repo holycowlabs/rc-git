@@ -8,11 +8,11 @@ use rc_git_core::{ChangeKind, WorktreeStatus};
 
 use crate::style;
 
-/// Puts a status `letter` in `cell`: drawn in `color`, or in the Fork layout as a small square
+/// Puts a status `letter` in `cell`: drawn in `color`, or in the compact layout as a small square
 /// of `color` with the letter cut out in the background color. A blank letter stays blank.
 #[must_use]
 pub fn status_mark(cell: Div, letter: &'static str, color: Hsla, cx: &App) -> Div {
-    if !style::ForkLayout::on(cx) || letter.trim().is_empty() {
+    if !style::CompactLayout::on(cx) || letter.trim().is_empty() {
         return cell.text_color(color).child(letter);
     }
     cell.child(

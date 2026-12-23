@@ -1,6 +1,6 @@
 //! The toolbar row drawn in the transparent titlebar: sidebar toggle, back and forward, the
 //! Files/History/Changes switch, then Back to Default and Sync at the trailing edge. With
-//! View ▸ Fork Layout on it is Fork's bar instead (`fork_toolbar`). The sync
+//! View ▸ Compact Layout on it is a bar of labeled buttons instead (`compact_toolbar`). The sync
 //! controls follow `SyncModel`'s availability and titles; while a workflow runs, Sync becomes
 //! the way to cancel it and stays on screen.
 
@@ -13,7 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
 use rc_git_core::RefKind;
 use rc_git_kit::back_forward::{ContentMode, Direction};
-use rc_git_kit::fork_bar::{BarAction, BarButton, BarTitle, branch_base, leading_buttons};
+use rc_git_kit::compact_bar::{BarAction, BarButton, BarTitle, branch_base, leading_buttons};
 use rc_git_kit::guard_copy::{back_to_default_tooltip, sync_tooltip};
 use rc_git_kit::ref_menu::RefMenuAction;
 use rc_git_kit::sync::back_to_default_title;
@@ -38,8 +38,8 @@ impl RepoWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        if style::ForkLayout::on(cx) {
-            return self.fork_toolbar(cx).into_any_element();
+        if style::CompactLayout::on(cx) {
+            return self.compact_toolbar(cx).into_any_element();
         }
         let modes = self.mode_switch(cx);
         div()
@@ -75,13 +75,13 @@ impl RepoWindow {
             .into_any_element()
     }
 
-    /// The Fork layout's bar: labeled Fetch, Pull, Push and Stash, the repository and branch
+    /// The compact layout's bar: labeled Fetch, Pull, Push and Stash, the repository and branch
     /// in the middle (a click picks a ref as Go to Branch does), then Branch and the sync
     /// controls. The mode switch and back and forward stay in the menus and keys.
-    fn fork_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn compact_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut leading = div().flex().items_center().gap(style::ROW_GAP);
-        for button in self.fork_buttons(cx) {
-            leading = leading.child(fork_button(button, cx));
+        for button in self.compact_buttons(cx) {
+            leading = leading.child(compact_button(button, cx));
         }
         div()
             .id("toolbar")
@@ -110,13 +110,13 @@ impl RepoWindow {
             .child(div().w(style::GROUP_GAP))
             .child(leading)
             .child(div().flex_1())
-            .child(self.fork_title(cx))
+            .child(self.compact_title(cx))
             .child(div().flex_1())
             .child(self.new_branch_button(cx))
             .child(self.sync_controls(true, cx))
     }
 
-    fn fork_buttons(&self, cx: &gpui::App) -> [BarButton; 4] {
+    fn compact_buttons(&self, cx: &gpui::App) -> [BarButton; 4] {
         let status = self
             .sync
             .as_ref()
@@ -128,7 +128,7 @@ impl RepoWindow {
         leading_buttons(self.sync_availability(cx).as_ref(), status, can_stash)
     }
 
-    pub(crate) fn fork_action(&mut self, action: BarAction, cx: &mut Context<Self>) {
+    pub(crate) fn compact_action(&mut self, action: BarAction, cx: &mut Context<Self>) {
         match action {
             BarAction::Fetch => self.run_sync(SyncCommand::Fetch, cx),
             BarAction::Pull => self.run_sync(SyncCommand::Pull, cx),
@@ -147,7 +147,7 @@ impl RepoWindow {
         }
     }
 
-    fn fork_title(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn compact_title(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let (muted, foreground) = (theme.muted_foreground, theme.foreground);
         let title = self
@@ -155,8 +155,8 @@ impl RepoWindow {
             .as_ref()
             .map(|shown| BarTitle::new(&shown.path, self.model.read(cx).head()));
         div()
-            .id("fork-title")
-            .debug_selector(|| "fork-title".to_owned())
+            .id("compact-title")
+            .debug_selector(|| "compact-title".to_owned())
             .flex()
             .items_center()
             .gap(style::ROW_GAP)
@@ -180,10 +180,10 @@ impl RepoWindow {
             })
             .hover(move |row| row.text_color(foreground))
             .tooltip(|window, cx| Tooltip::new("Go to Branch (\u{2318}B)").build(window, cx))
-            .on_click(cx.listener(|this, _, window, cx| this.fork_choose_ref(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.compact_choose_ref(window, cx)))
     }
 
-    fn fork_choose_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn compact_choose_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.is_some() {
             self.close_picker(cx);
         } else {
@@ -195,8 +195,8 @@ impl RepoWindow {
         let model = self.model.read(cx);
         let enabled =
             self.actions.is_some() && branch_base(&model.refs().refs, model.head()).is_some();
-        Button::new("fork-branch")
-            .debug_selector(|| "fork-branch".to_owned())
+        Button::new("compact-branch")
+            .debug_selector(|| "compact-branch".to_owned())
             .small()
             .ghost()
             .icon(Icon::new(icon(Glyph::NewBranch)))
@@ -299,7 +299,7 @@ impl RepoWindow {
             )
     }
 
-    /// Back to Default and Sync; `labeled` names them, as the Fork bar labels every button.
+    /// Back to Default and Sync; `labeled` names them, as the compact bar labels every button.
     fn sync_controls(&self, labeled: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let availability = self.sync_availability(cx);
         let (tooltip, default_title, busy) = match &self.sync {
@@ -354,12 +354,12 @@ impl RepoWindow {
     }
 }
 
-fn fork_button(button: BarButton, cx: &mut Context<RepoWindow>) -> impl IntoElement + use<> {
+fn compact_button(button: BarButton, cx: &mut Context<RepoWindow>) -> impl IntoElement + use<> {
     let (id, glyph) = match button.action {
-        BarAction::Fetch => ("fork-fetch", Glyph::Fetch),
-        BarAction::Pull => ("fork-pull", Glyph::Pull),
-        BarAction::Push => ("fork-push", Glyph::Push),
-        BarAction::Stash => ("fork-stash", Glyph::Stash),
+        BarAction::Fetch => ("compact-fetch", Glyph::Fetch),
+        BarAction::Pull => ("compact-pull", Glyph::Pull),
+        BarAction::Push => ("compact-push", Glyph::Push),
+        BarAction::Stash => ("compact-stash", Glyph::Stash),
     };
     let action = button.action;
     let badge = (button.count > 0).then(|| count_badge(button.count, cx.theme()));
@@ -372,7 +372,7 @@ fn fork_button(button: BarButton, cx: &mut Context<RepoWindow>) -> impl IntoElem
         .children(badge)
         .tooltip(button.tooltip)
         .disabled(!button.enabled)
-        .on_click(cx.listener(move |this, _, _, cx| this.fork_action(action, cx)))
+        .on_click(cx.listener(move |this, _, _, cx| this.compact_action(action, cx)))
 }
 
 // gpui-component: Button::label ignores the button's own text_size => size a child instead

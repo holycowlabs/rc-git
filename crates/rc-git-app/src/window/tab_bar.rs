@@ -5,9 +5,9 @@
 //! rounded pills on the window chrome: the selected one filled, the rest quiet until hovered,
 //! the close button showing on hover. They share the width equally up to
 //! [`style::TAB_MAX_WIDTH`], left-aligned, and a plus button right after the last opens a
-//! repository as Open (⌘O) does. With View ▸ Fork Layout on the tabs fill the strip with their
-//! titles centered, as Fork and Safari draw them. The strip shows only while the group holds
-//! two or more tabs, as the native bar does by default, or always with View ▸ Fork Layout on.
+//! repository as Open (⌘O) does. With View ▸ Compact Layout on the tabs fill the strip with their
+//! titles centered, as Safari draws them. The strip shows only while the group holds
+//! two or more tabs, as the native bar does by default, or always with View ▸ Compact Layout on.
 
 use gpui::{
     AnyWindowHandle, App, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -33,7 +33,7 @@ pub(super) fn shown_tabs(id: WindowId, cx: &App) -> Vec<(WindowId, SharedString)
 }
 
 /// The tab strip for `window`'s tab group, or `None` while it holds a single tab. With View ▸
-/// Fork Layout on it always shows, a lone window as its one tab.
+/// Compact Layout on it always shows, a lone window as its one tab.
 pub(super) fn render(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     let current = window.window_handle().window_id();
     let grouped: Vec<(WindowId, SharedString, AnyWindowHandle)> = cx
@@ -47,7 +47,7 @@ pub(super) fn render(window: &Window, cx: &App) -> Option<impl IntoElement + use
         .unwrap_or_default();
     let tabs = if grouped.len() >= 2 {
         grouped
-    } else if style::ForkLayout::on(cx) {
+    } else if style::CompactLayout::on(cx) {
         let title = SharedString::from(window.window_title());
         vec![(current, title, window.window_handle())]
     } else {
@@ -91,7 +91,7 @@ fn render_tab(
     let theme = cx.theme();
     let (current, other, hover) = (theme.foreground, theme.muted_foreground, theme.list_hover);
     let group = SharedString::from(format!("window-tab-{index}"));
-    let fork = style::ForkLayout::on(cx);
+    let compact = style::CompactLayout::on(cx);
     div()
         .id(("window-tab", index))
         .debug_selector(move || format!("window-tab-{index}"))
@@ -99,8 +99,8 @@ fn render_tab(
         .flex_1()
         .min_w_0()
         .map(|tab| {
-            if fork {
-                tab.relative().justify_center().h(style::FORK_TAB_HEIGHT)
+            if compact {
+                tab.relative().justify_center().h(style::COMPACT_TAB_HEIGHT)
             } else {
                 tab.max_w(style::TAB_MAX_WIDTH).h(style::TAB_HEIGHT)
             }
@@ -109,7 +109,7 @@ fn render_tab(
         .items_center()
         .gap(style::ROW_GAP)
         .pl(style::BAR_PADDING)
-        .pr(if fork {
+        .pr(if compact {
             style::BAR_PADDING
         } else {
             style::SEGMENT_INSET
@@ -136,7 +136,7 @@ fn render_tab(
         .child(
             div()
                 .debug_selector(move || format!("window-tab-title-{index}"))
-                .when(!fork, gpui::Styled::flex_1)
+                .when(!compact, gpui::Styled::flex_1)
                 .min_w_0()
                 .truncate()
                 .child(title),
@@ -144,7 +144,9 @@ fn render_tab(
         .child(
             div()
                 .flex_none()
-                .when(fork, |close| close.absolute().right(style::SEGMENT_INSET))
+                .when(compact, |close| {
+                    close.absolute().right(style::SEGMENT_INSET)
+                })
                 .opacity(0.)
                 .group_hover(group, |close| close.opacity(1.))
                 .child(

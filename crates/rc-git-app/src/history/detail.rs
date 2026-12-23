@@ -19,7 +19,7 @@ use rc_git_core::bstr::ByteSlice;
 use rc_git_core::{CommitDetail, CommitSummary, EntryKind, Oid, RefEntry, TreeChange};
 use rc_git_kit::browser::{BrowserModel, CommitDetailState};
 use rc_git_kit::change_tree::{ChangeGrouping, last_component};
-use rc_git_kit::dates::format_fork_date_time;
+use rc_git_kit::dates::format_compact_date_time;
 use rc_git_kit::diff_text::change_letter;
 use rc_git_kit::history_text::{
     change_path_label, changes_count, commit_line, committer_differs, identity_line, parents_label,
@@ -339,24 +339,24 @@ impl HistoryPane {
     }
 
     /// The commit's short hash, author and title, so the Changes tab says what it shows. The
-    /// Fork layout leads with the author's initials square, adds the date, and makes a
+    /// compact layout leads with the author's initials square, adds the date, and makes a
     /// title's trailing `(#61)` a link to that pull request when the window reads them.
     fn render_summary_line(
         &self,
         summary: &CommitSummary,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let fork = style::ForkLayout::on(cx);
-        let pull_request = if fork && self.pull_requests_linked {
+        let compact = style::CompactLayout::on(cx);
+        let pull_request = if compact && self.pull_requests_linked {
             title_pull_request(&summary.title)
         } else {
             None
         };
         let title = pull_request.map_or(summary.title.as_str(), |(title, _)| title);
-        let date = fork.then(|| {
-            format_fork_date_time(summary.author_time, (self.offset_at)(summary.author_time))
+        let date = compact.then(|| {
+            format_compact_date_time(summary.author_time, (self.offset_at)(summary.author_time))
         });
-        let square = fork.then(|| initials_square(&summary.author_name, cx));
+        let square = compact.then(|| initials_square(&summary.author_name, cx));
         let theme = cx.theme();
         let (border, muted, foreground, link) = (
             theme.border,

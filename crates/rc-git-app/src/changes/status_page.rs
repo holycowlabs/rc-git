@@ -1,4 +1,4 @@
-//! The Local Changes status page the Fork layout puts above the Changes diff: a header line
+//! The Local Changes status page the compact layout puts above the Changes diff: a header line
 //! with the branch and its upstream and mainline counts, then the commits not pushed to the
 //! upstream and the commits on the upstream and on the mainline not pulled yet, each in a
 //! section a click folds. The commits and counts come from [`WorktreeStatusModel`]'s two
@@ -108,7 +108,7 @@ impl StatusPage {
             .flex()
             .items_center()
             .gap(style::ROW_GAP)
-            .h(style::FORK_ROW_HEIGHT)
+            .h(style::COMPACT_ROW_HEIGHT)
             .px(style::MARGIN)
             .map(|row| crate::theme::row_hover(row, true, hover))
             .child(
@@ -139,7 +139,7 @@ impl StatusPage {
                 .when_some(section.more, |rows, more| {
                     rows.child(
                         div()
-                            .h(style::FORK_ROW_HEIGHT)
+                            .h(style::COMPACT_ROW_HEIGHT)
                             .px(style::MARGIN + style::ICON_SIZE + style::ROW_GAP)
                             .text_size(style::TEXT_CAPTION)
                             .text_color(muted)
@@ -185,7 +185,7 @@ fn commit_row(line: CommitLine, foreground: gpui::Hsla, muted: gpui::Hsla) -> An
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
-        .h(style::FORK_ROW_HEIGHT)
+        .h(style::COMPACT_ROW_HEIGHT)
         .px(style::MARGIN + style::ICON_SIZE + style::ROW_GAP)
         .child(
             div()
@@ -226,7 +226,7 @@ fn header_line(status: &WorktreeStatus, foreground: gpui::Hsla, muted: gpui::Hsl
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
-        .h(style::FORK_ROW_HEIGHT)
+        .h(style::COMPACT_ROW_HEIGHT)
         .px(style::MARGIN)
         .overflow_hidden()
         .whitespace_nowrap()

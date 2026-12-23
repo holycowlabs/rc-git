@@ -1,4 +1,4 @@
-//! The Fork layout's worktree status block over the fakes: what it says, that it reads nothing
+//! The compact layout's worktree status block over the fakes: what it says, that it reads nothing
 //! while the layout is off, and that the mode shortcuts under it switch the mode.
 
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use rc_git_kit::branch_counts::BRANCH_SCAN;
 use rc_git_kit::fake::{FakeActions, FakeRepository, branch, commit_summary, oid};
 use rc_git_kit::guard_actions::UpstreamStatus;
 use rc_git_kit::platform::settings::MemorySettings;
-use rc_git_kit::platform::stores::ForkLayoutPreference;
+use rc_git_kit::platform::stores::CompactLayoutPreference;
 use rc_git_kit::worktree_status::{
     AHEAD_BEHIND_SCAN, ALL_COMMITS, FILES, LIST_LIMIT, LOCAL_CHANGES, StatusRow, WorktreeStatus,
 };
@@ -78,7 +78,7 @@ fn block(window: &Entity<RepoWindow>, cx: &TestAppContext) -> Option<WorktreeSta
 #[gpui::test]
 fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let repo = forked_repo();
@@ -175,7 +175,7 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
         ])
     );
 
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(block(&window, cx), None);
     assert_eq!(labels(cx), None);
 }
@@ -183,7 +183,7 @@ fn the_block_shows_the_linked_worktree_its_branch_and_the_mainline_counts(cx: &m
 #[gpui::test]
 fn the_sidebar_lights_all_commits_or_the_picked_ref_never_both(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(
@@ -243,7 +243,7 @@ fn the_sidebar_lights_all_commits_or_the_picked_ref_never_both(cx: &mut TestAppC
 #[gpui::test]
 fn local_changes_opens_on_a_line_with_the_branch_and_its_counts(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(
@@ -286,7 +286,7 @@ fn local_changes_opens_on_a_line_with_the_branch_and_its_counts(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn with_the_fork_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContext) {
+fn with_the_compact_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContext) {
     let repo = forked_repo();
     let harness = harness_with_worktrees(
         cx,
@@ -303,7 +303,7 @@ fn with_the_fork_layout_off_there_is_no_block_and_no_read(cx: &mut TestAppContex
 #[gpui::test]
 fn history_shows_ahead_and_behind_beside_a_local_branch_on_screen(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let repo = forked_repo();
@@ -353,7 +353,7 @@ fn history_shows_ahead_and_behind_beside_a_local_branch_on_screen(cx: &mut TestA
 #[gpui::test]
 fn the_last_range_a_frame_draws_names_the_branches_on_screen(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
@@ -398,7 +398,7 @@ fn on_the_mainline_branch_the_commits_not_pulled_from_its_upstream_are_listed(
     cx: &mut TestAppContext,
 ) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let repo = repo();
@@ -477,7 +477,7 @@ fn the_focused_sidebar_tree_takes_the_arrows_return_and_tab(cx: &mut TestAppCont
     use rc_git_kit::ref_menu::RefMenuAction;
 
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
@@ -560,7 +560,7 @@ fn the_focused_sidebar_tree_takes_the_arrows_return_and_tab(cx: &mut TestAppCont
 #[gpui::test]
 fn up_at_the_top_of_the_sidebar_tree_stays_in_history(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
@@ -586,7 +586,7 @@ fn up_at_the_top_of_the_sidebar_tree_stays_in_history(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_in_history_keeps_the_keyboard_while_the_sidebar_is_hidden(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
@@ -611,7 +611,7 @@ fn tab_in_history_keeps_the_keyboard_while_the_sidebar_is_hidden(cx: &mut TestAp
 #[gpui::test]
 fn files_counts_the_local_changes_without_opening_changes(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let harness = harness_with_worktrees(cx, &[("/repo/main", forked_repo())], &[], &settings);
@@ -624,7 +624,7 @@ fn files_counts_the_local_changes_without_opening_changes(cx: &mut TestAppContex
 #[gpui::test]
 fn files_names_a_long_branch_on_one_row(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
-    ForkLayoutPreference::new(settings.clone())
+    CompactLayoutPreference::new(settings.clone())
         .toggle()
         .unwrap();
     let repo = forked_repo();
@@ -637,7 +637,7 @@ fn files_names_a_long_branch_on_one_row(cx: &mut TestAppContext) {
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     visual.run_until_parked();
     let banner = visual.debug_bounds("ref-banner").unwrap();
-    let height = visual.update(|_, cx| crate::style::pixels(crate::style::FORK_ROW_HEIGHT, cx));
+    let height = visual.update(|_, cx| crate::style::pixels(crate::style::COMPACT_ROW_HEIGHT, cx));
     assert_eq!(banner.size.height, height);
     let detail = visual.debug_bounds("ref-banner-detail").unwrap();
     assert!(

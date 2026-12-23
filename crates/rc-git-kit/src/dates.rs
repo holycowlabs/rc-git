@@ -109,9 +109,9 @@ pub fn list_date_time_samples() -> Vec<String> {
     digit_samples(&format_list_date_time(0, 0))
 }
 
-/// A commit list's date and time as the Fork layout shows it, 24-hour: `15 Dec 2026 at 01:41`.
+/// A commit list's date and time as the compact layout shows it, 24-hour: `15 Dec 2026 at 01:41`.
 #[must_use]
-pub fn format_fork_date_time(instant: i64, offset: i32) -> String {
+pub fn format_compact_date_time(instant: i64, offset: i32) -> String {
     let date = civil_from_days(local_day(instant, offset));
     let seconds = (instant + i64::from(offset)).rem_euclid(DAY);
     format!(
@@ -124,10 +124,10 @@ pub fn format_fork_date_time(instant: i64, offset: i32) -> String {
     )
 }
 
-/// [`list_date_time_samples`] for [`format_fork_date_time`]: a two-digit day in every month,
+/// [`list_date_time_samples`] for [`format_compact_date_time`]: a two-digit day in every month,
 /// each with every digit in turn.
 #[must_use]
-pub fn fork_date_time_samples() -> Vec<String> {
+pub fn compact_date_time_samples() -> Vec<String> {
     MONTHS
         .iter()
         .flat_map(|month| digit_samples(&format!("00 {month} 0000 at 00:00")))
@@ -235,24 +235,24 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_date_is_day_month_year_and_a_24_hour_time() {
+    fn a_compact_date_is_day_month_year_and_a_24_hour_time() {
         let instant = 1_794_409_445;
-        assert_eq!(format_fork_date_time(instant, 0), "11 Nov 2026 at 15:04");
+        assert_eq!(format_compact_date_time(instant, 0), "11 Nov 2026 at 15:04");
         assert_eq!(
-            format_fork_date_time(instant, 9 * 3_600),
+            format_compact_date_time(instant, 9 * 3_600),
             "12 Nov 2026 at 00:04"
         );
-        assert_eq!(format_fork_date_time(0, 0), "1 Jan 1970 at 00:00");
-        assert_eq!(format_fork_date_time(-1, 0), "31 Dec 1969 at 23:59");
+        assert_eq!(format_compact_date_time(0, 0), "1 Jan 1970 at 00:00");
+        assert_eq!(format_compact_date_time(-1, 0), "31 Dec 1969 at 23:59");
     }
 
     #[test]
-    fn the_fork_date_samples_cover_every_month_and_digit() {
-        let samples = fork_date_time_samples();
+    fn the_compact_date_samples_cover_every_month_and_digit() {
+        let samples = compact_date_time_samples();
         assert_eq!(samples.len(), 120);
         assert_eq!(samples[0], "00 Jan 0000 at 00:00");
         assert_eq!(samples[119], "99 Dec 9999 at 99:99");
-        let longest = format_fork_date_time(1_797_298_860, 0);
+        let longest = format_compact_date_time(1_797_298_860, 0);
         assert_eq!(longest, "15 Dec 2026 at 01:41");
         assert!(samples.iter().all(|sample| sample.len() == longest.len()));
     }

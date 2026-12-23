@@ -75,7 +75,7 @@ impl RepoWindow {
             .map(|dir| dir.to_string_lossy().into_owned());
         let shows_hidden = self.model.read(cx).shows_hidden_files();
         let mut grouping = ChangeGroupingStore::worktree(Arc::clone(&self.settings));
-        grouping.set_fallback(worktree_default_grouping(style::ForkLayout::on(cx)));
+        grouping.set_fallback(worktree_default_grouping(style::CompactLayout::on(cx)));
         let reading = Arc::clone(&repository.reading);
         let model = cx.new(|_| ChangesModel::new(reading, grouping, shows_hidden));
         let author = repository.actions.clone().map(|actions| {
@@ -144,7 +144,7 @@ impl RepoWindow {
                 }
             }),
             cx.observe(model, |_, _, cx| {
-                if crate::style::ForkLayout::on(cx) {
+                if crate::style::CompactLayout::on(cx) {
                     cx.notify();
                 }
             }),
@@ -186,13 +186,13 @@ impl RepoWindow {
     }
 
     /// Tells the change list whether it is on screen: this tab on Changes, or on any mode in
-    /// the Fork layout, whose Local Changes count and Stash button read it; and the window
+    /// the compact layout, whose Local Changes count and Stash button read it; and the window
     /// visible (not a background tab, not minimized, not covered). A hidden list scans nothing; a
     /// shown one catches up on what it missed.
     pub(super) fn sync_changes_visibility(&mut self, cx: &mut Context<Self>) {
         let read = match self.mode {
             ContentMode::Changes => true,
-            ContentMode::History | ContentMode::Files => style::ForkLayout::on(cx),
+            ContentMode::History | ContentMode::Files => style::CompactLayout::on(cx),
         };
         let visible = read && self.visibility.is_visible();
         if let Some(parts) = &self.changes {

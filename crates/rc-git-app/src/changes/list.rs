@@ -231,7 +231,7 @@ impl ChangeListView {
         Self::request(ChangesRequest::Commit(message), cx);
     }
 
-    /// Stash the ticked changes, from the commit box's button or the Fork toolbar's.
+    /// Stash the ticked changes, from the commit box's button or the compact toolbar's.
     pub(crate) fn stash(&mut self, cx: &mut Context<Self>) {
         let message = stash_message(&self.message(cx));
         Self::request(ChangesRequest::StashPush(message), cx);
@@ -395,7 +395,7 @@ impl Render for ChangeListView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let truncation = self.truncation.clone();
         let muted = cx.theme().muted_foreground;
-        let sync_row = (!style::ForkLayout::on(cx)).then(|| self.render_sync_row(cx));
+        let sync_row = (!style::CompactLayout::on(cx)).then(|| self.render_sync_row(cx));
         div()
             .id("changes-section")
             .size_full()

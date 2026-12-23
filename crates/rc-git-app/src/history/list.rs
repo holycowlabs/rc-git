@@ -19,7 +19,7 @@ use gpui_component::{ActiveTheme, Icon, Selectable, Sizable};
 use rc_git_core::{CommitSummary, Oid, RefKind};
 use rc_git_kit::back_forward::HistoryScope;
 use rc_git_kit::browser::BrowserModel;
-use rc_git_kit::dates::{format_fork_date_time, format_list_date_time};
+use rc_git_kit::dates::{format_compact_date_time, format_list_date_time};
 use rc_git_kit::history_refs::{BadgeKind, RefBadge, join_remotes};
 use rc_git_kit::history_text::{
     ListSource, author_color_index, author_initials, history_error_label, list_placeholder,
@@ -38,7 +38,7 @@ use crate::style;
 impl HistoryPane {
     /// The search area, the scope and error bars, and the list or its placeholder.
     pub(super) fn render_commits(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let shown = !style::ForkLayout::on(cx)
+        let shown = !style::CompactLayout::on(cx)
             || self.search.reveal == Reveal::Shown
             || self.model.read(cx).search_filter().is_some();
         let search = shown.then(|| self.render_search(cx));
@@ -75,7 +75,7 @@ impl HistoryPane {
         div()
             .debug_selector(|| "history-search".to_owned())
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && style::ForkLayout::on(cx) {
+                if event.keystroke.key == "escape" && style::CompactLayout::on(cx) {
                     cx.stop_propagation();
                     this.close_search(window, cx);
                 }
@@ -99,7 +99,7 @@ impl HistoryPane {
                             .child(Input::new(&self.search.query).small()),
                     )
                     .map(|row| {
-                        if style::ForkLayout::on(cx) {
+                        if style::CompactLayout::on(cx) {
                             row.child(Self::scope_switch(scope, cx))
                         } else {
                             row.child(Self::scope_button("search-message", "Message", scope, cx))
@@ -452,10 +452,10 @@ impl HistoryPane {
             .into_any_element()
     }
 
-    /// Tab: under View ▸ Fork Layout the keyboard moves to the sidebar tree; otherwise to the
+    /// Tab: under View ▸ Compact Layout the keyboard moves to the sidebar tree; otherwise to the
     /// next tab stop, as the window root's Tab does.
     fn next_pane(_: &mut Self, _: &NextPane, window: &mut Window, cx: &mut Context<Self>) {
-        if style::ForkLayout::on(cx) {
+        if style::CompactLayout::on(cx) {
             cx.emit(HistoryEvent::TabOut);
         } else {
             window.focus_next(cx);
@@ -463,19 +463,19 @@ impl HistoryPane {
     }
 
     /// Up and Down move the open commit through the list, as the Swift table's selection did.
-    /// In the Fork layout Home and End go to the first and last loaded row, Page Up and Page
+    /// In the compact layout Home and End go to the first and last loaded row, Page Up and Page
     /// Down move one screen, and Return browses the open commit's files, as a double-click does.
     fn list_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         let page = self.page_rows(cx);
         let delta: isize = match event.keystroke.key.as_str() {
             "up" => -1,
             "down" => 1,
-            "home" if fork => isize::MIN,
-            "end" if fork => isize::MAX,
-            "pageup" if fork => -page,
-            "pagedown" if fork => page,
-            "enter" if fork => {
+            "home" if compact => isize::MIN,
+            "end" if compact => isize::MAX,
+            "pageup" if compact => -page,
+            "pagedown" if compact => page,
+            "enter" if compact => {
                 cx.stop_propagation();
                 self.browse_open_commit(cx);
                 return;
@@ -580,7 +580,7 @@ impl HistoryPane {
             .and_then(|(at, graph)| uncommitted_row::own_graph_row(graph, at));
         let width = graph::width(model.graph_max_lane_count());
         let selected = self.worktree_open();
-        let lit = selected && focused && style::ForkLayout::on(cx);
+        let lit = selected && focused && style::CompactLayout::on(cx);
         let types = self.uncommitted_types(cx);
         let theme = cx.theme();
         let title = if lit { gpui::white() } else { theme.foreground };
@@ -589,7 +589,7 @@ impl HistoryPane {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(style::FORK_BADGE_TITLE_GAP)
+            .gap(style::COMPACT_BADGE_TITLE_GAP)
             .overflow_hidden()
             .child(
                 div()
@@ -617,7 +617,9 @@ impl HistoryPane {
             .pr(style::MARGIN)
             .overflow_hidden()
             .whitespace_nowrap()
-            .map(|row| crate::theme::row_fill(row, selected, lit, style::ForkLayout::on(cx), theme))
+            .map(|row| {
+                crate::theme::row_fill(row, selected, lit, style::CompactLayout::on(cx), theme)
+            })
             .map(|row| match graph_row {
                 Some(graph_row) => row.child(graph::hollow_cell(graph_row, width)),
                 None => row.pl(style::MARGIN),
@@ -662,9 +664,9 @@ impl HistoryPane {
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let time = listed_time(&commit, model.search_filter());
-        let fork = style::ForkLayout::on(cx);
-        let date = if fork {
-            format_fork_date_time(time, (self.offset_at)(time))
+        let compact = style::CompactLayout::on(cx);
+        let date = if compact {
+            format_compact_date_time(time, (self.offset_at)(time))
         } else {
             format_list_date_time(time, (self.offset_at)(time))
         };
@@ -673,18 +675,18 @@ impl HistoryPane {
             .w(style::hash_column_width(cx))
             .flex_none()
             .map(|hash| {
-                if fork {
+                if compact {
                     hash.font_features(style::tabular_figures())
                 } else {
                     hash.font_family(style::MONOSPACE_FONT)
                 }
             })
             .child(SharedString::from(short_hash(&commit.oid)));
-        let author = author_cell(&commit.author_name, columns.author, fork, cx);
-        let lit = fork && selected && focused;
+        let author = author_cell(&commit.author_name, columns.author, compact, cx);
+        let lit = compact && selected && focused;
         let theme = cx.theme();
         let badges = model.row_badges(commit.oid);
-        let subject = subject_cell(badges, &commit.title, fork, lit, theme);
+        let subject = subject_cell(badges, &commit.title, compact, lit, theme);
         let width = graph::width(lanes);
         let weak = cx.entity().downgrade();
         let menu_commit = commit.clone();
@@ -701,14 +703,16 @@ impl HistoryPane {
             .whitespace_nowrap()
             .text_size(style::TEXT_CAPTION)
             .text_color(theme.muted_foreground)
-            .map(|row| crate::theme::row_fill(row, selected, lit, style::ForkLayout::on(cx), theme))
+            .map(|row| {
+                crate::theme::row_fill(row, selected, lit, style::CompactLayout::on(cx), theme)
+            })
             .when(graphed, |row| match graph_row {
                 Some(graph_row) => row.child(graph::cell(graph_row, width)),
                 None => row.child(graph::empty(width)),
             })
             .when(!graphed, |row| row.pl(style::MARGIN))
             .map(|row| {
-                if fork {
+                if compact {
                     row.child(subject).child(author).child(hash)
                 } else {
                     row.child(hash).child(subject).child(author)
@@ -767,10 +771,10 @@ fn type_chip(text: String, lit: bool, theme: &gpui_component::Theme) -> gpui::Di
         .flex_none()
         .flex()
         .items_center()
-        .h(style::FORK_BADGE_HEIGHT)
-        .px(style::FORK_BADGE_INSET)
-        .rounded(style::FORK_BADGE_RADIUS)
-        .text_size(style::TEXT_FORK_BADGE)
+        .h(style::COMPACT_BADGE_HEIGHT)
+        .px(style::COMPACT_BADGE_INSET)
+        .rounded(style::COMPACT_BADGE_RADIUS)
+        .text_size(style::TEXT_COMPACT_BADGE)
         .map(|chip| {
             if lit {
                 lit_badge(chip)
@@ -784,7 +788,7 @@ fn type_chip(text: String, lit: bool, theme: &gpui_component::Theme) -> gpui::Di
 fn ref_badge(
     index: usize,
     badge: &RefBadge,
-    fork: bool,
+    compact: bool,
     lit: bool,
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
@@ -804,14 +808,14 @@ fn ref_badge(
         })
         .flex_none()
         .map(|badge| {
-            if fork {
+            if compact {
                 badge
                     .flex()
                     .items_center()
-                    .h(style::FORK_BADGE_HEIGHT)
-                    .px(style::FORK_BADGE_INSET)
-                    .rounded(style::FORK_BADGE_RADIUS)
-                    .text_size(style::TEXT_FORK_BADGE)
+                    .h(style::COMPACT_BADGE_HEIGHT)
+                    .px(style::COMPACT_BADGE_INSET)
+                    .rounded(style::COMPACT_BADGE_RADIUS)
+                    .text_size(style::TEXT_COMPACT_BADGE)
             } else {
                 badge
                     .px(style::SEGMENT_INSET * 2.)
@@ -822,25 +826,25 @@ fn ref_badge(
             if lit {
                 lit_badge(badge)
             } else {
-                let (fill, text) = crate::theme::badge_colors(color, fork, theme);
+                let (fill, text) = crate::theme::badge_colors(color, compact, theme);
                 badge.bg(fill).text_color(text)
             }
         })
         .child(SharedString::from(badge.label.clone()))
         .when(on_remote, |badge| {
-            badge.gap(style::FORK_BADGE_GAP).child(
+            badge.gap(style::COMPACT_BADGE_GAP).child(
                 div()
                     .debug_selector(|| "ref-badge-cloud".to_owned())
                     .flex_none()
                     .child(
                         Icon::new(icons::icon(Glyph::Ref(RefKind::RemoteBranch)))
-                            .size(style::TEXT_FORK_BADGE),
+                            .size(style::TEXT_COMPACT_BADGE),
                     ),
             )
         })
 }
 
-fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoElement + use<> {
+fn author_cell(name: &str, width: f64, compact: bool, cx: &gpui::App) -> impl IntoElement + use<> {
     div()
         .w(style::points(width))
         .flex_none()
@@ -848,7 +852,7 @@ fn author_cell(name: &str, width: f64, fork: bool, cx: &gpui::App) -> impl IntoE
         .items_center()
         .gap(style::ROW_GAP)
         .overflow_hidden()
-        .when(fork, |cell| cell.child(initials_square(name, cx)))
+        .when(compact, |cell| cell.child(initials_square(name, cx)))
         .child(
             div()
                 .flex_1()
@@ -868,7 +872,7 @@ pub(super) fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + 
         .flex()
         .items_center()
         .justify_center()
-        .rounded(style::FORK_BADGE_RADIUS)
+        .rounded(style::COMPACT_BADGE_RADIUS)
         .bg(color)
         .text_size(style::TEXT_INITIALS)
         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -879,12 +883,12 @@ pub(super) fn initials_square(name: &str, cx: &gpui::App) -> impl IntoElement + 
 fn subject_cell(
     badges: &[RefBadge],
     title: &str,
-    fork: bool,
+    compact: bool,
     lit: bool,
     theme: &gpui_component::Theme,
 ) -> impl IntoElement + use<> {
-    let badged = fork && !badges.is_empty();
-    let badges = if fork {
+    let badged = compact && !badges.is_empty();
+    let badges = if compact {
         Cow::Owned(join_remotes(badges))
     } else {
         Cow::Borrowed(badges)
@@ -895,8 +899,8 @@ fn subject_cell(
         .overflow_hidden()
         .flex()
         .items_center()
-        .gap(if fork {
-            style::FORK_BADGE_GAP
+        .gap(if compact {
+            style::COMPACT_BADGE_GAP
         } else {
             style::SEGMENT_INSET * 2.
         })
@@ -904,19 +908,19 @@ fn subject_cell(
             badges
                 .iter()
                 .enumerate()
-                .map(|(index, badge)| ref_badge(index, badge, fork, lit, theme)),
+                .map(|(index, badge)| ref_badge(index, badge, compact, lit, theme)),
         )
         .child(
             div()
                 .when(badged, |title| {
-                    title.pl(style::FORK_BADGE_TITLE_GAP - style::FORK_BADGE_GAP)
+                    title.pl(style::COMPACT_BADGE_TITLE_GAP - style::COMPACT_BADGE_GAP)
                 })
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
                 .debug_selector(|| "commit-title".to_owned())
-                .when(!fork, |title| title.text_size(style::TEXT_BODY))
+                .when(!compact, |title| title.text_size(style::TEXT_BODY))
                 .text_color(if lit { gpui::white() } else { theme.foreground })
                 .child(SharedString::from(title.to_owned())),
         )

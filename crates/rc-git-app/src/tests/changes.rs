@@ -352,7 +352,7 @@ fn a_commit_sends_exactly_the_ticked_selections(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut TestAppContext) {
+fn compact_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let model = cx.read(|cx| {
         opened
@@ -364,15 +364,15 @@ fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut 
     let model = model.unwrap_or_else(|| panic!("no Changes"));
     let grouping = |cx: &mut TestAppContext| cx.read(|cx| model.read(cx).grouping());
     assert_eq!(grouping(cx), ChangeGrouping::Flat);
-    let set_fork = |on: bool, cx: &mut TestAppContext| {
-        cx.update(|cx| cx.set_global(crate::style::ForkLayout(on)));
+    let set_compact = |on: bool, cx: &mut TestAppContext| {
+        cx.update(|cx| cx.set_global(crate::style::CompactLayout(on)));
         opened
             .window
-            .update(cx, |window, cx| window.set_fork_layout(on, cx));
+            .update(cx, |window, cx| window.set_compact_layout(on, cx));
     };
-    set_fork(true, cx);
+    set_compact(true, cx);
     assert_eq!(grouping(cx), ChangeGrouping::Folders);
-    set_fork(false, cx);
+    set_compact(false, cx);
     assert_eq!(grouping(cx), ChangeGrouping::Flat, "off: as before");
     model
         .update(cx, |model, cx| {
@@ -382,7 +382,7 @@ fn fork_layout_groups_the_changes_in_folders_until_a_grouping_is_saved(cx: &mut 
     model
         .update(cx, |model, cx| model.set_grouping(ChangeGrouping::Flat, cx))
         .unwrap();
-    set_fork(true, cx);
+    set_compact(true, cx);
     assert_eq!(grouping(cx), ChangeGrouping::Flat, "the saved choice wins");
 }
 
@@ -1053,8 +1053,8 @@ fn a_typed_commit_message_keeps_a_new_build_waiting(cx: &mut TestAppContext) {
     assert!(cx.read(|cx| opened.window.read(cx).is_busy(cx)));
 }
 
-fn fork_layout(opened: &Opened1, on: bool, cx: &mut TestAppContext) -> VisualTestContext {
-    cx.update(|cx| cx.set_global(crate::style::ForkLayout(on)));
+fn compact_layout(opened: &Opened1, on: bool, cx: &mut TestAppContext) -> VisualTestContext {
+    cx.update(|cx| cx.set_global(crate::style::CompactLayout(on)));
     let mut visual = opened.visual(cx);
     visual.update(|window, _| window.refresh());
     visual.run_until_parked();
@@ -1062,11 +1062,11 @@ fn fork_layout(opened: &Opened1, on: bool, cx: &mut TestAppContext) -> VisualTes
 }
 
 #[gpui::test]
-fn fork_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
+fn compact_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let list = cx.read(|cx| {
         opened
             .window
@@ -1110,11 +1110,11 @@ fn fork_layout_fills_the_selected_change_blue_only_while_the_list_has_focus(
 }
 
 #[gpui::test]
-fn fork_layout_fills_the_picked_stash_blue_only_while_the_stashes_have_focus(
+fn compact_layout_fills_the_picked_stash_blue_only_while_the_stashes_have_focus(
     cx: &mut TestAppContext,
 ) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let rows = visual
         .debug_bounds("stash-rows")
         .unwrap_or_else(|| panic!("the stash list is drawn"));
@@ -1136,16 +1136,16 @@ fn fork_layout_fills_the_picked_stash_blue_only_while_the_stashes_have_focus(
 }
 
 #[gpui::test]
-fn the_changes_sync_row_shows_only_without_the_fork_bar(cx: &mut TestAppContext) {
+fn the_changes_sync_row_shows_only_without_the_compact_bar(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     assert!(visual.debug_bounds("changes-sync").is_none());
-    let mut visual = fork_layout(&opened, false, cx);
+    let mut visual = compact_layout(&opened, false, cx);
     assert!(visual.debug_bounds("changes-sync").is_some());
 }
 
 #[gpui::test]
-fn fork_layout_tick_boxes_take_the_selection_blue_and_turn_white_on_it(cx: &mut TestAppContext) {
+fn compact_layout_tick_boxes_take_the_selection_blue_and_turn_white_on_it(cx: &mut TestAppContext) {
     let _opened = open_changes(cx);
     cx.update(|cx| {
         use gpui_component::ActiveTheme;
@@ -1161,32 +1161,34 @@ fn fork_layout_tick_boxes_take_the_selection_blue_and_turn_white_on_it(cx: &mut 
 }
 
 #[gpui::test]
-fn the_fork_bar_replaces_the_mode_switch_and_navigation_until_turned_off(cx: &mut TestAppContext) {
+fn the_compact_bar_replaces_the_mode_switch_and_navigation_until_turned_off(
+    cx: &mut TestAppContext,
+) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     for selector in [
-        "fork-fetch",
-        "fork-pull",
-        "fork-push",
-        "fork-stash",
-        "fork-title",
-        "fork-branch",
+        "compact-fetch",
+        "compact-pull",
+        "compact-push",
+        "compact-stash",
+        "compact-title",
+        "compact-branch",
     ] {
         assert!(visual.debug_bounds(selector).is_some(), "{selector} shows");
     }
     assert!(visual.debug_bounds("mode-switch").is_none());
     assert!(visual.debug_bounds("navigation").is_none());
 
-    let mut visual = fork_layout(&opened, false, cx);
+    let mut visual = compact_layout(&opened, false, cx);
     assert!(visual.debug_bounds("mode-switch").is_some());
     assert!(visual.debug_bounds("navigation").is_some());
-    assert!(visual.debug_bounds("fork-fetch").is_none());
+    assert!(visual.debug_bounds("compact-fetch").is_none());
 }
 
 #[gpui::test]
-fn the_fork_bar_draws_its_button_names_at_twelve_points(cx: &mut TestAppContext) {
+fn the_compact_bar_draws_its_button_names_at_twelve_points(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     for selector in [
         "toolbar-label-Fetch",
         "toolbar-label-Pull",
@@ -1208,14 +1210,14 @@ fn the_fork_bar_draws_its_button_names_at_twelve_points(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_fork_bar_puts_the_push_count_in_a_badge(cx: &mut TestAppContext) {
+fn the_compact_bar_puts_the_push_count_in_a_badge(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let sync = opened.sync(cx);
     wait_until(cx, |cx| {
         let sync = sync.clone();
         cx.read(|cx| sync.read(cx).remote_status().is_some())
     });
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     assert!(
         visual.debug_bounds("count-badge").is_none(),
         "nothing to push"
@@ -1233,26 +1235,26 @@ fn the_fork_bar_puts_the_push_count_in_a_badge(cx: &mut TestAppContext) {
                 .is_some_and(|status| status.ahead == 3)
         })
     });
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let badge = visual
         .debug_bounds("count-badge")
         .unwrap_or_else(|| panic!("the push count shows in a badge"));
-    let push = visual.debug_bounds("fork-push").unwrap();
+    let push = visual.debug_bounds("compact-push").unwrap();
     assert!(push.contains(&badge.center()), "the badge sits in Push");
 }
 
 #[gpui::test]
-fn the_fork_bar_fetch_runs_the_guarded_fetch_the_menu_runs(cx: &mut TestAppContext) {
+fn the_compact_bar_fetch_runs_the_guarded_fetch_the_menu_runs(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let sync = opened.sync(cx);
     wait_until(cx, |cx| {
         let sync = sync.clone();
         cx.read(|cx| sync.read(cx).remote_status().is_some())
     });
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let fetch = visual
-        .debug_bounds("fork-fetch")
-        .unwrap_or_else(|| panic!("fork-fetch is drawn"));
+        .debug_bounds("compact-fetch")
+        .unwrap_or_else(|| panic!("compact-fetch is drawn"));
     visual.simulate_click(fetch.center(), gpui::Modifiers::none());
     wait_until(cx, |_| opened.calls(ActionKind::Fetch).len() == 1);
     let tasks = opened.tasks(cx);
@@ -1270,15 +1272,15 @@ fn the_fork_bar_fetch_runs_the_guarded_fetch_the_menu_runs(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn the_fork_bar_stash_stashes_the_ticked_files_as_the_commit_box_does(cx: &mut TestAppContext) {
+fn the_compact_bar_stash_stashes_the_ticked_files_as_the_commit_box_does(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let model = opened.changes(cx);
     let ticked = cx.read(|cx| model.read(cx).ticked_paths());
     assert!(!ticked.is_empty());
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let stash = visual
-        .debug_bounds("fork-stash")
-        .unwrap_or_else(|| panic!("fork-stash is drawn"));
+        .debug_bounds("compact-stash")
+        .unwrap_or_else(|| panic!("compact-stash is drawn"));
     visual.simulate_click(stash.center(), gpui::Modifiers::none());
     wait_until(cx, |cx| {
         matches!(opened.sheet(cx), Some(OpenSheet::Challenge(_)))
@@ -1375,12 +1377,12 @@ fn discard_hunk_in_a_hunk_bar_asks_and_leaves_the_tick_alone(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn the_fork_bar_branch_asks_for_a_name_as_new_branch_does(cx: &mut TestAppContext) {
+fn the_compact_bar_branch_asks_for_a_name_as_new_branch_does(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
-    let mut visual = fork_layout(&opened, true, cx);
+    let mut visual = compact_layout(&opened, true, cx);
     let branch = visual
-        .debug_bounds("fork-branch")
-        .unwrap_or_else(|| panic!("fork-branch is drawn"));
+        .debug_bounds("compact-branch")
+        .unwrap_or_else(|| panic!("compact-branch is drawn"));
     visual.simulate_click(branch.center(), gpui::Modifiers::none());
     wait_until(cx, |cx| {
         matches!(opened.sheet(cx), Some(OpenSheet::RefName(_)))
@@ -1659,7 +1661,7 @@ fn the_repository_menu_ticks_commits_and_discards_only_while_changes_shows(
         "no list and no Stash button on screen"
     );
     visual.update(|_, cx| {
-        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::style::CompactLayout(true));
         cx.refresh_windows();
     });
     assert!(
@@ -1667,7 +1669,7 @@ fn the_repository_menu_ticks_commits_and_discards_only_while_changes_shows(
         "the toolbar has Stash"
     );
     visual.update(|_, cx| {
-        cx.set_global(crate::style::ForkLayout(false));
+        cx.set_global(crate::style::CompactLayout(false));
         cx.refresh_windows();
     });
     visual.dispatch_action(ShowChanges);

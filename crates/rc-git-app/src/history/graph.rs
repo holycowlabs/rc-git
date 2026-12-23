@@ -108,13 +108,13 @@ fn strokes(row: &GraphRow, bounds: Bounds<Pixels>, cx: &App) -> Vec<Stroke> {
 }
 
 fn paint(row: &GraphRow, hollow: bool, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
-    let fork = style::ForkLayout::on(cx);
-    let (stroke_width, dot, merge_dot, ring) = if fork {
+    let compact = style::CompactLayout::on(cx);
+    let (stroke_width, dot, merge_dot, ring) = if compact {
         (
-            style::FORK_GRAPH_STROKE,
-            style::FORK_GRAPH_DOT,
-            style::FORK_GRAPH_MERGE_DOT,
-            style::FORK_GRAPH_RING,
+            style::COMPACT_GRAPH_STROKE,
+            style::COMPACT_GRAPH_DOT,
+            style::COMPACT_GRAPH_MERGE_DOT,
+            style::COMPACT_GRAPH_RING,
         )
     } else {
         (

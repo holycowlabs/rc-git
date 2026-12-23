@@ -789,7 +789,7 @@ fn a_click_on_a_column_handle_saves_no_width(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppContext) {
+fn compact_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -809,7 +809,7 @@ fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppConte
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert_eq!(height(&mut visual).to_bits(), 20.0_f32.to_bits());
     harness.shell.update(&mut visual, |shell, cx| {
@@ -825,13 +825,13 @@ fn fork_layout_rows_are_20_points_and_follow_the_text_zoom(cx: &mut TestAppConte
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert_eq!(height(&mut visual).to_bits(), 56.0_f32.to_bits());
 }
 
 #[gpui::test]
-fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut TestAppContext) {
+fn compact_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -852,7 +852,7 @@ fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut Te
     let date = width_of(&mut visual, "date-column");
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert!(
         between(&mut visual) > 72.0,
@@ -860,12 +860,12 @@ fn fork_layout_moves_the_commit_after_the_author_and_refits_the_date(cx: &mut Te
     );
     assert!(
         width_of(&mut visual, "date-column") > date,
-        "refitted to the longer Fork date"
+        "refitted to the longer compact date"
     );
 }
 
 #[gpui::test]
-fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppContext) {
+fn compact_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppContext) {
     let fake = history_repo(3);
     fake.state().commits.get_mut(&oid(MAIN_COMMIT)).unwrap()[0].oid = oid(MAIN_COMMIT);
     let harness = harness(cx, &[("/repo/a", fake)]);
@@ -893,7 +893,7 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     let (badge, gap) = measure(&mut visual);
     assert_eq!(badge.to_bits(), 14.0_f32.to_bits());
@@ -905,7 +905,7 @@ fn fork_layout_slims_the_ref_badges_and_widens_the_column_gaps(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAppContext) {
+fn compact_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -919,7 +919,7 @@ fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAp
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert_eq!(
         width_of(&mut visual, "hash-column").to_bits(),
@@ -928,7 +928,7 @@ fn fork_layout_narrows_the_commit_column_to_the_system_font_hash(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContext) {
+fn compact_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -944,14 +944,14 @@ fn fork_layout_sets_the_whole_commit_row_in_one_text_size(cx: &mut TestAppContex
     assert!(title > hash, "off: the title is a size larger");
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     let (title, hash) = heights(&mut visual);
     assert_eq!(title.to_bits(), hash.to_bits());
 }
 
 #[gpui::test]
-fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
+fn compact_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -964,7 +964,7 @@ fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     let square = visual.debug_bounds("initials").unwrap();
     assert_eq!(f32::from(square.size.width).to_bits(), 16.0_f32.to_bits());
@@ -972,7 +972,7 @@ fn fork_layout_draws_16_point_initials_inside_the_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn fork_layout_drops_the_row_hover_tint(cx: &mut TestAppContext) {
+fn compact_layout_drops_the_row_hover_tint(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -985,13 +985,13 @@ fn fork_layout_drops_the_row_hover_tint(cx: &mut TestAppContext) {
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert!(visual.debug_bounds("row-hover").is_none());
 }
 
 #[gpui::test]
-fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
+fn compact_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     cx: &mut TestAppContext,
 ) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
@@ -1013,7 +1013,7 @@ fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     click_first_row(&mut visual);
     assert!(
@@ -1029,7 +1029,7 @@ fn fork_layout_fills_the_selected_commit_blue_only_while_the_list_has_focus(
 }
 
 #[gpui::test]
-fn fork_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
+fn compact_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
     cx: &mut TestAppContext,
 ) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
@@ -1044,7 +1044,7 @@ fn fork_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert!(visual.debug_bounds("history-search").is_none());
     visual.dispatch_action(crate::menus::Find);
@@ -1076,7 +1076,7 @@ fn fork_layout_hides_the_search_bar_until_find_and_escape_drops_the_search(
 }
 
 #[gpui::test]
-fn fork_layout_draws_message_and_author_as_one_segmented_control(cx: &mut TestAppContext) {
+fn compact_layout_draws_message_and_author_as_one_segmented_control(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -1089,7 +1089,7 @@ fn fork_layout_draws_message_and_author_as_one_segmented_control(cx: &mut TestAp
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.dispatch_action(SearchCommits);
     visual.run_until_parked();
     let switch = visual
@@ -1103,7 +1103,7 @@ fn fork_layout_draws_message_and_author_as_one_segmented_control(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn fork_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut TestAppContext) {
+fn compact_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", history_repo(3))]);
     let window = open_settled(&harness, cx, "/repo/a");
     let tab = only_tab(&harness, cx);
@@ -1123,7 +1123,7 @@ fn fork_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut Tes
     });
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert!(
         visual.debug_bounds("history-search").is_some(),
@@ -1132,7 +1132,7 @@ fn fork_layout_keeps_the_search_bar_while_a_search_filters_the_list(cx: &mut Tes
 }
 
 #[gpui::test]
-fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
+fn compact_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut TestAppContext) {
     let fake = two_file_commit_repo();
     {
         let mut state = fake.state();
@@ -1153,7 +1153,7 @@ fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut 
     assert!(visual.debug_bounds("summary-pull-request").is_none());
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     assert!(visual.debug_bounds("summary-date").is_some());
     let link = visual.debug_bounds("summary-pull-request").unwrap();
@@ -1181,7 +1181,7 @@ fn fork_layout_header_line_dates_the_commit_and_links_its_pull_request(cx: &mut 
 }
 
 #[gpui::test]
-fn fork_layout_draws_change_letters_in_colored_squares(cx: &mut TestAppContext) {
+fn compact_layout_draws_change_letters_in_colored_squares(cx: &mut TestAppContext) {
     let (harness, _window, tab, pane) = open_newest_commit(cx, two_file_commit_repo());
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     pane.update(&mut visual, |pane, cx| {
@@ -1194,7 +1194,7 @@ fn fork_layout_draws_change_letters_in_colored_squares(cx: &mut TestAppContext) 
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     let square = visual.debug_bounds("status-square").unwrap();
     assert_eq!(square.size.width, square.size.height);
@@ -1311,12 +1311,12 @@ fn all_branches_follows_a_switch_in_another_tab_of_the_same_repository(cx: &mut 
 }
 
 fn side_by_side_view(
-    fork_layout: bool,
+    compact_layout: bool,
     lines: usize,
     cx: &mut TestAppContext,
 ) -> (Entity<DiffView>, VisualTestContext) {
     cx.update(|cx| {
-        cx.set_global(crate::style::ForkLayout(fork_layout));
+        cx.set_global(crate::style::CompactLayout(compact_layout));
         cx.set_global(crate::diff::SideBySideDiff(true));
     });
     diff_view_showing(lines, cx)
@@ -1338,7 +1338,7 @@ fn side_by_side_pairs_the_rows_and_builds_only_the_ones_on_screen(cx: &mut TestA
 }
 
 #[gpui::test]
-fn side_by_side_waits_for_the_fork_layout(cx: &mut TestAppContext) {
+fn side_by_side_waits_for_the_compact_layout(cx: &mut TestAppContext) {
     let (view, visual) = side_by_side_view(false, 10, cx);
     assert_eq!(visual.read(|cx| view.read(cx).side_row_count()), None);
 }
@@ -1397,7 +1397,7 @@ impl gpui::Render for LabelAboveDiff {
 fn a_shift_press_on_a_side_row_drops_a_label_selection(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::style::CompactLayout(true));
         cx.set_global(crate::diff::SideBySideDiff(true));
     });
     let window = cx.add_window(|_, cx| {
@@ -1440,7 +1440,7 @@ fn a_shift_press_on_a_side_row_drops_a_label_selection(cx: &mut TestAppContext) 
 #[gpui::test]
 fn switching_unified_and_side_by_side_keeps_the_top_line(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.set_global(crate::style::ForkLayout(true));
+        cx.set_global(crate::style::CompactLayout(true));
         cx.set_global(crate::diff::SideBySideDiff(false));
     });
     let (view, mut visual) = diff_view_showing(5_000, cx);
@@ -1477,7 +1477,7 @@ fn switching_unified_and_side_by_side_keeps_the_top_line(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn fork_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut TestAppContext) {
+fn compact_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut TestAppContext) {
     let fake = history_repo(60);
     fake.state()
         .tree_of
@@ -1488,7 +1488,7 @@ fn fork_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut Te
     let mut visual = VisualTestContext::from_window(tab.handle.into(), cx);
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.dispatch_action(ShowHistory);
     rows_shown(&window, &mut visual, cx);
     let model = model(&window, cx);
@@ -1526,7 +1526,7 @@ fn fork_layout_home_end_page_keys_move_and_return_browses_the_commit(cx: &mut Te
 }
 
 #[gpui::test]
-fn fork_layout_joins_a_branch_and_its_remote_into_one_badge(cx: &mut TestAppContext) {
+fn compact_layout_joins_a_branch_and_its_remote_into_one_badge(cx: &mut TestAppContext) {
     let fake = history_repo(3);
     {
         let mut state = fake.state();
@@ -1550,7 +1550,7 @@ fn fork_layout_joins_a_branch_and_its_remote_into_one_badge(cx: &mut TestAppCont
     );
     harness
         .shell
-        .update(&mut visual, crate::app::Shell::toggle_fork_layout);
+        .update(&mut visual, crate::app::Shell::toggle_compact_layout);
     visual.run_until_parked();
     let cloud = visual
         .debug_bounds("ref-badge-cloud")
@@ -1561,7 +1561,7 @@ fn fork_layout_joins_a_branch_and_its_remote_into_one_badge(cx: &mut TestAppCont
         "v1 is the last badge, after main's"
     );
     let gap = f32::from(tag.left() - cloud.right());
-    let inset = f32::from(crate::style::FORK_BADGE_INSET + crate::style::FORK_BADGE_GAP);
+    let inset = f32::from(crate::style::COMPACT_BADGE_INSET + crate::style::COMPACT_BADGE_GAP);
     assert_eq!(
         gap.to_bits(),
         inset.to_bits(),

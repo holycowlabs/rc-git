@@ -28,7 +28,7 @@ pub struct Clock {
 /// How many days before today the Since field starts at, as the Swift picker did.
 pub const SINCE_DAYS_BACK: i64 = 30;
 
-/// Whether the search bar shows while View ▸ Fork Layout hides it at rest: Search Commits or
+/// Whether the search bar shows while View ▸ Compact Layout hides it at rest: Search Commits or
 /// Find (⌘F) shows it, Escape hides it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reveal {
@@ -54,7 +54,7 @@ pub struct SearchControls {
     pub since_on: bool,
     /// Whether the until bound is on.
     pub until_on: bool,
-    /// Whether the bar shows with View ▸ Fork Layout on; the classic layout, and a search in
+    /// Whether the bar shows with View ▸ Compact Layout on; the classic layout, and a search in
     /// force, always show it.
     pub reveal: Reveal,
     offset_at: OffsetAt,

@@ -66,11 +66,11 @@ pub enum HistoryEvent {
     BrowseCommit(CommitSummary),
     /// The detail's Back button: step back through the app-wide list.
     DetailBack,
-    /// A pull request number in the Fork layout's commit header line was clicked.
+    /// A pull request number in the compact layout's commit header line was clicked.
     OpenPullRequest(u64),
     /// An item of the Uncommitted Changes row's context menu.
     Uncommitted(UncommittedAction),
-    /// Tab in the commit list under View ▸ Fork Layout: the keyboard moves on to the sidebar.
+    /// Tab in the commit list under View ▸ Compact Layout: the keyboard moves on to the sidebar.
     TabOut,
 }
 
@@ -350,7 +350,7 @@ impl HistoryPane {
         cx.notify();
     }
 
-    /// Escape in the search bar with View ▸ Fork Layout on: drops the search, hides the bar
+    /// Escape in the search bar with View ▸ Compact Layout on: drops the search, hides the bar
     /// and gives the keyboard back to the list.
     pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.clear(window, cx);
@@ -651,7 +651,7 @@ impl HistoryPane {
             loaded.iter().position(|commit| commit.oid == head)
         };
         let inputs = RowInputs {
-            fork: crate::style::ForkLayout::on(cx),
+            compact: crate::style::CompactLayout::on(cx),
             filtered: model.search_filter().is_some()
                 || *model.history_scope() != HistoryScope::All,
             place: uncommitted_row::place(
@@ -697,7 +697,7 @@ impl HistoryPane {
     }
 
     /// Follows the change list while its files are open: the file list and the diff. The row
-    /// going away (a clean tree, a moved `HEAD`, a search, the Fork layout turned off) closes
+    /// going away (a clean tree, a moved `HEAD`, a search, the compact layout turned off) closes
     /// the detail; a list between scans keeps it. A picked file gone from a rescan gives way to
     /// the first one left.
     pub(crate) fn worktree_changed(&mut self, cx: &mut Context<Self>) {

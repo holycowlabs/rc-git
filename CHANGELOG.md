@@ -12,7 +12,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 ### Changed
 
 - The toolbar's button that goes back to the default branch shows a branch with an arrow, no
-  longer an Undo arrow, and with View ▸ Fork Layout on it is named "Default Branch".
+  longer an Undo arrow, and with View ▸ Compact Layout on it is named "Default Branch".
+
+- The denser layout in the View menu is now named Compact Layout. If you had it on, it stays on.
 
 - The View menu says what the command does now: Hide Sidebar or Show Sidebar, and Exit Full
   Screen while the window is in full screen.
@@ -20,7 +22,7 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Open Recent Repository… (⌃R) moved into the File ▸ Open Recent submenu, so the File menu has
   one entry for recent repositories.
 
-- View ▸ Side-by-Side Diff stays in the menu while Fork Layout is off, greyed out, instead of
+- View ▸ Side-by-Side Diff stays in the menu while Compact Layout is off, greyed out, instead of
   disappearing.
 
 ## 2026-12-22
@@ -39,19 +41,19 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Changed
 
-- With View ▸ Fork Layout on, History of all branches or of the checked-out branch puts your work
-  first: the checked-out branch takes the graph's first column and color, and the Uncommitted
+- With View ▸ Compact Layout on, History of all branches or of the checked-out branch puts your
+  work first: the checked-out branch takes the graph's first column and color, and the Uncommitted
   Changes row is on top, with a line down to `HEAD`. Other branches are drawn beside it, still
   sorted by date, even when their commits are newer.
 
-- With View ▸ Fork Layout on, a History row shows fewer branch labels, so the commit title has
+- With View ▸ Compact Layout on, a History row shows fewer branch labels, so the commit title has
   room: a branch and its remote branch on the same commit are one label with a cloud, and
   `origin/HEAD` no longer has its own. Point at the label to see every name.
 
-- With View ▸ Fork Layout on, the top of the sidebar in Files and Changes names the working tree
-  and its branch on one row, cut with an ellipsis when long. Point at it for the full name.
+- With View ▸ Compact Layout on, the top of the sidebar in Files and Changes names the working
+  tree and its branch on one row, cut with an ellipsis when long. Point at it for the full name.
 
-- With View ▸ Fork Layout on, the toolbar's button names (Fetch, Pull, Push, Stash, Branch,
+- With View ▸ Compact Layout on, the toolbar's button names (Fetch, Pull, Push, Stash, Branch,
   Default Branch, Sync) are smaller, so the repository name beside them stands out.
 
 - Diffs are easier to read: changed lines keep the normal text color on a stronger green or red
@@ -62,7 +64,7 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - When a line was edited, its diff marks the words that changed inside the removed and the added
   line, side by side too.
 
-- With View ▸ Fork Layout on, the Changes list looks like History: larger file names, blue tick
+- With View ▸ Compact Layout on, the Changes list looks like History: larger file names, blue tick
   boxes, bigger status letters, the sidebar's heading style, and stashes that fill blue when
   picked. Its own Fetch, Pull and Push row is gone, as the toolbar has the same buttons.
 
@@ -74,34 +76,33 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Fixed
 
-- With View ▸ Fork Layout on, Files shows how many files changed beside Local Changes, and the
+- With View ▸ Compact Layout on, Files shows how many files changed beside Local Changes, and the
   toolbar's Stash works there. The count was "-" and Stash was grey until you opened History or
   Changes.
 
-- With View ▸ Fork Layout on, the branch line and the commits to push or pull above the diff in
+- With View ▸ Compact Layout on, the branch line and the commits to push or pull above the diff in
   Local Changes show in full. They were cut to half their height, with a blank gap under them.
 
 ## 2026-12-21
 
 ### Added
 
-- With View ▸ Fork Layout on, History shows an "Uncommitted Changes" row right above the commit
-  `HEAD` is on when files changed on disk, even when a newer branch's commits sit above it, with
-  a hollow dot joined to that commit in the graph.
-  It shows the three most common file types with their file counts (`rs 14`, `md 3`), then
-  "+N more" for the rest. Click it, or move to it with the arrow keys,
-  to see the changed files and their diffs under the list without leaving History, under one
-  bar that names the change count. Click a commit to go back to it.
+- With View ▸ Compact Layout on, History shows an "Uncommitted Changes" row right above the commit
+  `HEAD` is on when files changed on disk, even when a newer branch's commits sit above it, with a
+  hollow dot joined to that commit in the graph. It shows the three most common file types with
+  their file counts (`rs 14`, `md 3`), then "+N more" for the rest. Click it, or move to it with
+  the arrow keys, to see the changed files and their diffs under the list without leaving History,
+  under one bar that names the change count. Click a commit to go back to it.
 
-- With View ▸ Fork Layout on, History takes Home and End to jump to the first and last loaded
+- With View ▸ Compact Layout on, History takes Home and End to jump to the first and last loaded
   commit, Page Up and Page Down to move one screen, and Return to browse the selected commit's
   files, as a double-click does.
 
-- With View ▸ Fork Layout on, right-click the Uncommitted Changes row in History for Commit…
+- With View ▸ Compact Layout on, right-click the Uncommitted Changes row in History for Commit…
   (opens Local Changes), Stash Changes, and Discard All Changes…, which asks before it throws
   any change away.
 
-- With View ▸ Fork Layout on, the sidebar's branch tree takes the keyboard once you click it:
+- With View ▸ Compact Layout on, the sidebar's branch tree takes the keyboard once you click it:
   Up and Down move through the rows and show the branch you land on, Left and Right fold and
   unfold a section or folder, and Return checks out the branch, as a double-click does. Tab
   moves between the sidebar and the History list. The selected row turns blue while the
@@ -116,67 +117,67 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Changed
 
-- With View ▸ Fork Layout on, History's branch and tag labels are slimmer and sit closer
-  together, and the columns have more room between them, closer to Fork.
-- With View ▸ Fork Layout on, the selected row in History and in the Changes file list is blue
+- With View ▸ Compact Layout on, History's branch and tag labels are slimmer and sit closer
+  together, and the columns have more room between them.
+- With View ▸ Compact Layout on, the selected row in History and in the Changes file list is blue
   with white text while that list has the keyboard, and turns grey when you click elsewhere, as
   in Finder and Mail.
-- With View ▸ Fork Layout on, the toolbar's Pull and Push keep their labels and show the
+- With View ▸ Compact Layout on, the toolbar's Pull and Push keep their labels and show the
   commit count in a small blue badge instead ("Pull 1 Commit" no longer widens the button), so
   the repository title stays put. Back to Default Branch and Sync are labeled "Default" and
   "Sync" there too.
-- With View ▸ Fork Layout on, History's search bar stays hidden until you press ⌘F (Edit ▸ Find) or
-  View ▸ Search Commits (⇧⌘F), giving the commit list more room. Escape clears the search and
-  hides the bar again.
-- With View ▸ Fork Layout on, the search bar's Message and Author choice is one Mac-style
+- With View ▸ Compact Layout on, History's search bar stays hidden until you press ⌘F (Edit ▸
+  Find) or View ▸ Search Commits (⇧⌘F), giving the commit list more room. Escape clears the search
+  and hides the bar again.
+- With View ▸ Compact Layout on, the search bar's Message and Author choice is one Mac-style
   segmented control with two equal halves.
 
-- With View ▸ Fork Layout on, History's Commit column shows the short hash in the system font
+- With View ▸ Compact Layout on, History's Commit column shows the short hash in the system font
   with even-width digits, in a narrower column, so it matches the text beside it.
 
-- With View ▸ Fork Layout on, a History row sets the commit title in the same 12 pt size as its
-  author, commit and date, so the whole row sits on one line of text, as in Fork.
+- With View ▸ Compact Layout on, a History row sets the commit title in the same 12 pt size as its
+  author, commit and date, so the whole row sits on one line of text.
 
-- With View ▸ Fork Layout on, the author initials in History and the commit header are larger
+- With View ▸ Compact Layout on, the author initials in History and the commit header are larger
   (9 pt letters in a 16 pt square), so two letters read clearly.
 
-- With View ▸ Fork Layout on, History's graph draws thicker lines and larger commit dots with a
+- With View ▸ Compact Layout on, History's graph draws thicker lines and larger commit dots with a
   thin ring around each dot, so the graph reads as well as the text beside it.
 
-- With View ▸ Fork Layout on, History's branch and tag label text is a shade darker in light mode
-  and lighter in dark mode, so every label reads at 4.5:1 or better against its tint.
+- With View ▸ Compact Layout on, History's branch and tag label text is a shade darker in light
+  mode and lighter in dark mode, so every label reads at 4.5:1 or better against its tint.
 
-- With View ▸ Fork Layout on, list rows (History, Changes, the sidebar's refs, stashes and pull
-  requests) no longer tint under the mouse pointer, as in Finder and Fork; buttons still do.
+- With View ▸ Compact Layout on, list rows (History, Changes, the sidebar's refs, stashes and pull
+  requests) no longer tint under the mouse pointer, as in Finder; buttons still do.
 
-- With View ▸ Fork Layout on, the mouse pointer stays an arrow over sidebar rows, pull request
+- With View ▸ Compact Layout on, the mouse pointer stays an arrow over sidebar rows, pull request
   rows and the ref banner; the pointing hand shows over links only, as on the Mac.
 
-- With View ▸ Fork Layout on, window tabs share the whole width of a slimmer tab strip with
-  their titles centered, as in Fork and Safari, instead of sitting in narrow boxes on the left.
+- With View ▸ Compact Layout on, window tabs share the whole width of a slimmer tab strip with
+  their titles centered, as in Safari, instead of sitting in narrow boxes on the left.
 
-- With View ▸ Fork Layout on, the content area runs flat to the window's right and bottom edges
+- With View ▸ Compact Layout on, the content area runs flat to the window's right and bottom edges
   instead of floating as a rounded card, with one thin line between it and the sidebar, as in
-  Finder and Fork.
+  Finder.
 
-- With View ▸ Fork Layout on, a branch row in the sidebar writes how far it is ahead of or
+- With View ▸ Compact Layout on, a branch row in the sidebar writes how far it is ahead of or
   behind its upstream arrow first (`↑3 ↓1`), the same way as everywhere else.
 
-- With View ▸ Fork Layout on, the sidebar section names (Branches, Remotes, Tags) are 11 pt
+- With View ▸ Compact Layout on, the sidebar section names (Branches, Remotes, Tags) are 11 pt
   semibold in the secondary text color, as in Finder, so they no longer look like disabled rows.
 
-- With View ▸ Fork Layout on, the sidebar draws branch, remote, tag and folder icons in one
-  grey, as in Fork and Finder; only the branch you are on keeps a blue icon.
+- With View ▸ Compact Layout on, the sidebar draws branch, remote, tag and folder icons in one
+  grey, as in Finder; only the branch you are on keeps a blue icon.
 
-- With View ▸ Fork Layout on, the sidebar highlights one row at a time: All Commits, or the
+- With View ▸ Compact Layout on, the sidebar highlights one row at a time: All Commits, or the
   branch you clicked in History, never both, and Working Tree no longer lights up beside them.
   The branch you are on keeps its bold name and check mark. Click All Commits to go back from a
   branch to the commits of the branch you are on.
 
-- With View ▸ Fork Layout on, Local Changes, All Commits and Files in the sidebar have icons
+- With View ▸ Compact Layout on, Local Changes, All Commits and Files in the sidebar have icons
   like the rows under them, so their names line up with the Working Tree row.
 
-- With View ▸ Fork Layout on, the sidebar no longer repeats the folder and branch name at its
+- With View ▸ Compact Layout on, the sidebar no longer repeats the folder and branch name at its
   top: the toolbar already shows them. How far the branch you are on is ahead of or behind its
   upstream and the main branch now shows when you hold the pointer over that branch in the
   sidebar.
@@ -198,24 +199,24 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - `rc-git ahead-behind <repo> <rev> <rev>` prints how many commits each side has that the other
   lacks, like `git rev-list --left-right --count`. It reads at most 10 000 commits
   (`--max-scan`) and marks a count it could not finish with a trailing `+`.
-- View ▸ Fork Layout switches on a layout closer to the Fork git client, and View ▸ Fork Layout
-  again switches it off. It is off by default, and the app remembers the choice.
-- With View ▸ Fork Layout on, the top of the sidebar shows the worktree you are in: its folder
+- View ▸ Compact Layout switches on a denser layout with labeled toolbar buttons, and View ▸
+  Compact Layout again switches it off. It is off by default, and the app remembers the choice.
+- With View ▸ Compact Layout on, the top of the sidebar shows the worktree you are in: its folder
   (tagged "worktree" for a linked worktree), the branch, how many commits it is ahead of and
   behind its upstream and the remote's main branch.
-- With View ▸ Fork Layout on, three rows under the worktree switch the window like Fork's
-  sidebar: Local Changes, with how many files changed, opens Changes, All Commits opens
-  History, and Files opens Files. The row of the view showing is highlighted.
-- With View ▸ Fork Layout on, each local branch in the History sidebar shows how many commits
+- With View ▸ Compact Layout on, three rows under the worktree switch the window: Local Changes,
+  with how many files changed, opens Changes, All Commits opens History, and Files opens Files.
+  The row of the view showing is highlighted.
+- With View ▸ Compact Layout on, each local branch in the History sidebar shows how many commits
   it is ahead of (`2↑`) and behind (`1↓`) its remote branch, and nothing when they match.
   Counts over 99 show as `99+`.
-- With View ▸ Fork Layout on, Changes lists above the diff the commits not pushed to the
+- With View ▸ Compact Layout on, Changes lists above the diff the commits not pushed to the
   upstream and the commits on the upstream and on the remote's main branch you have not
   pulled yet, with title, author, short hash and date, the newest 50 of each. Click a
   heading to fold its list.
-- With View ▸ Fork Layout on, a line at the top of Changes names the branch and how far it is
+- With View ▸ Compact Layout on, a line at the top of Changes names the branch and how far it is
   from its upstream and the remote's main branch, as in "↑2 ↓0 upstream  ↑2 ↓1 origin/main".
-- With View ▸ Fork Layout on, a diff can show side by side: old lines and numbers on the left,
+- With View ▸ Compact Layout on, a diff can show side by side: old lines and numbers on the left,
   new on the right, removed and added lines paired up and a muted fill on the shorter side.
   Pick it with the Unified / Side by side buttons above the diff, View ▸ Side-by-Side Diff or
   ⇧⌘D, in History and in Changes; the app remembers the choice. Selecting and copying text,
@@ -225,26 +226,25 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 
 ### Changed
 
-- With View ▸ Fork Layout on, rows are denser, 20 points tall at Actual Size: the sidebar's
+- With View ▸ Compact Layout on, rows are denser, 20 points tall at Actual Size: the sidebar's
   branches, tags and tasks, the History commit list, the changed files and the Files tree.
-- With View ▸ Fork Layout on, the History list reads like Fork: the message first, then the
-  author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
+- With View ▸ Compact Layout on, the History list reads in a new order: the message first, then
+  the author with a colored initials square, the short hash, and the date as "15 Dec 2026 at
   01:41".
-- With View ▸ Fork Layout on, the window tab strip always shows, even with one tab open.
-- With View ▸ Fork Layout on, the toolbar reads like Fork's: labeled Fetch, Pull, Push and
-  Stash buttons on the left, the repository and current branch in the middle (click it to go
-  to a branch, as ⌘B does), and Branch, Back to Default and Sync on the right. Branch creates
-  a new branch from the current one. The Files / History / Changes switch, back and forward
+- With View ▸ Compact Layout on, the window tab strip always shows, even with one tab open.
+- With View ▸ Compact Layout on, the toolbar has labeled Fetch, Pull, Push and Stash buttons on
+  the left, the repository and current branch in the middle (click it to go to a branch, as ⌘B
+  does), and Branch, Back to Default and Sync on the right. Branch creates a new branch from the current one. The Files / History / Changes switch, back and forward
   and All Branches leave the toolbar; the sidebar rows, the menus and their shortcuts still
   work.
-- With View ▸ Fork Layout on, the line over a commit's Changes tab starts with the author's
+- With View ▸ Compact Layout on, the line over a commit's Changes tab starts with the author's
   initials square and adds the date, as "15 Dec 2026 at 01:41". A title ending in a pull
   request number such as "(#61)" makes that number a link that opens the pull request, when
   the sidebar lists the repository's pull requests.
-- With View ▸ Fork Layout on, the changed files in History, Changes and a pull request's
+- With View ▸ Compact Layout on, the changed files in History, Changes and a pull request's
   Changes show their status letter in a small colored square: green for added or untracked,
   orange for modified, red for deleted, blue for renamed.
-- With View ▸ Fork Layout on, Changes groups the changed files in folders, as History's
+- With View ▸ Compact Layout on, Changes groups the changed files in folders, as History's
   commit files already do, until you pick List or Tree yourself.
 
 ### Fixed

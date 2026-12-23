@@ -1,10 +1,10 @@
-//! The ahead/behind counts the Fork layout shows beside each local branch in the sidebar's
+//! The ahead/behind counts the compact layout shows beside each local branch in the sidebar's
 //! ref tree: `2↑` for commits the branch has that its upstream lacks, `1↓` the other way.
 //!
 //! [`BranchCountsModel`] reads only the branches the tree has on screen, one bounded walk per
 //! branch on a background thread, and keeps each answer keyed on the two commits compared, so
 //! a branch is walked again only when one of its two tips moved. It reads nothing while the
-//! Fork layout is off.
+//! compact layout is off.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

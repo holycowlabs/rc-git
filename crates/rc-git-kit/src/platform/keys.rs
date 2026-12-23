@@ -28,9 +28,11 @@ pub const COMMIT_CHANGES_GROUPING: &str = "rc-git.commitChangesGrouping";
 pub const WRAP_DIFF_LINES: &str = "rc-git.wrapDiffLines";
 /// The text zoom level in percent, one for the whole app; rc-git's own key.
 pub const TEXT_ZOOM: &str = "rc-git.textZoom";
-/// Whether View ▸ Fork Layout is on; rc-git's own key.
-pub const FORK_LAYOUT: &str = "rc-git.forkLayout";
-/// Whether diffs draw side by side under View ▸ Fork Layout; rc-git's own key.
+/// Whether View ▸ Compact Layout is on; rc-git's own key.
+pub const COMPACT_LAYOUT: &str = "rc-git.compactLayout";
+/// The key [`COMPACT_LAYOUT`] was saved under before the layout was renamed; read, never written.
+pub const COMPACT_LAYOUT_BEFORE_RENAME: &str = "rc-git.forkLayout";
+/// Whether diffs draw side by side under View ▸ Compact Layout; rc-git's own key.
 pub const SIDE_BY_SIDE_DIFF: &str = "rc-git.sideBySideDiff";
 
 /// The GitHub accounts signed into: host, login, method, client id; never a token (those live
@@ -91,7 +93,7 @@ pub fn split_view_key(name: &str) -> String {
 }
 
 /// Every plain key, for a test or a migration that walks them all.
-pub const ALL: [&str; 23] = [
+pub const ALL: [&str; 24] = [
     OPEN_TABS,
     OPEN_TABS_SELECTED,
     RECENT_REPOSITORIES,
@@ -113,7 +115,8 @@ pub const ALL: [&str; 23] = [
     DEFAULT_SCREEN,
     NEW_BUILD_ACTION,
     CHECK_FOR_UPDATES,
-    FORK_LAYOUT,
+    COMPACT_LAYOUT,
+    COMPACT_LAYOUT_BEFORE_RENAME,
     SIDE_BY_SIDE_DIFF,
 ];
 
@@ -147,6 +150,7 @@ mod tests {
                 "rc-git.defaultScreen",
                 "rc-git.newBuildAction",
                 "rc-git.checkForUpdates",
+                "rc-git.compactLayout",
                 "rc-git.forkLayout",
                 "rc-git.sideBySideDiff",
             ]

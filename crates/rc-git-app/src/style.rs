@@ -27,18 +27,18 @@ pub fn apply_text_zoom(zoom: TextZoom, cx: &mut App) {
     Theme::update(cx, |theme| theme.font_size = REM * zoom.scale());
 }
 
-/// Whether View ▸ Fork Layout is on. The shell sets it from the saved preference; absent reads
+/// Whether View ▸ Compact Layout is on. The shell sets it from the saved preference; absent reads
 /// as off, the preference's default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ForkLayout(pub bool);
+pub struct CompactLayout(pub bool);
 
-impl Global for ForkLayout {}
+impl Global for CompactLayout {}
 
-impl ForkLayout {
-    /// Whether the Fork layout is on now.
+impl CompactLayout {
+    /// Whether the compact layout is on now.
     #[must_use]
     pub fn on(cx: &App) -> bool {
-        cx.try_global::<Self>().is_some_and(|fork| fork.0)
+        cx.try_global::<Self>().is_some_and(|compact| compact.0)
     }
 }
 
@@ -62,7 +62,7 @@ pub const FILE_ICON_SIZE: Pixels = px(24.);
 pub const SEGMENT_HEIGHT: Pixels = px(24.);
 /// The track around and between the mode switch's segments.
 pub const SEGMENT_INSET: Pixels = px(2.);
-/// The width of each segment of History's Message/Author switch in the Fork layout, so both
+/// The width of each segment of History's Message/Author switch in the compact layout, so both
 /// are the same width as in a Mac segmented control.
 pub const SCOPE_SEGMENT_WIDTH: Rems = zoomed(64.);
 /// The height of the app-drawn toolbar row in the transparent titlebar.
@@ -80,16 +80,16 @@ pub const CARD_INSET: Pixels = px(8.);
 pub const TAB_STRIP_HEIGHT: Pixels = px(36.);
 /// The height of a window tab.
 pub const TAB_HEIGHT: Pixels = px(26.);
-/// The tab strip's height while View ▸ Fork Layout is on.
-pub const FORK_TAB_STRIP_HEIGHT: Pixels = px(28.);
-/// A window tab's height while View ▸ Fork Layout is on.
-pub const FORK_TAB_HEIGHT: Pixels = px(22.);
+/// The tab strip's height while View ▸ Compact Layout is on.
+pub const COMPACT_TAB_STRIP_HEIGHT: Pixels = px(28.);
+/// A window tab's height while View ▸ Compact Layout is on.
+pub const COMPACT_TAB_HEIGHT: Pixels = px(22.);
 
-/// The tab strip's height: [`TAB_STRIP_HEIGHT`], or [`FORK_TAB_STRIP_HEIGHT`] while View ▸
-/// Fork Layout is on.
+/// The tab strip's height: [`TAB_STRIP_HEIGHT`], or [`COMPACT_TAB_STRIP_HEIGHT`] while View ▸
+/// Compact Layout is on.
 pub fn tab_strip_height(cx: &App) -> Pixels {
-    if ForkLayout::on(cx) {
-        FORK_TAB_STRIP_HEIGHT
+    if CompactLayout::on(cx) {
+        COMPACT_TAB_STRIP_HEIGHT
     } else {
         TAB_STRIP_HEIGHT
     }
@@ -127,7 +127,7 @@ pub const PICKER_OFFSET: Pixels = px(4.);
 pub const TEXT_MONOSPACE: Rems = zoomed(12.);
 /// Captions: a header's detail, a section heading, a banner's second line.
 pub const TEXT_CAPTION: Rems = zoomed(12.);
-/// A sidebar section heading while View ▸ Fork Layout is on: the Mac source list's 11 pt.
+/// A sidebar section heading while View ▸ Compact Layout is on: the Mac source list's 11 pt.
 pub const TEXT_SECTION: Rems = zoomed(11.);
 /// Body text: rows, labels, buttons.
 pub const TEXT_BODY: Rems = zoomed(13.);
@@ -159,26 +159,26 @@ pub const GRAPH_STROKE: Pixels = px(1.5);
 pub const GRAPH_DOT: Pixels = px(3.);
 /// See [`GRAPH_DOT`].
 pub const GRAPH_MERGE_DOT: Pixels = px(4.);
-/// The graph's lane stroke while View ▸ Fork Layout is on.
-pub const FORK_GRAPH_STROKE: Pixels = px(2.);
-/// The graph's dot radius while View ▸ Fork Layout is on; a merge's is larger.
-pub const FORK_GRAPH_DOT: Pixels = px(3.5);
-/// See [`FORK_GRAPH_DOT`].
-pub const FORK_GRAPH_MERGE_DOT: Pixels = px(4.5);
-/// The ring in the background color around a graph dot while View ▸ Fork Layout is on, so
+/// The graph's lane stroke while View ▸ Compact Layout is on.
+pub const COMPACT_GRAPH_STROKE: Pixels = px(2.);
+/// The graph's dot radius while View ▸ Compact Layout is on; a merge's is larger.
+pub const COMPACT_GRAPH_DOT: Pixels = px(3.5);
+/// See [`COMPACT_GRAPH_DOT`].
+pub const COMPACT_GRAPH_MERGE_DOT: Pixels = px(4.5);
+/// The ring in the background color around a graph dot while View ▸ Compact Layout is on, so
 /// the dot stands off the lanes through it.
-pub const FORK_GRAPH_RING: Pixels = px(1.);
+pub const COMPACT_GRAPH_RING: Pixels = px(1.);
 /// The History list's short-hash column.
 pub const HASH_COLUMN_WIDTH: Rems = zoomed(72.);
-/// The short-hash column while View ▸ Fork Layout is on: the hash is in the system font,
+/// The short-hash column while View ▸ Compact Layout is on: the hash is in the system font,
 /// which is narrower than [`MONOSPACE_FONT`].
-pub const FORK_HASH_COLUMN_WIDTH: Rems = zoomed(60.);
+pub const COMPACT_HASH_COLUMN_WIDTH: Rems = zoomed(60.);
 
-/// History's short-hash column: [`HASH_COLUMN_WIDTH`], or [`FORK_HASH_COLUMN_WIDTH`] while
-/// View ▸ Fork Layout is on.
+/// History's short-hash column: [`HASH_COLUMN_WIDTH`], or [`COMPACT_HASH_COLUMN_WIDTH`] while
+/// View ▸ Compact Layout is on.
 pub fn hash_column_width(cx: &App) -> Rems {
-    if ForkLayout::on(cx) {
-        FORK_HASH_COLUMN_WIDTH
+    if CompactLayout::on(cx) {
+        COMPACT_HASH_COLUMN_WIDTH
     } else {
         HASH_COLUMN_WIDTH
     }
@@ -188,7 +188,7 @@ pub fn hash_column_width(cx: &App) -> Rems {
 pub fn tabular_figures() -> gpui::FontFeatures {
     gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
-/// The side of a History author's initials square in the Fork layout, under the 20 pt row.
+/// The side of a History author's initials square in the compact layout, under the 20 pt row.
 pub const INITIALS_SIZE: Rems = zoomed(16.);
 /// The letters in an initials square.
 pub const TEXT_INITIALS: Rems = zoomed(9.);
@@ -218,36 +218,36 @@ pub const BLAME_DATE_WIDTH: Rems = zoomed(130.);
 pub const SIDEBAR_ROW_HEIGHT: Rems = zoomed(26.);
 /// The height of a History commit row and a changed-file row.
 pub const LIST_ROW_HEIGHT: Rems = zoomed(28.);
-/// The height of every sidebar and list row while View ▸ Fork Layout is on.
-pub const FORK_ROW_HEIGHT: Rems = zoomed(20.);
+/// The height of every sidebar and list row while View ▸ Compact Layout is on.
+pub const COMPACT_ROW_HEIGHT: Rems = zoomed(20.);
 
-/// A row's height: `height`, or [`FORK_ROW_HEIGHT`] while View ▸ Fork Layout is on.
+/// A row's height: `height`, or [`COMPACT_ROW_HEIGHT`] while View ▸ Compact Layout is on.
 pub fn row_height(height: Rems, cx: &App) -> Rems {
-    if ForkLayout::on(cx) {
-        FORK_ROW_HEIGHT
+    if CompactLayout::on(cx) {
+        COMPACT_ROW_HEIGHT
     } else {
         height
     }
 }
 
 /// A changed file's or stash's text in the Changes sidebar: [`TEXT_CAPTION`], or [`TEXT_BODY`]
-/// while View ▸ Fork Layout is on.
+/// while View ▸ Compact Layout is on.
 pub fn changes_text(cx: &App) -> Rems {
-    if ForkLayout::on(cx) {
+    if CompactLayout::on(cx) {
         TEXT_BODY
     } else {
         TEXT_CAPTION
     }
 }
 
-/// The gap between History's columns while View ▸ Fork Layout is on.
-pub const FORK_COLUMN_GAP: Pixels = px(12.);
+/// The gap between History's columns while View ▸ Compact Layout is on.
+pub const COMPACT_COLUMN_GAP: Pixels = px(12.);
 
-/// The gap between History's columns: [`ROW_GAP`], or [`FORK_COLUMN_GAP`] while View ▸ Fork
+/// The gap between History's columns: [`ROW_GAP`], or [`COMPACT_COLUMN_GAP`] while View ▸ Compact
 /// Layout is on.
 pub fn column_gap(cx: &App) -> Pixels {
-    if ForkLayout::on(cx) {
-        FORK_COLUMN_GAP
+    if CompactLayout::on(cx) {
+        COMPACT_COLUMN_GAP
     } else {
         ROW_GAP
     }
@@ -292,28 +292,28 @@ pub const TICK_RADIUS: Pixels = px(4.);
 pub const BADGE_RADIUS: Pixels = px(4.);
 /// How strongly a ref badge's color tints its fill.
 pub const BADGE_TINT: f32 = 0.18;
-/// The height of the Fork toolbar's commit count badge after Pull and Push; it is a capsule.
+/// The height of the compact toolbar's commit count badge after Pull and Push; it is a capsule.
 pub const COUNT_BADGE_HEIGHT: Rems = zoomed(13.);
 /// The space either side of the count in [`COUNT_BADGE_HEIGHT`]'s badge.
 pub const COUNT_BADGE_INSET: Pixels = px(3.);
 /// The count in [`COUNT_BADGE_HEIGHT`]'s badge.
 pub const TEXT_COUNT_BADGE: Rems = zoomed(9.);
-/// A History badge's height in the Fork layout (ref, count or file type), under the 20 pt row
+/// A History badge's height in the compact layout (ref, count or file type), under the 20 pt row
 /// so stacked badges keep apart.
-pub const FORK_BADGE_HEIGHT: Rems = zoomed(14.);
-/// A History badge's text in the Fork layout.
-pub const TEXT_FORK_BADGE: Rems = zoomed(11.);
-/// A History badge's corner radius in the Fork layout.
-pub const FORK_BADGE_RADIUS: Pixels = px(3.);
-/// The side padding inside a History badge in the Fork layout.
-pub const FORK_BADGE_INSET: Pixels = px(5.);
-/// The gap between History ref badges in the Fork layout.
-pub const FORK_BADGE_GAP: Pixels = px(3.);
-/// The gap between a History title and the badges beside it in the Fork layout.
-pub const FORK_BADGE_TITLE_GAP: Pixels = px(7.);
+pub const COMPACT_BADGE_HEIGHT: Rems = zoomed(14.);
+/// A History badge's text in the compact layout.
+pub const TEXT_COMPACT_BADGE: Rems = zoomed(11.);
+/// A History badge's corner radius in the compact layout.
+pub const COMPACT_BADGE_RADIUS: Pixels = px(3.);
+/// The side padding inside a History badge in the compact layout.
+pub const COMPACT_BADGE_INSET: Pixels = px(5.);
+/// The gap between History ref badges in the compact layout.
+pub const COMPACT_BADGE_GAP: Pixels = px(3.);
+/// The gap between a History title and the badges beside it in the compact layout.
+pub const COMPACT_BADGE_TITLE_GAP: Pixels = px(7.);
 /// A Changes row's status letter, smaller than the name beside it.
 pub const TEXT_STATUS_MARK: Rems = zoomed(10.);
-/// The side of a status letter's colored square in the Fork layout.
+/// The side of a status letter's colored square in the compact layout.
 pub const STATUS_SQUARE_SIZE: Rems = zoomed(14.);
 /// The letter in [`STATUS_SQUARE_SIZE`]'s square.
 pub const TEXT_STATUS_SQUARE: Rems = zoomed(11.);
