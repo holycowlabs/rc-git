@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement, SharedString, Styled, div, prelude::FluentBuilder, uniform_list,
+    MouseDownEvent, ParentElement, Styled, div, prelude::FluentBuilder, uniform_list,
 };
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
@@ -21,6 +21,7 @@ use rc_git_kit::ref_filter::OutlineKey;
 
 use crate::changes::list::ChangeListView;
 use crate::changes::{ChangesRequest, placeholder, tick_box};
+use crate::cut_text::cut_path;
 use crate::icons::{Glyph, icon};
 use crate::status::{status_mark, worktree_color};
 use crate::style;
@@ -304,14 +305,9 @@ impl ChangeListView {
             )
             .children(letter)
             .child(
-                div()
+                cut_path(&row.node.name)
                     .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .when(!lit, |name| name.text_color(name_color))
-                    .child(SharedString::from(row.node.name.clone())),
+                    .when(!lit, |name| name.text_color(name_color)),
             )
             .on_mouse_down(
                 MouseButton::Left,
