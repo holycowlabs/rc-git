@@ -20,6 +20,7 @@ use rc_git_kit::sync::back_to_default_title;
 
 use crate::changes::list::ChangeListView;
 use crate::icons::{Glyph, icon};
+use crate::menus::sidebar_title;
 use crate::style;
 use crate::window::sync::SyncCommand;
 use crate::window::{RepoWindow, WindowEvent};
@@ -61,7 +62,8 @@ impl RepoWindow {
                     .small()
                     .ghost()
                     .icon(Icon::new(icon(Glyph::Sidebar)))
-                    .tooltip("Toggle Sidebar")
+                    .tooltip(sidebar_title(!self.layout.collapsed()))
+                    .disabled(self.diff_fills_window(cx))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
             .child(self.navigation(cx))
@@ -101,7 +103,8 @@ impl RepoWindow {
                     .small()
                     .ghost()
                     .icon(Icon::new(icon(Glyph::Sidebar)))
-                    .tooltip("Toggle Sidebar")
+                    .tooltip(sidebar_title(!self.layout.collapsed()))
+                    .disabled(self.diff_fills_window(cx))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
             .child(div().w(style::GROUP_GAP))
@@ -130,11 +133,17 @@ impl RepoWindow {
             BarAction::Fetch => self.run_sync(SyncCommand::Fetch, cx),
             BarAction::Pull => self.run_sync(SyncCommand::Pull, cx),
             BarAction::Push => self.run_sync(SyncCommand::Push, cx),
-            BarAction::Stash => {
-                if let Some(parts) = &self.changes {
-                    parts.list.update(cx, ChangeListView::stash);
-                }
-            }
+            BarAction::Stash => self.with_change_list(cx, ChangeListView::stash),
+        }
+    }
+
+    pub(super) fn with_change_list(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut ChangeListView, &mut Context<ChangeListView>),
+    ) {
+        if let Some(parts) = &self.changes {
+            parts.list.update(cx, run);
         }
     }
 

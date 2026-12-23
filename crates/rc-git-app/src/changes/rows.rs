@@ -207,6 +207,13 @@ impl ChangeListView {
             .update(cx, |model, cx| model.set_ticked(&paths, ticked, cx));
     }
 
+    pub(crate) fn tick_all(&mut self, ticked: bool, cx: &mut Context<Self>) {
+        self.model.update(cx, |model, cx| {
+            let paths = model.listed_paths();
+            model.set_ticked(&paths, ticked, cx);
+        });
+    }
+
     /// Discards what the rows cover: the clicked row alone when it is outside the selection,
     /// else the whole selection.
     fn discard(&mut self, clicked: Option<&str>, cx: &mut Context<Self>) {

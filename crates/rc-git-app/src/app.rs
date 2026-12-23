@@ -299,6 +299,8 @@ impl Shell {
             side_by_side_diff: SideBySideDiff::chosen(cx),
             diff_expanded: front.is_some_and(|tab| tab.view.read(cx).diff_expanded(cx)),
             all_branches: front.is_some_and(|tab| tab.view.read(cx).shows_all_branches(cx)),
+            sidebar_open: front.is_none_or(|tab| !tab.view.read(cx).layout().collapsed()),
+            full_screen: front.is_some_and(|tab| tab.view.read(cx).full_screen()),
             mode: front.map_or(ContentMode::Files, |tab| tab.view.read(cx).mode()),
             default_branch: front.and_then(|tab| tab.view.read(cx).default_branch(cx)),
             sync_titles: front.map(|tab| tab.view.read(cx).sync_titles(cx)),
@@ -547,6 +549,7 @@ impl Shell {
                     }
                 }
                 WindowEvent::MenusStale => this.rebuild_menus(cx),
+                WindowEvent::ToggleSideBySideDiff => this.toggle_side_by_side_diff(cx),
                 WindowEvent::AllBranchesChanged => {
                     for tab in this.windows.iter().filter(|tab| tab.view != view) {
                         tab.view.update(cx, RepoWindow::reload_all_branches);
