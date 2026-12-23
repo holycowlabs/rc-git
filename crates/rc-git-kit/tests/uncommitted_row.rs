@@ -1,4 +1,4 @@
-//! The Fork layout's Uncommitted Changes row: when it shows, what it says, its graph cells,
+//! The compact layout's Uncommitted Changes row: when it shows, what it says, its graph cells,
 //! and the working tree's changes as the History file list draws them.
 
 use rc_git_core::{ChangeKind, EntryKind, StatusEntry, WorktreeStatus};
@@ -20,7 +20,7 @@ fn counted(count: usize, complete: bool) -> LocalChanges {
 
 fn inputs() -> RowInputs {
     RowInputs {
-        fork: true,
+        compact: true,
         filtered: false,
         place: Some(0),
         changes: counted(3, true),
@@ -42,9 +42,9 @@ fn a_scan_stopped_at_its_cap_shows_a_floor() {
 }
 
 #[test]
-fn the_row_hides_without_the_fork_layout() {
+fn the_row_hides_without_the_compact_layout() {
     let inputs = RowInputs {
-        fork: false,
+        compact: false,
         ..inputs()
     };
     assert_eq!(count(&inputs), None);
@@ -210,7 +210,7 @@ fn an_open_row_stays_open_between_scans_only_while_it_could_show() {
     };
     assert!(!stays_open(&clean, false));
     let off = RowInputs {
-        fork: false,
+        compact: false,
         ..between
     };
     assert!(!stays_open(&off, true));

@@ -3,7 +3,7 @@
 //! mode's section. What the banner says comes from [`BranchBanner`] and nowhere else. Under
 //! every mode sits the Pull Requests section, which draws nothing for a repository whose
 //! remote names no GitHub repository. Under that sits Background Tasks, which draws nothing
-//! while the window has no task to show. With View ▸ Fork Layout on, the worktree status block
+//! while the window has no task to show. With View ▸ Compact Layout on, the worktree status block
 //! and the mode shortcuts sit on top of every mode.
 
 pub mod refs;
@@ -80,13 +80,13 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> Self {
         let worktree_status = cx.new(|cx| WorktreeStatusModel::new(model.clone(), cx));
-        let fork_layout = style::ForkLayout::on(cx);
+        let compact_layout = style::CompactLayout::on(cx);
         worktree_status
-            .update(cx, |status, cx| status.set_enabled(fork_layout, cx))
+            .update(cx, |status, cx| status.set_enabled(compact_layout, cx))
             .detach();
         let branch_counts = cx.new(|cx| BranchCountsModel::new(model.clone(), cx));
         branch_counts
-            .update(cx, |counts, cx| counts.set_enabled(fork_layout, cx))
+            .update(cx, |counts, cx| counts.set_enabled(compact_layout, cx))
             .detach();
         let sidebar = cx.entity().downgrade();
         refs.update(cx, |refs, cx| {
@@ -118,9 +118,9 @@ impl Sidebar {
         }
     }
 
-    /// Turns the worktree status block's and the branch counts' reads on or off with the Fork
+    /// Turns the worktree status block's and the branch counts' reads on or off with the compact
     /// layout.
-    pub fn set_fork_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+    pub fn set_compact_layout(&mut self, on: bool, cx: &mut Context<Self>) {
         self.worktree_status
             .update(cx, |status, cx| status.set_enabled(on, cx))
             .detach();
@@ -152,20 +152,20 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// The worktree status block's text, `None` while the Fork layout is off or for a bare
+    /// The worktree status block's text, `None` while the compact layout is off or for a bare
     /// repository.
     #[must_use]
     pub fn worktree_status(&self, cx: &gpui::App) -> Option<WorktreeStatus> {
-        if !style::ForkLayout::on(cx) {
+        if !style::CompactLayout::on(cx) {
             return None;
         }
         worktree::status(&self.worktree, &self.model, &self.worktree_status, cx)
     }
 
-    /// The mode shortcut rows, `None` while the Fork layout is off.
+    /// The mode shortcut rows, `None` while the compact layout is off.
     #[must_use]
     pub fn mode_shortcuts(&self, cx: &gpui::App) -> Option<Vec<ModeShortcut>> {
-        if !style::ForkLayout::on(cx) {
+        if !style::CompactLayout::on(cx) {
             return None;
         }
         let ref_selected =
@@ -291,7 +291,7 @@ impl Sidebar {
     }
 
     fn render_banner(&self, cx: &mut Context<Self>) -> AnyElement {
-        if style::ForkLayout::on(cx) {
+        if style::CompactLayout::on(cx) {
             return self.render_banner_row(cx);
         }
         let banner = self.banner(cx);

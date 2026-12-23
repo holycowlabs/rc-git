@@ -453,8 +453,8 @@ impl Render for FileTreeView {
             }
             let menu = (weak.clone(), entry.item().id.to_string());
             let mut item = ListItem::new(index).px(style::MARGIN);
-            if style::ForkLayout::on(cx) {
-                item = item.h(style::FORK_ROW_HEIGHT).py_0();
+            if style::CompactLayout::on(cx) {
+                item = item.h(style::COMPACT_ROW_HEIGHT).py_0();
             }
             item.child(
                 row.id(("tree-row", index))

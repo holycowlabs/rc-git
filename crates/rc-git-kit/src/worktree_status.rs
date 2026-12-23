@@ -1,10 +1,10 @@
-//! The worktree status block at the top of the sidebar in the Fork layout: which folder,
+//! The worktree status block at the top of the sidebar in the compact layout: which folder,
 //! which branch, how far the branch is from its upstream and from the remote's mainline, and
 //! how many files changed on disk.
 //!
 //! [`WorktreeStatusModel`] keeps the comparisons the Local Changes page lists: `HEAD` against
 //! its upstream, and against the remote-tracking ref of the mainline branch. It reads only
-//! while the Fork layout is on, and only when one of the two commits moved. [`WorktreeStatus`]
+//! while the compact layout is on, and only when one of the two commits moved. [`WorktreeStatus`]
 //! turns that, the sync model's upstream status and the change list's last count into the text
 //! the block shows.
 
@@ -389,7 +389,7 @@ enum Side {
 }
 
 /// The comparisons of one window's `HEAD` with its upstream and with the mainline's
-/// tracking ref, each re-read when one of its two commits moves, and only while the Fork
+/// tracking ref, each re-read when one of its two commits moves, and only while the Compact
 /// layout is on. One walk per comparison serves both the counts and the commit lists.
 pub struct WorktreeStatusModel {
     browser: Entity<BrowserModel>,

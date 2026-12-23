@@ -187,48 +187,52 @@ impl WrapLinesPreference {
     }
 }
 
-/// Whether View ▸ Fork Layout is on, remembered between launches. Off until set, so the default
+/// Whether View ▸ Compact Layout is on, remembered between launches. Off until set, so the default
 /// look stays what it was.
-pub struct ForkLayoutPreference {
+pub struct CompactLayoutPreference {
     settings: SharedSettings,
 }
 
-impl ForkLayoutPreference {
+impl CompactLayoutPreference {
     /// The preference kept in `settings`.
     #[must_use]
     pub fn new(settings: SharedSettings) -> Self {
         Self { settings }
     }
 
-    /// Whether the Fork layout is on; off until set.
+    /// Whether the compact layout is on; off until set.
     #[must_use]
     pub fn on(&self) -> bool {
-        self.settings.bool(keys::FORK_LAYOUT)
+        let key = match self.settings.value(keys::COMPACT_LAYOUT) {
+            Some(_) => keys::COMPACT_LAYOUT,
+            None => keys::COMPACT_LAYOUT_BEFORE_RENAME,
+        };
+        self.settings.bool(key)
     }
 
-    /// Saves whether the Fork layout is on.
+    /// Saves whether the compact layout is on.
     ///
     /// # Errors
-    /// [`SettingsError`] naming [`keys::FORK_LAYOUT`] when it could not be saved.
+    /// [`SettingsError`] naming [`keys::COMPACT_LAYOUT`] when it could not be saved.
     pub fn set(&self, on: bool) -> Result<(), SettingsError> {
         self.settings
-            .set_value(keys::FORK_LAYOUT, Some(Value::Bool(on)))
+            .set_value(keys::COMPACT_LAYOUT, Some(Value::Bool(on)))
     }
 
     /// Flips the preference and returns the new value.
     ///
     /// # Errors
-    /// [`SettingsError`] naming [`keys::FORK_LAYOUT`] when it could not be saved.
+    /// [`SettingsError`] naming [`keys::COMPACT_LAYOUT`] when it could not be saved.
     pub fn toggle(&self) -> Result<bool, SettingsError> {
         let flipped = !self.on();
         self.settings
-            .set_value(keys::FORK_LAYOUT, Some(Value::Bool(flipped)))?;
+            .set_value(keys::COMPACT_LAYOUT, Some(Value::Bool(flipped)))?;
         Ok(flipped)
     }
 }
 
 /// Whether diffs draw side by side rather than unified, remembered between launches. Unified
-/// until set; only View ▸ Fork Layout draws side by side.
+/// until set; only View ▸ Compact Layout draws side by side.
 pub struct SideBySideDiffPreference {
     settings: SharedSettings,
 }
@@ -475,11 +479,11 @@ pub struct ChangeGroupingStore {
     fallback: ChangeGrouping,
 }
 
-/// The working tree's Changes list's default grouping: folders in the Fork layout, as Fork
-/// groups its changes, flat otherwise.
+/// The working tree's Changes list's default grouping: folders in the compact layout, flat
+/// otherwise.
 #[must_use]
-pub const fn worktree_default_grouping(fork_layout: bool) -> ChangeGrouping {
-    if fork_layout {
+pub const fn worktree_default_grouping(compact_layout: bool) -> ChangeGrouping {
+    if compact_layout {
         ChangeGrouping::Folders
     } else {
         ChangeGrouping::Flat
@@ -1098,32 +1102,44 @@ mod tests {
     }
 
     #[test]
-    fn fork_layout_starts_off_and_each_toggle_flips_and_remembers() {
+    fn compact_layout_starts_off_and_each_toggle_flips_and_remembers() {
         let settings = scratch();
-        let preference = ForkLayoutPreference::new(settings.clone());
+        let preference = CompactLayoutPreference::new(settings.clone());
         assert!(!preference.on());
         assert!(preference.toggle().unwrap());
-        assert!(ForkLayoutPreference::new(settings.clone()).on());
+        assert!(CompactLayoutPreference::new(settings.clone()).on());
         assert!(!preference.toggle().unwrap());
-        assert!(!ForkLayoutPreference::new(settings).on());
+        assert!(!CompactLayoutPreference::new(settings).on());
     }
 
     #[test]
-    fn fork_layout_remembers_what_is_set() {
+    fn compact_layout_remembers_what_is_set() {
         let settings = scratch();
-        let preference = ForkLayoutPreference::new(settings.clone());
+        let preference = CompactLayoutPreference::new(settings.clone());
         preference.set(true).unwrap();
-        assert!(ForkLayoutPreference::new(settings.clone()).on());
+        assert!(CompactLayoutPreference::new(settings.clone()).on());
         preference.set(false).unwrap();
-        assert!(!ForkLayoutPreference::new(settings).on());
+        assert!(!CompactLayoutPreference::new(settings).on());
     }
 
     #[test]
-    fn a_failed_fork_layout_write_names_the_key() {
+    fn compact_layout_keeps_the_choice_saved_before_the_rename() {
+        let settings = scratch();
+        settings
+            .set_value(keys::COMPACT_LAYOUT_BEFORE_RENAME, Some(Value::Bool(true)))
+            .unwrap();
+        let preference = CompactLayoutPreference::new(settings.clone());
+        assert!(preference.on());
+        assert!(!preference.toggle().unwrap());
+        assert!(!CompactLayoutPreference::new(settings).on());
+    }
+
+    #[test]
+    fn a_failed_compact_layout_write_names_the_key() {
         let settings = scratch();
         settings.fail_writes(true);
-        let error = ForkLayoutPreference::new(settings).toggle().unwrap_err();
-        assert_eq!(error.key, keys::FORK_LAYOUT);
+        let error = CompactLayoutPreference::new(settings).toggle().unwrap_err();
+        assert_eq!(error.key, keys::COMPACT_LAYOUT);
     }
 
     #[test]

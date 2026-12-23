@@ -1,4 +1,4 @@
-//! The Fork layout's ahead/behind counts beside local branches: the label text, which remote
+//! The compact layout's ahead/behind counts beside local branches: the label text, which remote
 //! ref counts as a branch's upstream, and the model that reads only branches on screen, only
 //! while the layout is on, and drops a read that went stale.
 
@@ -161,7 +161,7 @@ fn shown(names: &[&str]) -> Vec<String> {
 }
 
 #[gpui::test]
-async fn nothing_is_read_while_the_fork_layout_is_off(cx: &mut TestAppContext) {
+async fn nothing_is_read_while_the_compact_layout_is_off(cx: &mut TestAppContext) {
     let repo = repo();
     let (_, model) = attached(cx, &repo).await;
     model

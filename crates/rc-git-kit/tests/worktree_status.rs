@@ -1,4 +1,4 @@
-//! The Fork layout's worktree status block: the text it decides, and the mainline comparison
+//! The compact layout's worktree status block: the text it decides, and the mainline comparison
 //! the model reads only while the layout is on and only when a commit moved.
 
 use std::path::Path;
@@ -407,7 +407,7 @@ fn mainline_counts(cx: &TestAppContext, status: &Entity<WorktreeStatusModel>) ->
 }
 
 #[gpui::test]
-async fn nothing_is_read_while_the_fork_layout_is_off(cx: &mut TestAppContext) {
+async fn nothing_is_read_while_the_compact_layout_is_off(cx: &mut TestAppContext) {
     let repo = repo(on_branch("feature", oid(HEAD_COMMIT)));
     let (browser, status) = attached(cx, &repo).await;
     browser.update(cx, BrowserModel::refresh_refs).await;

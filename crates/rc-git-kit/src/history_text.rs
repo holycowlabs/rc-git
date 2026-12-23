@@ -141,7 +141,7 @@ pub fn short_hash(oid: &Oid) -> String {
     hex
 }
 
-/// The two letters of an author's initials square in the Fork layout: the first letters of the
+/// The two letters of an author's initials square in the compact layout: the first letters of the
 /// first and last words of `name` (`Ada Lovelace` => `AL`), or the first two letters of a
 /// one-word name (`octocat` => `OC`), upper case. `?` for a name with no letter or digit.
 #[must_use]

@@ -222,9 +222,9 @@ pub enum Glyph {
     Warning,
     /// The working tree, in the ref list and on the banner.
     WorkingTree,
-    /// Fork sidebar: the Local Changes shortcut.
+    /// Compact Layout's sidebar: the Local Changes shortcut.
     LocalChanges,
-    /// Fork sidebar: the All Commits shortcut.
+    /// Compact Layout's sidebar: the All Commits shortcut.
     AllCommits,
     /// One commit, or a detached `HEAD`.
     Commit,
@@ -238,15 +238,15 @@ pub enum Glyph {
     BackToDefault,
     /// Toolbar: sync.
     Sync,
-    /// Fork toolbar: fetch.
+    /// Compact Layout's toolbar: fetch.
     Fetch,
-    /// Fork toolbar: pull.
+    /// Compact Layout's toolbar: pull.
     Pull,
-    /// Fork toolbar: push.
+    /// Compact Layout's toolbar: push.
     Push,
-    /// Fork toolbar: stash.
+    /// Compact Layout's toolbar: stash.
     Stash,
-    /// Fork toolbar: new branch.
+    /// Compact Layout's toolbar: new branch.
     NewBranch,
     /// A spinner while a sync runs.
     Busy,

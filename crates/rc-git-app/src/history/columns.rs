@@ -9,7 +9,7 @@ use gpui::{
     Window, div, prelude::FluentBuilder,
 };
 use gpui_component::ActiveTheme;
-use rc_git_kit::dates::{fork_date_time_samples, list_date_time_samples};
+use rc_git_kit::dates::{compact_date_time_samples, list_date_time_samples};
 use rc_git_kit::layout_policy::{
     HistoryColumn, HistoryColumns, SavedHistoryColumns, dragged_history_column, history_columns,
 };
@@ -41,11 +41,11 @@ struct DragOrigin {
     moved: bool,
 }
 
-/// The width the widest date takes: measured at a text size, in the Fork layout or not.
+/// The width the widest date takes: measured at a text size, in the compact layout or not.
 #[derive(Debug, Clone, Copy)]
 struct DateFit {
     size: Pixels,
-    fork: bool,
+    compact: bool,
     width: f64,
 }
 
@@ -75,16 +75,16 @@ impl ColumnWidths {
     /// takes the text zoom.
     pub fn fit_date(&mut self, window: &Window, cx: &App) {
         let size = style::pixels(style::TEXT_CAPTION, cx);
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         self.zoom = f64::from(cx.theme().font_size / style::REM);
         if self
             .date_fit
-            .is_some_and(|fit| fit.size == size && fit.fork == fork)
+            .is_some_and(|fit| fit.size == size && fit.compact == compact)
         {
             return;
         }
-        let samples = if fork {
-            fork_date_time_samples()
+        let samples = if compact {
+            compact_date_time_samples()
         } else {
             list_date_time_samples()
         };
@@ -95,7 +95,7 @@ impl ColumnWidths {
         }
         self.date_fit = Some(DateFit {
             size,
-            fork,
+            compact,
             width: value(widest).ceil() + value(style::COLUMN_FIT_SLACK),
         });
     }
@@ -172,14 +172,14 @@ impl HistoryPane {
     }
 
     /// The header over the commit rows: a label per column, with a drag handle on the left
-    /// edge of the author and date cells. The Fork layout puts the message first and the
+    /// edge of the author and date cells. The compact layout puts the message first and the
     /// commit after the author.
     pub(super) fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let graphed = !model.graph_rows().is_empty();
         let lanes = model.graph_max_lane_count();
         let columns = self.columns.current();
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         let commit = div()
             .w(style::hash_column_width(cx))
             .flex_none()
@@ -208,7 +208,7 @@ impl HistoryPane {
             })
             .when(!graphed, |header| header.pl(style::MARGIN))
             .map(|header| {
-                if fork {
+                if compact {
                     header.child(message).child(author).child(commit)
                 } else {
                     header.child(commit).child(message).child(author)

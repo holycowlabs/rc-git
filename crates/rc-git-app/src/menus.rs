@@ -86,9 +86,9 @@ actions!(
         ToggleAllBranches,
         /// Wraps long diff and file lines, or lets them scroll sideways, in every tab.
         ToggleWrapLines,
-        /// Turns the layout closer to the Fork git client on or off, in every tab.
-        ToggleForkLayout,
-        /// Draws diffs side by side or unified, in every tab; only Fork Layout draws side by side.
+        /// Turns the compact layout on or off, in every tab.
+        ToggleCompactLayout,
+        /// Draws diffs side by side or unified, in every tab; needs Compact Layout.
         ToggleSideBySideDiff,
         /// Makes the text in every window one step larger.
         ZoomIn,
@@ -151,7 +151,7 @@ actions!(
     ]
 );
 
-/// Tab in the Fork layout's sidebar tree and commit list. Their contexts sit under the window
+/// Tab in the compact layout's sidebar tree and commit list. Their contexts sit under the window
 /// root's, so these win over its Tab, which walks the tab stops.
 #[must_use]
 pub fn pane_bindings() -> Vec<KeyBinding> {
@@ -286,9 +286,9 @@ pub struct MenuState {
     pub shows_hidden_files: bool,
     /// Whether long lines wrap, for the checkmark.
     pub wraps_lines: bool,
-    /// Whether the Fork layout is on, for the checkmark.
-    pub fork_layout: bool,
-    /// Whether diffs draw side by side under Fork Layout, for the checkmark.
+    /// Whether the compact layout is on, for the checkmark.
+    pub compact_layout: bool,
+    /// Whether diffs draw side by side under Compact Layout, for the checkmark.
     pub side_by_side_diff: bool,
     /// Whether the front tab shows its diff across the whole window, for the checkmark.
     pub diff_expanded: bool,
@@ -328,8 +328,8 @@ fn item(id: &str) -> Option<MenuItem> {
 
 /// View > Wrap Lines, which has no shortcut row.
 pub const WRAP_LINES_TITLE: &str = "Wrap Lines";
-/// View > Fork Layout, which has no shortcut row.
-pub const FORK_LAYOUT_TITLE: &str = "Fork Layout";
+/// View > Compact Layout, which has no shortcut row.
+pub const COMPACT_LAYOUT_TITLE: &str = "Compact Layout";
 /// View > Expand Diff, which has no shortcut row.
 pub const EXPAND_DIFF_TITLE: &str = "Expand Diff";
 
@@ -481,7 +481,7 @@ fn full_screen_title(full_screen: bool) -> &'static str {
 fn view_menu(state: &MenuState) -> Menu {
     let hidden = item("show_hidden_files").map(|item| item.checked(state.shows_hidden_files));
     let wrap = titled(WRAP_LINES_TITLE, ToggleWrapLines).checked(state.wraps_lines);
-    let fork = titled(FORK_LAYOUT_TITLE, ToggleForkLayout).checked(state.fork_layout);
+    let compact = titled(COMPACT_LAYOUT_TITLE, ToggleCompactLayout).checked(state.compact_layout);
     let side_by_side = item("side_by_side_diff").map(|item| item.checked(state.side_by_side_diff));
     let expand = titled(EXPAND_DIFF_TITLE, ToggleDiffExpanded).checked(state.diff_expanded);
     let all_branches = item("show_all_branches").map(|item| item.checked(state.all_branches));
@@ -496,7 +496,7 @@ fn view_menu(state: &MenuState) -> Menu {
             Some(MenuItem::separator()),
             hidden,
             Some(wrap),
-            Some(fork),
+            Some(compact),
             side_by_side,
             Some(expand),
             all_branches,
@@ -605,7 +605,7 @@ mod tests {
             home: "/Users/me".to_owned(),
             shows_hidden_files: false,
             wraps_lines: false,
-            fork_layout: false,
+            compact_layout: false,
             side_by_side_diff: false,
             diff_expanded: false,
             all_branches: false,
@@ -659,7 +659,7 @@ mod tests {
     fn every_bound_command_is_in_a_menu() {
         let state = MenuState {
             recents: vec!["/tmp/a".to_owned()],
-            fork_layout: true,
+            compact_layout: true,
             ..state()
         };
         let mut shown = Vec::new();
@@ -679,9 +679,9 @@ mod tests {
         }
     }
 
-    fn view_titles(fork_layout: bool) -> Vec<String> {
+    fn view_titles(compact_layout: bool) -> Vec<String> {
         let state = MenuState {
-            fork_layout,
+            compact_layout,
             ..state()
         };
         let mut titles = Vec::new();
@@ -694,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn the_side_by_side_item_shows_with_fork_layout_on_or_off() {
+    fn the_side_by_side_item_shows_with_compact_layout_on_or_off() {
         let side_by_side = title_of("side_by_side_diff").to_owned();
         assert!(view_titles(false).contains(&side_by_side));
         assert!(view_titles(true).contains(&side_by_side));

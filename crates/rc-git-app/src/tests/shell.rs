@@ -15,7 +15,7 @@ use rc_git_kit::layout_policy::SIDEBAR_MINIMUM_WIDTH;
 use rc_git_kit::platform::keys::MAIN_SPLIT;
 use rc_git_kit::platform::settings::MemorySettings;
 use rc_git_kit::platform::stores::{
-    DefaultScreenPreference, ForkLayoutPreference, SettingsTabStore, SharedSettings,
+    CompactLayoutPreference, DefaultScreenPreference, SettingsTabStore, SharedSettings,
     SideBySideDiffPreference, SubviewFrame, TextZoomPreference, WorktreeStateStore,
     WrapLinesPreference,
 };
@@ -28,7 +28,7 @@ use crate::diff::SideBySideDiff;
 use crate::list_rows::WrapLines;
 use crate::menus::{ShowHistory, ToggleFullScreen, ToggleSideBySideDiff, ToggleSidebar};
 use crate::sidebar::refs::RefListEvent;
-use crate::style::ForkLayout;
+use crate::style::CompactLayout;
 use crate::tests::support::{
     FEATURE_COMMIT, Harness, harness, harness_identified, harness_with, open_settled, repo,
     wait_until,
@@ -339,26 +339,26 @@ fn the_wrap_lines_toggle_starts_from_the_saved_choice_and_flips_every_diff(
 }
 
 #[gpui::test]
-fn the_fork_layout_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
+fn the_compact_layout_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[], &settings);
     settings.fail_writes(true);
     let on = |cx: &TestAppContext| {
         cx.read(|cx| {
             (
-                ForkLayout::on(cx),
-                harness.shell.read(cx).menu_state(cx).fork_layout,
+                CompactLayout::on(cx),
+                harness.shell.read(cx).menu_state(cx).compact_layout,
             )
         })
     };
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(on(cx), (true, true));
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(on(cx), (false, false));
 }
 
 #[gpui::test]
-fn the_fork_layout_toggle_starts_off_and_flips_the_checkmark_and_the_saved_choice(
+fn the_compact_layout_toggle_starts_off_and_flips_the_checkmark_and_the_saved_choice(
     cx: &mut TestAppContext,
 ) {
     let settings = Arc::new(MemorySettings::new());
@@ -366,21 +366,23 @@ fn the_fork_layout_toggle_starts_off_and_flips_the_checkmark_and_the_saved_choic
     let on = |cx: &TestAppContext| {
         cx.read(|cx| {
             (
-                ForkLayout::on(cx),
-                harness.shell.read(cx).menu_state(cx).fork_layout,
+                CompactLayout::on(cx),
+                harness.shell.read(cx).menu_state(cx).compact_layout,
             )
         })
     };
     assert_eq!(on(cx), (false, false));
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(on(cx), (true, true));
-    assert!(ForkLayoutPreference::new(settings.clone()).on(), "saved");
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert!(CompactLayoutPreference::new(settings.clone()).on(), "saved");
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(on(cx), (false, false));
 }
 
 #[gpui::test]
-fn the_side_by_side_toggle_waits_for_the_fork_layout_and_saves_the_choice(cx: &mut TestAppContext) {
+fn the_side_by_side_toggle_waits_for_the_compact_layout_and_saves_the_choice(
+    cx: &mut TestAppContext,
+) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[], &settings);
     let side = |cx: &TestAppContext| {
@@ -393,24 +395,28 @@ fn the_side_by_side_toggle_waits_for_the_fork_layout_and_saves_the_choice(cx: &m
     };
     assert_eq!(side(cx), (false, false));
     harness.shell.update(cx, Shell::toggle_side_by_side_diff);
-    assert_eq!(side(cx), (false, false), "nothing while Fork Layout is off");
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    assert_eq!(
+        side(cx),
+        (false, false),
+        "nothing while Compact Layout is off"
+    );
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     harness.shell.update(cx, Shell::toggle_side_by_side_diff);
     assert_eq!(side(cx), (true, true));
     assert!(
         SideBySideDiffPreference::new(settings.clone()).on(),
         "saved"
     );
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert_eq!(
         side(cx),
         (false, true),
-        "kept, but drawn only in Fork Layout"
+        "kept, but drawn only in Compact Layout"
     );
 }
 
 #[gpui::test]
-fn the_side_by_side_command_is_grey_until_the_fork_layout_is_on(cx: &mut TestAppContext) {
+fn the_side_by_side_command_is_grey_until_the_compact_layout_is_on(cx: &mut TestAppContext) {
     let harness = harness(cx, &[("/repo/a", repo())]);
     open_settled(&harness, cx, "/repo/a");
     let tab = only_window(&harness, cx);
@@ -421,12 +427,12 @@ fn the_side_by_side_command_is_grey_until_the_fork_layout_is_on(cx: &mut TestApp
         })
     };
     assert!(!available(cx));
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert!(available(cx));
     sized(&tab, 900., cx).dispatch_action(ToggleSideBySideDiff);
     cx.run_until_parked();
     assert!(cx.read(SideBySideDiff::on));
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     assert!(!available(cx));
 }
 
@@ -434,7 +440,7 @@ fn the_side_by_side_command_is_grey_until_the_fork_layout_is_on(cx: &mut TestApp
 fn the_side_by_side_toggle_flips_back_when_saving_fails(cx: &mut TestAppContext) {
     let settings = Arc::new(MemorySettings::new());
     let harness = harness_with(cx, &[], &settings);
-    harness.shell.update(cx, Shell::toggle_fork_layout);
+    harness.shell.update(cx, Shell::toggle_compact_layout);
     settings.fail_writes(true);
     let side = |cx: &TestAppContext| {
         cx.read(|cx| {

@@ -2,7 +2,7 @@
 //! it: the sidebar section under the banner ([`list::ChangeListView`]: the sync row, the
 //! change list with its tick boxes, the stash list and the commit box) and the content pane
 //! ([`pane::WorktreeDiffPane`]: one file's diff against `HEAD` with a tick box per hunk). With
-//! View ▸ Fork Layout on, [`status_page::StatusPage`] sits above the diff and the sync row is
+//! View ▸ Compact Layout on, [`status_page::StatusPage`] sits above the diff and the sync row is
 //! hidden, as the toolbar has its buttons.
 //!
 //! Both render the window's `ChangesModel` and forward every mutating request out as a
@@ -55,11 +55,11 @@ pub enum ChangesRequest {
     Push,
 }
 
-/// A tick box of `state`, dimmed when it takes no click: grey, or with View ▸ Fork Layout on
+/// A tick box of `state`, dimmed when it takes no click: grey, or with View ▸ Compact Layout on
 /// the selection's blue, and white on a `lit` row, whose fill is that blue.
 pub fn tick_box(state: TickState, enabled: bool, lit: bool, cx: &App) -> gpui::Div {
     let theme = cx.theme();
-    let (ground, mark, empty) = tick_colors(lit, style::ForkLayout::on(cx), theme);
+    let (ground, mark, empty) = tick_colors(lit, style::CompactLayout::on(cx), theme);
     let (fill, glyph): (Option<Hsla>, Option<Glyph>) = match state {
         TickState::Off => (None, None),
         TickState::Mixed => (Some(ground), Some(Glyph::TickMixed)),
@@ -91,11 +91,11 @@ pub fn tick_box(state: TickState, enabled: bool, lit: bool, cx: &App) -> gpui::D
 }
 
 /// A tick box's fill, its mark and the border of an empty one.
-pub(crate) fn tick_colors(lit: bool, fork: bool, theme: &Theme) -> (Hsla, Hsla, Hsla) {
+pub(crate) fn tick_colors(lit: bool, compact: bool, theme: &Theme) -> (Hsla, Hsla, Hsla) {
     let blue = crate::theme::selection_fill(theme);
     if lit {
         (gpui::white(), blue, gpui::white())
-    } else if fork {
+    } else if compact {
         (blue, gpui::white(), theme.muted_foreground)
     } else {
         (
@@ -126,7 +126,7 @@ fn placeholder(text: impl Into<gpui::SharedString>, cx: &App) -> gpui::Div {
 fn heading(text: &'static str, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let (size, weight, color) = heading_look(
-        style::ForkLayout::on(cx),
+        style::CompactLayout::on(cx),
         crate::theme::tertiary_of(theme),
         theme.muted_foreground,
     );

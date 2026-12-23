@@ -1,4 +1,4 @@
-//! The Fork layout's Uncommitted Changes row in History over the fakes: it shows over `HEAD`
+//! The compact layout's Uncommitted Changes row in History over the fakes: it shows over `HEAD`
 //! on a dirty tree, opens the working tree's files and diff in the detail, gives way to a
 //! commit, and reads nothing while the layout is off.
 
@@ -12,7 +12,7 @@ use rc_git_core::{
 use rc_git_kit::change_tree::ChangeGrouping;
 use rc_git_kit::fake::{CallGate, FakeRepository, commit_summary, oid};
 use rc_git_kit::platform::settings::MemorySettings;
-use rc_git_kit::platform::stores::ForkLayoutPreference;
+use rc_git_kit::platform::stores::CompactLayoutPreference;
 
 use crate::diff::DiffContent;
 use crate::history::{DetailTab, HistoryPane};
@@ -88,11 +88,11 @@ fn dirty_repo() -> FakeRepository {
 fn open_history(
     cx: &mut TestAppContext,
     fake: FakeRepository,
-    fork: bool,
+    compact: bool,
 ) -> (Harness, Entity<RepoWindow>, Entity<HistoryPane>) {
     let settings = Arc::new(MemorySettings::new());
-    if fork {
-        ForkLayoutPreference::new(settings.clone())
+    if compact {
+        CompactLayoutPreference::new(settings.clone())
             .toggle()
             .unwrap();
     }
@@ -227,7 +227,7 @@ fn opening_a_commit_closes_the_uncommitted_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn without_the_fork_layout_history_scans_nothing_and_shows_no_row(cx: &mut TestAppContext) {
+fn without_the_compact_layout_history_scans_nothing_and_shows_no_row(cx: &mut TestAppContext) {
     let fake = dirty_repo();
     let (_harness, _window, pane) = open_history(cx, fake.clone(), false);
     cx.run_until_parked();
@@ -248,7 +248,7 @@ fn the_row_tops_the_list_before_heads_commit_is_loaded(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn turning_the_fork_layout_off_closes_the_uncommitted_changes(cx: &mut TestAppContext) {
+fn turning_the_compact_layout_off_closes_the_uncommitted_changes(cx: &mut TestAppContext) {
     let (_harness, window, pane) = open_history(cx, dirty_repo(), true);
     open_row(cx, &pane);
     let changes = changes_model(cx, &window);
@@ -262,8 +262,8 @@ fn turning_the_fork_layout_off_closes_the_uncommitted_changes(cx: &mut TestAppCo
         .unwrap();
     cx.run_until_parked();
     assert!(cx.read(|cx| pane.read(cx).worktree_open()));
-    cx.update(|cx| cx.set_global(crate::style::ForkLayout(false)));
-    window.update(cx, |window, cx| window.set_fork_layout(false, cx));
+    cx.update(|cx| cx.set_global(crate::style::CompactLayout(false)));
+    window.update(cx, |window, cx| window.set_compact_layout(false, cx));
     cx.run_until_parked();
     assert!(!cx.read(|cx| pane.read(cx).worktree_open()));
 }

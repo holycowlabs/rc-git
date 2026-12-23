@@ -1,12 +1,12 @@
-//! The Fork layout's toolbar decisions: which labeled buttons run, their labels, where Branch
+//! The compact layout's toolbar decisions: which labeled buttons run, their labels, where Branch
 //! starts, and the repository and branch in the middle.
 
 use rc_git_core::{Head, RefKind};
 use rc_git_guard::actions::UpstreamStatus;
-use rc_git_kit::fake::{branch, oid};
-use rc_git_kit::fork_bar::{
+use rc_git_kit::compact_bar::{
     BarAction, BarButton, BarTitle, branch_base, leading_buttons, repository_name,
 };
+use rc_git_kit::fake::{branch, oid};
 use rc_git_kit::sync::SyncAvailability;
 
 fn upstream(ahead: usize, behind: usize) -> UpstreamStatus {

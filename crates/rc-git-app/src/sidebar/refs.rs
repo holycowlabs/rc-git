@@ -72,7 +72,7 @@ pub struct RefListView {
     /// Whether this list is the ⌘B picker rather than the History sidebar.
     picker: bool,
     scroll: UniformListScrollHandle,
-    /// The sidebar tree's own focus under View ▸ Fork Layout, for the arrows and Return.
+    /// The sidebar tree's own focus under View ▸ Compact Layout, for the arrows and Return.
     tree_focus: FocusHandle,
     branch_counts: Option<Entity<BranchCountsModel>>,
     head_tooltip: Option<HeadTooltip>,
@@ -191,7 +191,7 @@ impl RefListView {
         let Some(counts) = self.branch_counts.clone() else {
             return;
         };
-        if self.picker || !style::ForkLayout::on(cx) {
+        if self.picker || !style::CompactLayout::on(cx) {
             return;
         }
         let shown: Vec<String> = self.rows
@@ -400,9 +400,9 @@ impl RefListView {
         self.click(index, event.click_count(), cx);
     }
 
-    /// Whether the sidebar tree takes the keyboard itself: View ▸ Fork Layout, not the picker.
+    /// Whether the sidebar tree takes the keyboard itself: View ▸ Compact Layout, not the picker.
     fn keyed_tree(&self, cx: &gpui::App) -> bool {
-        !self.picker && style::ForkLayout::on(cx)
+        !self.picker && style::CompactLayout::on(cx)
     }
 
     /// Puts the keyboard in the sidebar tree, as Tab from the History list does.
@@ -597,7 +597,7 @@ impl RefListView {
             .as_ref()
             .is_some_and(|row| row.is_head(self.model.read(cx).head()));
         let mode_row_holds_it =
-            style::ForkLayout::on(cx) && !self.picker && matches!(row, Some(Row::WorkingTree));
+            style::CompactLayout::on(cx) && !self.picker && matches!(row, Some(Row::WorkingTree));
         let lit = !mode_row_holds_it
             && self
                 .highlight
@@ -626,12 +626,12 @@ impl RefListView {
         element = text_style(
             element,
             look.heading,
-            style::ForkLayout::on(cx) && !self.picker,
+            style::CompactLayout::on(cx) && !self.picker,
             cx,
         );
         if look.clickable() {
-            let fork = style::ForkLayout::on(cx) && !self.picker;
-            element = crate::theme::row_hover(element, fork, theme.list_hover)
+            let compact = style::CompactLayout::on(cx) && !self.picker;
+            element = crate::theme::row_hover(element, compact, theme.list_hover)
                 .on_click(cx.listener(move |this, event, window, cx| {
                     if this.keyed_tree(cx) {
                         window.focus(&this.tree_focus, cx);
@@ -666,8 +666,8 @@ impl RefListView {
             element = element.child(div().w(style::ICON_SIZE).flex_none());
         }
         if let Some(glyph) = look.glyph {
-            let fork = style::ForkLayout::on(cx) && !self.picker;
-            let tint = on_blue(blue, glyph_tint(glyph, head, fork, theme));
+            let compact = style::CompactLayout::on(cx) && !self.picker;
+            let tint = on_blue(blue, glyph_tint(glyph, head, compact, theme));
             element = element.child(
                 Icon::new(icon(glyph))
                     .size(style::ICON_SIZE)
@@ -741,11 +741,11 @@ fn label(text: String, hidden: bool, head: bool) -> impl IntoElement {
         .child(SharedString::from(text))
 }
 
-fn text_style<E: Styled>(row: E, heading: bool, fork: bool, cx: &gpui::App) -> E {
+fn text_style<E: Styled>(row: E, heading: bool, compact: bool, cx: &gpui::App) -> E {
     let theme = cx.theme();
     if heading {
         let (size, weight, color) =
-            heading_look(fork, crate::theme::tertiary(cx), theme.muted_foreground);
+            heading_look(compact, crate::theme::tertiary(cx), theme.muted_foreground);
         row.text_size(size).font_weight(weight).text_color(color)
     } else {
         row.text_size(style::TEXT_BODY).text_color(theme.foreground)
@@ -754,19 +754,24 @@ fn text_style<E: Styled>(row: E, heading: bool, fork: bool, cx: &gpui::App) -> E
 
 /// A sidebar section heading's size, weight and color.
 pub(crate) fn heading_look(
-    fork: bool,
+    compact: bool,
     tertiary: gpui::Hsla,
     secondary: gpui::Hsla,
 ) -> (gpui::Rems, FontWeight, gpui::Hsla) {
-    if fork {
+    if compact {
         (style::TEXT_SECTION, FontWeight::SEMIBOLD, secondary)
     } else {
         (style::TEXT_CAPTION, FontWeight::MEDIUM, tertiary)
     }
 }
 
-fn glyph_tint(glyph: Glyph, head: bool, fork: bool, theme: &gpui_component::Theme) -> gpui::Hsla {
-    if fork && glyph != Glyph::Warning {
+fn glyph_tint(
+    glyph: Glyph,
+    head: bool,
+    compact: bool,
+    theme: &gpui_component::Theme,
+) -> gpui::Hsla {
+    if compact && glyph != Glyph::Warning {
         return if head {
             crate::theme::selection_fill(theme)
         } else {
@@ -1027,7 +1032,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fork_section_headings_are_11_pt_semibold_secondary() {
+    fn compact_section_headings_are_11_pt_semibold_secondary() {
         let (tertiary, secondary) = (gpui::black(), gpui::white());
         assert_eq!(
             heading_look(true, tertiary, secondary),
@@ -1040,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn fork_ref_glyphs_are_grey_but_the_head_branch() {
+    fn compact_ref_glyphs_are_grey_but_the_head_branch() {
         let theme = gpui_component::Theme::default();
         let grey = theme.muted_foreground;
         for kind in [

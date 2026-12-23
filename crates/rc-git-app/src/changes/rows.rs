@@ -251,13 +251,13 @@ impl ChangeListView {
         let Some(row) = self.rows.get(index) else {
             return div().into_any_element();
         };
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         let folder = row.node.is_folder();
         let disclosure = folder.then(|| Self::render_disclosure(index, row.expanded, cx));
         let theme = cx.theme();
         let tick = self.model.read(cx).row_tick(&row.node);
         let selected = self.selected.contains(&row.key);
-        let lit = fork && selected && focused;
+        let lit = compact && selected && focused;
         let depth = f32::from(u16::try_from(row.depth).unwrap_or(u16::MAX));
         let indent = style::MARGIN + style::FOLDER_INDENT * depth;
         let letter = row.node.entry.as_ref().map(|entry| {
@@ -288,7 +288,7 @@ impl ChangeListView {
             .pr(style::ROW_GAP)
             .rounded(style::RADIUS)
             .text_size(style::changes_text(cx))
-            .map(|row| crate::theme::row_fill(row, selected, lit, fork, theme))
+            .map(|row| crate::theme::row_fill(row, selected, lit, compact, theme))
             .children(disclosure)
             .child(
                 div()

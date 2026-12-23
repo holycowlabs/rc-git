@@ -95,7 +95,7 @@ pub fn tertiary_of(theme: &Theme) -> Hsla {
     theme.table_head_foreground
 }
 
-/// A selected row's fill in a focused list while View ▸ Fork Layout is on: macOS's
+/// A selected row's fill in a focused list while View ▸ Compact Layout is on: macOS's
 /// `selectedContentBackgroundColor` with the default blue accent. Text on it is white.
 #[must_use]
 pub fn selection_fill(theme: &Theme) -> Hsla {
@@ -107,12 +107,12 @@ pub fn selection_fill(theme: &Theme) -> Hsla {
 }
 
 /// A list row's background: [`selection_fill`] with white text when `lit` (selected in a
-/// focused list, Fork layout), the grey selection when only `selected`, else [`row_hover`].
+/// focused list, compact layout), the grey selection when only `selected`, else [`row_hover`].
 pub fn row_fill(
     row: gpui::Stateful<gpui::Div>,
     selected: bool,
     lit: bool,
-    fork: bool,
+    compact: bool,
     theme: &Theme,
 ) -> gpui::Stateful<gpui::Div> {
     use gpui::{InteractiveElement as _, Styled as _};
@@ -123,20 +123,20 @@ pub fn row_fill(
     } else if selected {
         row.bg(theme.list_active)
     } else {
-        row_hover(row, fork, theme.list_hover)
+        row_hover(row, compact, theme.list_hover)
     }
 }
 
-/// A clickable row's pointing-hand cursor, or the arrow while View ▸ Fork Layout is on: a Mac
+/// A clickable row's pointing-hand cursor, or the arrow while View ▸ Compact Layout is on: a Mac
 /// shows the hand over links only.
-pub fn row_cursor<E: gpui::Styled>(row: E, fork: bool) -> E {
-    if fork { row } else { row.cursor_pointer() }
+pub fn row_cursor<E: gpui::Styled>(row: E, compact: bool) -> E {
+    if compact { row } else { row.cursor_pointer() }
 }
 
-/// A list row's `tint` under the pointer, or none while View ▸ Fork Layout is on, as Mac lists
+/// A list row's `tint` under the pointer, or none while View ▸ Compact Layout is on, as Mac lists
 /// do not tint a row under the pointer.
-pub fn row_hover<E: gpui::InteractiveElement>(row: E, fork: bool, tint: Hsla) -> E {
-    if fork {
+pub fn row_hover<E: gpui::InteractiveElement>(row: E, compact: bool, tint: Hsla) -> E {
+    if compact {
         row
     } else {
         row.debug_selector(|| "row-hover".to_owned())
@@ -144,25 +144,25 @@ pub fn row_hover<E: gpui::InteractiveElement>(row: E, fork: bool, tint: Hsla) ->
     }
 }
 
-/// A History ref badge in `color`: its fill (`color` faint) and its text. The Fork layout moves
+/// A History ref badge in `color`: its fill (`color` faint) and its text. The compact layout moves
 /// the text away from the fill's lightness (darker in the light theme, lighter in the dark),
 /// as the badge colors alone fall under 4.5:1 on their own fill.
 #[must_use]
-pub fn badge_colors(color: Hsla, fork: bool, theme: &Theme) -> (Hsla, Hsla) {
+pub fn badge_colors(color: Hsla, compact: bool, theme: &Theme) -> (Hsla, Hsla) {
     let fill = color.opacity(crate::style::BADGE_TINT);
-    if !fork {
+    if !compact {
         return (fill, color);
     }
     let l = if theme.mode.is_dark() {
-        color.l + (1. - color.l) * FORK_BADGE_TEXT_SHIFT
+        color.l + (1. - color.l) * COMPACT_BADGE_TEXT_SHIFT
     } else {
-        color.l * (1. - FORK_BADGE_TEXT_SHIFT)
+        color.l * (1. - COMPACT_BADGE_TEXT_SHIFT)
     };
     (fill, Hsla { l, ..color })
 }
 
-/// How far a Fork layout badge's text moves toward black (light theme) or white (dark theme).
-const FORK_BADGE_TEXT_SHIFT: f32 = 0.2;
+/// How far a compact layout badge's text moves toward black (light theme) or white (dark theme).
+const COMPACT_BADGE_TEXT_SHIFT: f32 = 0.2;
 
 /// A badge's fill on [`selection_fill`]: white, faint enough that the row's blue shows through.
 pub const SELECTED_BADGE_FILL: f32 = 0.22;
@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn fork_ref_badges_read_at_four_and_a_half_to_one_on_every_row_ground() {
+    fn compact_ref_badges_read_at_four_and_a_half_to_one_on_every_row_ground() {
         let themes = parse().unwrap();
         for config in [&themes.light, &themes.dark] {
             let theme = applied(config);

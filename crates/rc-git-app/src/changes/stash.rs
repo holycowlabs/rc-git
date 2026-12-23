@@ -49,14 +49,14 @@ impl ChangeListView {
             return placeholder(SharedString::from(message.clone()), cx).into_any_element();
         }
         let picked = model.selected_stash_index();
-        let fork = style::ForkLayout::on(cx);
+        let compact = style::CompactLayout::on(cx);
         let focused = self.stash_focus.is_focused(window);
         let theme = cx.theme();
         let mut rows = div().flex().flex_col();
         for (index, entry) in model.stashes().iter().enumerate() {
             let oid = SharedString::from(entry.oid.to_hex());
             let selected = picked == Some(index);
-            let lit = fork && selected && focused;
+            let lit = compact && selected && focused;
             rows = rows.child(
                 div()
                     .id(("stash", index))
@@ -66,11 +66,11 @@ impl ChangeListView {
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .text_size(style::changes_text(cx))
-                    .when(fork, |row| {
-                        row.h(style::FORK_ROW_HEIGHT)
-                            .line_height(style::FORK_ROW_HEIGHT)
+                    .when(compact, |row| {
+                        row.h(style::COMPACT_ROW_HEIGHT)
+                            .line_height(style::COMPACT_ROW_HEIGHT)
                     })
-                    .map(|row| crate::theme::row_fill(row, selected, lit, fork, theme))
+                    .map(|row| crate::theme::row_fill(row, selected, lit, compact, theme))
                     .child(SharedString::from(stash_label(entry)))
                     .tooltip(move |window, cx| Tooltip::new(oid.clone()).build(window, cx))
                     .on_mouse_down(

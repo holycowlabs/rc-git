@@ -1,4 +1,4 @@
-//! The mode shortcuts the Fork layout puts at the top of the sidebar in every mode: Local
+//! The mode shortcuts the compact layout puts at the top of the sidebar in every mode: Local
 //! Changes with the changed-file count, All Commits and Files. The worktree status
 //! ([`WorktreeStatus`]) feeds the count and the tooltip of the branch row `HEAD` is on; this
 //! module reads it and draws the shortcuts ([`ModeShortcut`]).
@@ -80,7 +80,7 @@ pub fn render_shortcuts(
     let theme = cx.theme();
     let (muted, foreground) = (theme.muted_foreground, theme.foreground);
     let (hover, active) = (theme.list_hover, theme.list_active);
-    let fork = style::ForkLayout::on(cx);
+    let compact = style::CompactLayout::on(cx);
     let rows = shortcuts.into_iter().map(|shortcut| {
         let on_click = on_click.clone();
         let mode = shortcut.mode;
@@ -95,9 +95,9 @@ pub fn render_shortcuts(
                 mode.as_str()
             )))
             .px(style::ROW_GAP)
-            .map(|row| crate::theme::row_cursor(row, fork))
+            .map(|row| crate::theme::row_cursor(row, compact))
             .rounded(style::RADIUS)
-            .map(|row| crate::theme::row_hover(row, fork, hover))
+            .map(|row| crate::theme::row_hover(row, compact, hover))
             .when(shortcut.active, |row| row.bg(active))
             .child(
                 Icon::new(icon(shortcut_glyph(mode)))
@@ -145,7 +145,7 @@ pub(super) fn row() -> Div {
         .flex()
         .items_center()
         .gap(style::ROW_GAP)
-        .h(style::FORK_ROW_HEIGHT)
+        .h(style::COMPACT_ROW_HEIGHT)
         .overflow_hidden()
 }
 
