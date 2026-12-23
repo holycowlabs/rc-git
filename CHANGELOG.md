@@ -9,6 +9,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Help ▸ rc-git Help opens the README in your browser, and the app menu has the standard macOS
   Services submenu.
 
+- `rc-git render` can draw more of the app: `--view changes` shows the change list with the first
+  file's diff, `--commit <rev>` shows a commit's diff in History, and `--dark` uses the dark theme.
+
 ### Changed
 
 - The toolbar's button that goes back to the default branch shows a branch with an arrow, no

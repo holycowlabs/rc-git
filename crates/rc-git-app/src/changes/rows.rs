@@ -115,6 +115,13 @@ impl ChangeListView {
         self.show_diff(index, cx);
     }
 
+    #[cfg(feature = "render")]
+    pub(crate) fn select_first_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.rows.iter().position(|row| row.node.entry.is_some()) {
+            self.select_to(index, false, cx);
+        }
+    }
+
     fn row_of(&self, key: Option<&str>) -> Option<usize> {
         let key = key?;
         self.rows.iter().position(|row| row.key == key)
