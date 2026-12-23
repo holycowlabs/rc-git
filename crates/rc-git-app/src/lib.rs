@@ -6,6 +6,7 @@ mod app;
 mod blame;
 mod changelog;
 mod changes;
+mod cut_text;
 mod diff;
 mod files;
 mod fixed_rem;

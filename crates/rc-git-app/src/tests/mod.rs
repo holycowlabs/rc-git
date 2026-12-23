@@ -3,6 +3,7 @@
 
 mod changes;
 mod changes_ink;
+mod cut_text_ink;
 mod diff_ink;
 mod history;
 mod history_ink;

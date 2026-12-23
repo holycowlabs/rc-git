@@ -38,6 +38,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   Japanese or Korean name, so it no longer spills out, and skips an ending such as Jr. or III:
   "John Smith Jr." is JS.
 
+- Long branch names in the sidebar are cut in the middle, so branches that start the same can be
+  told apart. Point at a cut name to see all of it.
+
 ## 2026-12-22
 
 ### Added

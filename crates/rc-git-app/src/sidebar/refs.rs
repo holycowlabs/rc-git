@@ -10,13 +10,12 @@ use gpui::MouseButton;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, ScrollStrategy,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle,
-    Window, div, prelude::FluentBuilder as _, uniform_list,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, Subscription,
+    UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_component::scroll::Scrollbar;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, Sizable};
 use rc_git_core::{EntryKind, Head, RefEntry, RefKind};
 use rc_git_kit::branch_counts::BranchCountsModel;
@@ -29,6 +28,7 @@ use rc_git_kit::ref_filter::{
 use rc_git_kit::ref_menu::{self, RefMenu, RefMenuAction, ref_menu};
 use rc_git_kit::ref_tree::{RefNode, RefTreeRow, RefTreeState};
 
+use crate::cut_text::name_tooltip;
 use crate::icons::{Glyph, icon, is_accented, ref_tint};
 use crate::menus::NextPane;
 use crate::search::{PanelKey, keys};
@@ -548,18 +548,8 @@ impl RefListView {
         self.head_tooltip.as_ref().and_then(|tooltip| tooltip(cx))
     }
 
-    fn with_head_tooltip(
-        &self,
-        row: gpui::Stateful<gpui::Div>,
-        head: bool,
-        cx: &gpui::App,
-    ) -> gpui::Stateful<gpui::Div> {
-        let tooltip = self.head_tooltip.as_ref().filter(|_| head);
-        let Some(text) = tooltip.and_then(|tooltip| tooltip(cx)) else {
-            return row;
-        };
-        let text = SharedString::from(text);
-        row.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+    fn head_tooltip_for(&self, head: bool, cx: &gpui::App) -> Option<String> {
+        self.head_tooltip.as_ref().filter(|_| head)?(cx)
     }
 
     fn branch_count_label(
@@ -651,17 +641,7 @@ impl RefListView {
         }
         element = selected_fill(element, lit, blue, theme);
         if let Some(expanded) = look.disclosure {
-            let glyph = if expanded {
-                Glyph::Expanded
-            } else {
-                Glyph::Collapsed
-            };
-            element = element.child(
-                Icon::new(icon(glyph))
-                    .size(style::ICON_SIZE)
-                    .flex_none()
-                    .text_color(tertiary),
-            );
+            element = element.child(disclosure(expanded, tertiary));
         } else if look.tree {
             element = element.child(div().w(style::ICON_SIZE).flex_none());
         }
@@ -676,11 +656,18 @@ impl RefListView {
                     .when(look.hidden, |icon| icon.opacity(HIDDEN_OPACITY)),
             );
         }
+        let text = StyledText::new(look.label.clone());
+        let note = self.head_tooltip_for(head && !self.picker, cx);
         let mut element = element
-            .child(label(look.label, look.hidden, head))
+            .tooltip(name_tooltip(
+                text.layout().clone(),
+                look.label,
+                look.full_name,
+                note,
+            ))
+            .child(label(text, look.hidden, head))
             .children(self.branch_count_label(self.rows.get(index), blue, cx))
             .when(head, |row| row.child(tick(on_blue(blue, theme.foreground))));
-        element = self.with_head_tooltip(element, head && !self.picker, cx);
         if look.tree {
             element = element.child(eye(index, look.hidden, group, theme.muted_foreground, cx));
         }
@@ -716,6 +703,18 @@ fn on_blue(blue: bool, color: gpui::Hsla) -> gpui::Hsla {
     if blue { gpui::white() } else { color }
 }
 
+fn disclosure(expanded: bool, color: gpui::Hsla) -> Icon {
+    let glyph = if expanded {
+        Glyph::Expanded
+    } else {
+        Glyph::Collapsed
+    };
+    Icon::new(icon(glyph))
+        .size(style::ICON_SIZE)
+        .flex_none()
+        .text_color(color)
+}
+
 fn tick(color: gpui::Hsla) -> Icon {
     Icon::new(icon(Glyph::TickOn))
         .size(style::ICON_SIZE)
@@ -729,16 +728,16 @@ fn has_work_dir(model: &BrowserModel) -> bool {
         .is_some_and(|repository| repository.work_dir().is_some())
 }
 
-fn label(text: String, hidden: bool, head: bool) -> impl IntoElement {
+fn label(text: StyledText, hidden: bool, head: bool) -> impl IntoElement {
     div()
         .flex_1()
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
-        .text_ellipsis()
+        .text_ellipsis_middle()
         .when(hidden, |label| label.opacity(HIDDEN_OPACITY))
         .when(head, |label| label.font_weight(FontWeight::BOLD))
-        .child(SharedString::from(text))
+        .child(text)
 }
 
 fn text_style<E: Styled>(row: E, heading: bool, compact: bool, cx: &gpui::App) -> E {
@@ -819,6 +818,8 @@ fn eye(
 struct RowLook {
     glyph: Option<Glyph>,
     label: String,
+    /// The label, or a ref's whole name where the label is only its part inside a folder.
+    full_name: String,
     heading: bool,
     disclosure: Option<bool>,
     indent: u16,
@@ -833,6 +834,7 @@ impl RowLook {
             Row::Header(title) => {
                 return Self {
                     label: title.to_owned(),
+                    full_name: title.to_owned(),
                     heading: true,
                     ..Self::default()
                 };
@@ -843,6 +845,7 @@ impl RowLook {
         };
         Self {
             glyph: Some(glyph),
+            full_name: label.clone(),
             label,
             ..Self::default()
         }
@@ -850,6 +853,10 @@ impl RowLook {
 
     fn of(node: RefTreeRow) -> Self {
         let disclosure = (!matches!(node.node, RefNode::Ref(_))).then_some(node.expanded);
+        let full_name = match &node.node {
+            RefNode::Ref(entry) => entry.short_name.clone(),
+            RefNode::Section { .. } | RefNode::Folder { .. } => node.label.clone(),
+        };
         let (glyph, heading) = match node.node {
             RefNode::Section { .. } => (None, true),
             RefNode::Folder { .. } => (Some(Glyph::Entry(EntryKind::Tree)), false),
@@ -858,6 +865,7 @@ impl RowLook {
         Self {
             glyph,
             label: node.label,
+            full_name,
             heading,
             disclosure,
             indent: u16::try_from(node.depth).unwrap_or(u16::MAX),
