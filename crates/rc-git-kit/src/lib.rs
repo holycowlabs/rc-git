@@ -81,4 +81,5 @@ pub mod uncommitted_row;
 pub mod update;
 pub mod update_copy;
 pub mod window_geometry;
+pub mod word_diff;
 pub mod worktree_status;

@@ -1,7 +1,8 @@
 //! The Changes content pane: the picked file's diff against `HEAD` in the shared
 //! [`DiffView`], with a tick box drawn first in each hunk's header row. A press on a header
 //! row ticks or unticks that hunk; the context menu discards the hunk of the row it was
-//! opened on. Tick boxes read the model as they are drawn, so a tick move only redraws.
+//! opened on, and Discard Hunk in a header row discards that hunk. Tick boxes read the model as
+//! they are drawn, so a tick move only redraws.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use rc_git_kit::guard_bridge::HunkStamp;
 
 use crate::changes::list::ChangeListEvent;
 use crate::changes::{ChangesRequest, tick_box};
-use crate::diff::{DiffContent, DiffView, DiffViewEvent, RowContext, RowPrefix};
+use crate::diff::{DiffContent, DiffView, DiffViewEvent, HeaderAction, RowContext, RowPrefix};
 use crate::style;
 
 /// The Changes content pane of one window.
@@ -42,7 +43,17 @@ impl WorktreeDiffPane {
     pub fn new(model: Entity<ChangesModel>, cx: &mut Context<Self>) -> Self {
         let diff = cx.new(DiffView::new);
         let prefix = Self::prefix(cx.entity().downgrade());
-        diff.update(cx, |diff, cx| diff.set_prefix(Some(prefix), cx));
+        let weak = cx.entity().downgrade();
+        let discard = HeaderAction {
+            label: "Discard Hunk\u{2026}".into(),
+            run: Rc::new(move |hunk, _, cx| {
+                weak.update(cx, |this, cx| this.discard_hunk(hunk, cx)).ok();
+            }),
+        };
+        diff.update(cx, |diff, cx| {
+            diff.set_prefix(Some(prefix), cx);
+            diff.set_header_action(Some(discard), cx);
+        });
         let subscriptions = vec![
             cx.subscribe(&model, |this, _, event: &ChangesEvent, cx| match event {
                 ChangesEvent::DiffChanged => this.show_diff(cx),
@@ -147,11 +158,11 @@ impl WorktreeDiffPane {
             .update(cx, |model, cx| model.toggle_hunk(&path, stamp, &all, cx));
     }
 
-    fn discard_hunk(&mut self, cx: &mut Context<Self>) {
+    fn discard_hunk(&mut self, hunk: usize, cx: &mut Context<Self>) {
         let Some(path) = self.path.clone() else {
             return;
         };
-        let Some(hunk) = self.context_hunk.and_then(|hunk| self.hunks.get(hunk)) else {
+        let Some(hunk) = self.hunks.get(hunk) else {
             return;
         };
         let stamp = HunkStamp::from(hunk);
@@ -176,15 +187,15 @@ impl Render for WorktreeDiffPane {
             .child(bar)
             .child(div().flex_1().min_h_0().child(self.diff.clone()))
             .context_menu(move |menu, _, cx| {
-                let has_hunk = weak
-                    .upgrade()
-                    .is_some_and(|pane| pane.read(cx).context_hunk.is_some());
+                let hunk = weak.upgrade().and_then(|pane| pane.read(cx).context_hunk);
                 let weak = weak.clone();
                 menu.item(
                     PopupMenuItem::new("Discard This Hunk\u{2026}")
-                        .disabled(!has_hunk)
+                        .disabled(hunk.is_none())
                         .on_click(move |_, _, cx| {
-                            weak.update(cx, Self::discard_hunk).ok();
+                            if let Some(hunk) = hunk {
+                                weak.update(cx, |this, cx| this.discard_hunk(hunk, cx)).ok();
+                            }
                         }),
                 )
             })

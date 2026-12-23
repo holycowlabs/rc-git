@@ -2,17 +2,122 @@
 //! sideways as far as the widest row, wrapped rows grow taller instead, and switching between
 //! the two keeps the top row in view.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
     AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement, Render, Styled,
     Window, WindowHandle, div, px, size,
 };
+use gpui_component::ActiveTheme;
 use rc_git_core::{DiffHunk, DiffLine, DiffLineKind, LineEnd};
 
-use crate::diff::{DiffContent, DiffView};
+use crate::diff::{DiffContent, DiffView, SideBySideDiff};
 use crate::list_rows::WrapLines;
+use crate::style::ForkLayout;
 use crate::tests::support::headless_app;
+
+/// The drawn width of a [`Page`].
+const PAGE_WIDTH: u32 = 400;
+
+/// A diff on the page color, as every pane draws it.
+struct Page {
+    diff: Entity<DiffView>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .bg(cx.theme().background)
+            .child(self.diff.clone())
+    }
+}
+
+/// The pixels of `lines` drawn as one hunk on a [`Page`], side by side when `side`: each one's
+/// column in points and its red, green and blue.
+fn page_pixels(lines: &[(DiffLineKind, &str)], side: bool) -> Vec<(u32, [i32; 3])> {
+    let mut cx = headless_app();
+    cx.update(|cx| {
+        cx.set_global(ForkLayout(side));
+        cx.set_global(SideBySideDiff(side));
+    });
+    let hunk = DiffHunk {
+        old_start: 1,
+        old_lines: 1,
+        new_start: 1,
+        new_lines: 1,
+        lines: lines
+            .iter()
+            .map(|(kind, text)| DiffLine {
+                kind: *kind,
+                text: (*text).into(),
+                eol: LineEnd::Lf,
+            })
+            .collect(),
+    };
+    let handle = cx
+        .open_window(size(PAGE_WIDTH.into(), px(100.)), |_, cx| {
+            let diff = cx.new(DiffView::new);
+            diff.update(cx, |view, cx| {
+                view.set_content(DiffContent::Hunks(vec![hunk].into()), cx);
+            });
+            cx.new(|_| Page { diff })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(handle.into()).unwrap();
+    let scale = image.width() / PAGE_WIDTH;
+    image
+        .enumerate_pixels()
+        .map(|(x, _, pixel)| {
+            let [r, g, b, _] = pixel.0.map(i32::from);
+            (x / scale, [r, g, b])
+        })
+        .collect()
+}
+
+#[test]
+fn an_added_line_draws_its_code_in_the_text_color_and_only_its_sign_in_green() {
+    let pixels = page_pixels(&[(DiffLineKind::Added, "MMMMMMMMMM")], false);
+    let green_ink = |columns: Range<u32>| {
+        pixels
+            .iter()
+            .filter(|(x, [r, g, _])| columns.contains(x) && *g < 200 && g - r > 60)
+            .count()
+    };
+    // Two 40 pt number columns, then the sign's cell of about 11 pt.
+    let (sign, code) = (green_ink(82..91), green_ink(94..180));
+    assert!(sign > 10, "the sign is green: {sign} pixels");
+    assert_eq!(code, 0, "the code is not green");
+}
+
+#[test]
+fn a_changed_word_is_filled_and_the_words_beside_it_are_not() {
+    let lines = [
+        (DiffLineKind::Removed, "aaaaaaaa ....... cccccccc"),
+        (DiffLineKind::Added, "aaaaaaaa ,,,,,,, cccccccc"),
+    ];
+    for (side, thirds) in [
+        (false, [94..150, 160..206, 218..274]),
+        (true, [254..310, 320..364, 378..398]),
+    ] {
+        let pixels = page_pixels(&lines, side);
+        let [before, word, after] = thirds.map(|columns| {
+            pixels
+                .iter()
+                .filter(|(x, [r, g, _])| {
+                    columns.contains(x) && *g > 200 && (45..75).contains(&(g - r))
+                })
+                .count()
+        });
+        assert!(
+            word > 1_000,
+            "side by side {side}: {word} pixels of the changed word are filled"
+        );
+        assert_eq!((before, after), (0, 0), "side by side {side}: beside it");
+    }
+}
 
 const ROWS: usize = 5_000;
 const LONG_ROW: usize = 3;

@@ -5,15 +5,21 @@
 //!
 //! A [`DiffView`] shows a [`DiffContent`]: nothing, a placeholder line (a binary or too-large
 //! file, a load in flight, a failure), or hunks. Hunks are laid out by
-//! [`rc_git_kit::diff_rows::rows`]: each hunk's `@@` header row, then one row per line, every
-//! row the same height in a `uniform_list`, so only the rows on screen are ever built and a
-//! lockfile-sized diff costs what one screenful costs. A line row carries, left to right:
+//! [`rc_git_kit::diff_rows::rows`]: each hunk's header row (`Lines 52-58`), then one row per
+//! line, every row the same height in a `uniform_list`, so only the rows on screen are ever
+//! built and a lockfile-sized diff costs what one screenful costs. A line row carries, left to
+//! right:
 //!
 //! 1. the caller's optional prefix element ([`DiffView::set_prefix`]);
 //! 2. the old and new line numbers (an added line has no old number, a removed one no new);
-//! 3. the sign and the text, colored by kind (added green, removed red, context plain) over a
-//!    tint of the same color, with the line-end marker ([`line_end_marker`]) when the line did
-//!    not end in a plain `\n`. Header rows are muted.
+//! 3. the sign, colored by kind (added green, removed red), and the text in the plain text
+//!    color over a tint of the kind's color, with the line-end marker ([`line_end_marker`])
+//!    when the line did not end in a plain `\n`. A removed line and the added line that
+//!    replaced it mark the words that differ ([`rc_git_kit::word_diff`]), compared when the
+//!    row is drawn.
+//!
+//! A header row is a bar in the interface font, with the owner's action
+//! ([`DiffView::set_header_action`]) after its text while the pointer is on the row.
 //!
 //! # Building on it (the Changes pane)
 //!
@@ -24,6 +30,8 @@
 //!   row built, with a [`RowContext`] naming the row, its [`DiffRow`] and its hunk. It returns
 //!   the element to draw first in that row: Changes puts a hunk tick box on header rows and an
 //!   empty spacer of the same width on line rows, so the gutters stay aligned.
+//! - **Header action.** [`DiffView::set_header_action`] names a button each header row shows on
+//!   hover: Changes puts Discard Hunk there. A press on it never reaches the row.
 //! - **Clicks.** A press on a row selects it and emits [`DiffViewEvent::RowClicked`]; a press
 //!   on a header row also emits [`DiffViewEvent::HeaderClicked`] with the hunk index, which is
 //!   the hook for toggling a hunk. The hunk index of any row is the one
@@ -31,7 +39,7 @@
 //!   action on any row of a hunk acts on that hunk. A secondary press selects the row and
 //!   emits only `RowClicked`, so an owner's context menu knows the row it opened on.
 //! - **Selection and copy.** A drag selects text from one character to another, across rows;
-//!   shift-press extends it. ⌘C copies the selected code without line numbers, signs or `@@`
+//!   shift-press extends it. ⌘C copies the selected code without line numbers, signs or
 //!   header rows ([`rc_git_kit::diff_selection`]) and ⌘A selects every row.
 //!
 //! # Long lines
@@ -74,8 +82,8 @@ use gpui::{
     AnyElement, App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, ListHorizontalSizingBehavior,
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render,
-    SharedString, Styled, StyledText, TextLayout, UniformListScrollHandle, Window, div, list,
-    prelude::FluentBuilder, uniform_list,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, TextLayout,
+    UniformListScrollHandle, Window, div, list, prelude::FluentBuilder, uniform_list,
 };
 use gpui_base::{SelectableText, TextSelection};
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants};
@@ -90,6 +98,7 @@ use rc_git_kit::diff_rows::{
 use rc_git_kit::diff_selection::{DiffPoint, DiffSelection, selected_code};
 use rc_git_kit::diff_text::{owning_hunk, placeholder};
 use rc_git_kit::models::line_end_marker;
+use rc_git_kit::word_diff::{changed_words, line_pairs};
 
 use crate::icons::{Glyph, icon};
 use crate::list_rows::{RowScroll, WrapLines, one_line_top_row};
@@ -181,10 +190,24 @@ pub struct RowContext {
 /// Builds the element drawn first in a row; see the module documentation.
 pub type RowPrefix = Rc<dyn Fn(RowContext, &mut Window, &mut App) -> AnyElement>;
 
+/// Runs a [`HeaderAction`] on the hunk of an index.
+pub type HeaderRun = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// The button a header row shows on hover; see the module documentation.
+#[derive(Clone)]
+pub struct HeaderAction {
+    /// What the button says.
+    pub label: SharedString,
+    /// Runs on a click, with the hunk's index.
+    pub run: HeaderRun,
+}
+
 /// A line diff on screen. See the module documentation.
 pub struct DiffView {
     content: DiffContent,
     rows: Arc<[DiffRow]>,
+    /// Per hunk and line, the line it is compared with for its changed words.
+    pairs: Vec<Vec<Option<usize>>>,
     /// The side-by-side pairs of `rows`, built on the first side-by-side frame of a content.
     side_rows: Option<Arc<[SideRow]>>,
     side_scroll: UniformListScrollHandle,
@@ -193,6 +216,7 @@ pub struct DiffView {
     /// The row the one-line list measures for its scroll width.
     widest: Option<usize>,
     prefix: Option<RowPrefix>,
+    header_action: Option<HeaderAction>,
     focus: FocusHandle,
     scroll: RowScroll,
     selection: Option<DiffSelection>,
@@ -217,11 +241,13 @@ impl DiffView {
         Self {
             content: DiffContent::Empty,
             rows: Arc::new([]),
+            pairs: Vec::new(),
             side_rows: None,
             side_scroll: UniformListScrollHandle::new(),
             side: false,
             widest: None,
             prefix: None,
+            header_action: None,
             focus: cx.focus_handle(),
             scroll: RowScroll::new(0, cx),
             selection: None,
@@ -242,6 +268,7 @@ impl DiffView {
             DiffContent::Empty | DiffContent::Placeholder(_) => Arc::new([]),
         };
         self.content = content;
+        self.pairs = line_pairs(self.hunks());
         self.side_rows = None;
         self.side_scroll
             .scroll_to_item(0, gpui::ScrollStrategy::Top);
@@ -255,6 +282,12 @@ impl DiffView {
     /// Draws `prefix` first in every row, or nothing first when `None`.
     pub fn set_prefix(&mut self, prefix: Option<RowPrefix>, cx: &mut Context<Self>) {
         self.prefix = prefix;
+        cx.notify();
+    }
+
+    /// Shows `action` in every header row while the pointer is on it, or nothing when `None`.
+    pub fn set_header_action(&mut self, action: Option<HeaderAction>, cx: &mut Context<Self>) {
+        self.header_action = action;
         cx.notify();
     }
 
@@ -356,6 +389,26 @@ impl DiffView {
 
     fn line(&self, hunk: usize, line: usize) -> Option<&DiffLine> {
         self.hunks().get(hunk)?.lines.get(line)
+    }
+
+    /// The byte ranges of line `line`'s code that its pair does not have.
+    fn word_marks(&self, hunk: usize, line: usize) -> Vec<Range<usize>> {
+        let pair = self
+            .pairs
+            .get(hunk)
+            .and_then(|lines| lines.get(line).copied().flatten());
+        let (Some(this), Some(other)) = (
+            self.line(hunk, line),
+            pair.and_then(|pair| self.line(hunk, pair)),
+        ) else {
+            return Vec::new();
+        };
+        let (text, other_text) = (this.text.to_str_lossy(), other.text.to_str_lossy());
+        if this.kind == DiffLineKind::Removed {
+            changed_words(&text, &other_text).old
+        } else {
+            changed_words(&other_text, &text).new
+        }
     }
 
     /// The point under `position` on `row`: a column into the row's code, the sign cell
@@ -475,8 +528,7 @@ impl DiffView {
         let wraps = self.scroll.wraps();
         let (old, new, body, tint) = match info {
             DiffRow::Header { hunk } => {
-                let text = self.hunks().get(hunk).map(header).unwrap_or_default();
-                (None, None, header_body(text, colors.muted, wraps), None)
+                return self.header_row(row, hunk, prefix, cx);
             }
             DiffRow::Line {
                 hunk,
@@ -484,14 +536,15 @@ impl DiffView {
                 old,
                 new,
             } => {
+                let marks = self.word_marks(hunk, line);
                 let Some(line) = self.line(hunk, line) else {
                     return div().into_any_element();
                 };
                 let color = colors.of(line.kind);
                 let tint = (line.kind != DiffLineKind::Context).then_some(color);
-                let text = line_text(line, color, &colors, self.selection_in(row, line));
+                let text = line_text(line, &colors, marks, self.selection_in(row, line));
                 self.layouts.borrow_mut().insert(row, text.layout().clone());
-                (old, new, line_body(text, color, wraps), tint)
+                (old, new, line_body(text, colors.foreground, wraps), tint)
             }
         };
         div()
@@ -505,13 +558,86 @@ impl DiffView {
             .when_some(tint, |div, tint| {
                 div.bg(tint.opacity(style::DIFF_TINT_OPACITY))
             })
-            .when(matches!(info, DiffRow::Line { .. }), |div| {
-                div.cursor(CursorStyle::IBeam)
-            })
+            .cursor(CursorStyle::IBeam)
             .children(prefix)
-            .child(number(old, colors.gutter, tint))
-            .child(number(new, colors.gutter, tint))
+            .child(number(old, colors.muted))
+            .child(number(new, colors.muted))
             .child(body)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    TextSelection::clear(window, cx);
+                    this.press(row, event, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| this.context_press(row, cx)),
+            )
+            .on_mouse_move(cx.listener(move |this, event, _, cx| this.dragged(row, event, cx)))
+            .into_any_element()
+    }
+
+    /// Hunk `hunk`'s header bar as row `row`, one line high like every row. A press names the
+    /// row and the hunk to the owner in both layouts.
+    fn header_row(
+        &self,
+        row: usize,
+        hunk: usize,
+        prefix: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let (border, link) = (theme.border, theme.link);
+        let text = self.hunks().get(hunk).map(header).unwrap_or_default();
+        let group = SharedString::from(format!("diff-header-{hunk}"));
+        let action = self
+            .header_action
+            .clone()
+            .map(|HeaderAction { label, run }| {
+                div()
+                    .id("header-action")
+                    .debug_selector(move || format!("diff-header-action-{hunk}"))
+                    .flex_none()
+                    .pl(style::MARGIN)
+                    .text_color(link)
+                    .opacity(0.)
+                    .group_hover(group.clone(), |action| action.opacity(1.))
+                    .hover(Styled::underline)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| run(hunk, window, cx))
+                    .child(label)
+            });
+        let hairline = || {
+            div()
+                .absolute()
+                .left_0()
+                .w_full()
+                .h(style::HAIRLINE)
+                .bg(border)
+        };
+        div()
+            .id(row)
+            .debug_selector(move || format!("diff-header-{hunk}"))
+            .group(group)
+            .relative()
+            .flex()
+            .flex_none()
+            .w_full()
+            .whitespace_nowrap()
+            .text_size(style::TEXT_MONOSPACE)
+            .text_color(theme.muted_foreground)
+            .bg(theme.muted)
+            .children(prefix)
+            .child(
+                div()
+                    .flex_none()
+                    .pl(style::ROW_GAP)
+                    .child(SharedString::from(text)),
+            )
+            .children(action)
+            .child(hairline().top_0())
+            .child(hairline().bottom_0())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
@@ -558,11 +684,12 @@ impl DiffView {
         let colors = RowColors::current(cx);
         let (prefix_info, content) = match info {
             SideRow::Header { hunk } => {
-                let text = self.hunks().get(hunk).map(header).unwrap_or_default();
-                (
-                    DiffRow::Header { hunk },
-                    header_body(text, colors.muted, false),
-                )
+                let info = DiffRow::Header { hunk };
+                let prefix = self
+                    .prefix
+                    .as_ref()
+                    .map(|prefix| prefix(RowContext { row, info }, window, cx));
+                return self.header_row(row, hunk, prefix, cx);
             }
             SideRow::Pair { hunk, old, new } => {
                 let first = old.or(new).map_or(0, |side| side.line);
@@ -626,8 +753,7 @@ impl DiffView {
         cx: &App,
     ) -> AnyElement {
         let half = div().flex_1().min_w_0().overflow_hidden().flex();
-        let Some((number, line)) =
-            side.and_then(|side| Some((side.number, self.line(hunk, side.line)?)))
+        let Some((side, line)) = side.and_then(|side| Some((side, self.line(hunk, side.line)?)))
         else {
             return half
                 .self_stretch()
@@ -639,10 +765,10 @@ impl DiffView {
         half.when_some(tint, |half, tint| {
             half.bg(tint.opacity(style::DIFF_TINT_OPACITY))
         })
-        .child(self::number(Some(number), colors.gutter, tint))
+        .child(number(Some(side.number), colors.muted))
         .child(line_body(
-            line_text(line, color, colors, None),
-            color,
+            line_text(line, colors, self.word_marks(hunk, side.line), None),
+            colors.foreground,
             false,
         ))
         .into_any_element()
@@ -745,7 +871,6 @@ impl DiffView {
 struct RowColors {
     foreground: Hsla,
     muted: Hsla,
-    gutter: Hsla,
     added: Hsla,
     removed: Hsla,
     selection: Hsla,
@@ -757,7 +882,6 @@ impl RowColors {
         Self {
             foreground: theme.foreground,
             muted: theme.muted_foreground,
-            gutter: crate::theme::tertiary(cx),
             added: theme.green,
             removed: theme.red,
             selection: theme.selection,
@@ -773,7 +897,7 @@ impl RowColors {
     }
 }
 
-fn number(value: Option<u32>, color: Hsla, tint: Option<Hsla>) -> impl IntoElement {
+fn number(value: Option<u32>, color: Hsla) -> impl IntoElement {
     div()
         .w(style::DIFF_NUMBER_WIDTH)
         .flex_none()
@@ -782,9 +906,6 @@ fn number(value: Option<u32>, color: Hsla, tint: Option<Hsla>) -> impl IntoEleme
         .justify_end()
         .pr(style::ROW_GAP)
         .text_color(color)
-        .when_some(tint, |cell, tint| {
-            cell.bg(tint.opacity(style::DIFF_GUTTER_TINT_OPACITY))
-        })
         .children(value.map(|value| SharedString::from(value.to_string())))
 }
 
@@ -797,33 +918,51 @@ fn body_cell(wraps: bool) -> gpui::Div {
         .when(!wraps, Styled::flex_none)
 }
 
-fn header_body(text: String, color: Hsla, wraps: bool) -> AnyElement {
-    body_cell(wraps)
-        .text_color(color)
-        .child(SharedString::from(text))
-        .into_any_element()
-}
-
 /// The sign and text, then the line-end marker in muted: one run of text, so a wrapped line
-/// breaks through the marker like any other word. `selected` is a byte range of the code.
+/// breaks through the marker like any other word. `marks` (the changed words) and `selected`
+/// are byte ranges of the code; a mark gives way to the selection over it.
 fn line_text(
     line: &DiffLine,
-    color: Hsla,
     colors: &RowColors,
+    marks: Vec<Range<usize>>,
     selected: Option<Range<usize>>,
 ) -> StyledText {
     let mut text = format!("{}{}", sign(line.kind), line.text.to_str_lossy());
     let mut highlights = Vec::new();
+    if line.kind != DiffLineKind::Context {
+        highlights.push((
+            0..SIGN_WIDTH,
+            HighlightStyle {
+                color: Some(colors.of(line.kind)),
+                font_weight: Some(gpui::FontWeight::BOLD),
+                ..HighlightStyle::default()
+            },
+        ));
+    }
+    let fill = colors.of(line.kind).opacity(style::DIFF_WORD_OPACITY);
+    let covered = selected.clone().unwrap_or_default();
+    for mark in marks {
+        for part in outside(&mark, &covered) {
+            highlights.push((
+                part.start + SIGN_WIDTH..part.end + SIGN_WIDTH,
+                HighlightStyle {
+                    background_color: Some(fill),
+                    ..HighlightStyle::default()
+                },
+            ));
+        }
+    }
     if let Some(range) = selected {
         highlights.push((
             range.start + SIGN_WIDTH..range.end + SIGN_WIDTH,
             HighlightStyle {
-                color: Some(color),
                 background_color: Some(colors.selection),
                 ..HighlightStyle::default()
             },
         ));
     }
+    // gpui: overlapping or unsorted highlights draw the wrong text runs
+    highlights.sort_by_key(|(range, _)| range.start);
     if let Some(marker) = line_end_marker(line.eol) {
         let start = text.len();
         text.push_str(marker);
@@ -836,6 +975,19 @@ fn line_text(
         ));
     }
     StyledText::new(text).with_highlights(highlights)
+}
+
+/// The parts of `range` before and after `covered`.
+fn outside(range: &Range<usize>, covered: &Range<usize>) -> impl Iterator<Item = Range<usize>> {
+    let parts = if covered.is_empty() {
+        [range.clone(), 0..0]
+    } else {
+        [
+            range.start..range.end.min(covered.start),
+            range.start.max(covered.end)..range.end,
+        ]
+    };
+    parts.into_iter().filter(|part| !part.is_empty())
 }
 
 fn line_body(text: StyledText, color: Hsla, wraps: bool) -> AnyElement {
@@ -940,5 +1092,24 @@ impl Render for DiffView {
             )
             .child(body)
             .children(scrollbar)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_mark_keeps_only_what_the_selection_leaves_uncovered() {
+        let outside = |covered| {
+            super::outside(&(10..20), &covered)
+                .map(|part| (part.start, part.end))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(outside(0..0), [(10, 20)], "no selection");
+        assert_eq!(outside(0..5), [(10, 20)], "before the mark");
+        assert_eq!(outside(25..30), [(10, 20)], "after the mark");
+        assert_eq!(outside(5..12), [(12, 20)]);
+        assert_eq!(outside(18..30), [(10, 18)]);
+        assert_eq!(outside(13..15), [(10, 13), (15, 20)]);
+        assert!(outside(10..20).is_empty());
     }
 }

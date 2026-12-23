@@ -9,6 +9,16 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - Each GitHub release now has `RCGit-<version>.dmg`, signed and notarized like the app: open it
   and drag RCGit to Applications. The zip stays for the in-app updater.
 
+### Changed
+
+- Diffs are easier to read: changed lines keep the normal text color on a stronger green or red
+  band with only the + or - sign colored, line numbers are darker, and each hunk starts with a
+  bar naming its lines, such as "Lines 52-58", instead of `@@ -52,6 +52,7 @@`. In Changes, point
+  at that bar and click Discard Hunk… to throw the hunk away.
+
+- When a line was edited, its diff marks the words that changed inside the removed and the added
+  line, side by side too.
+
 ## 2026-12-21
 
 ### Added

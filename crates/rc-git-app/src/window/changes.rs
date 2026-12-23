@@ -187,8 +187,8 @@ impl RepoWindow {
 
     /// Tells the change list whether it is on screen: this tab on Changes, or on History in
     /// the Fork layout, whose Uncommitted Changes row reads it; and the window visible (not a
-    /// background tab, not minimized, not covered). A hidden list scans nothing; a shown one
-    /// catches up on what it missed.
+    /// background tab, not minimized, not covered). A hidden list scans nothing; a
+    /// shown one catches up on what it missed.
     pub(super) fn sync_changes_visibility(&mut self, cx: &mut Context<Self>) {
         let read = match self.mode {
             ContentMode::Changes => true,

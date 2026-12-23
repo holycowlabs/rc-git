@@ -1215,6 +1215,73 @@ fn the_fork_bar_stash_stashes_the_ticked_files_as_the_commit_box_does(cx: &mut T
 }
 
 #[gpui::test]
+fn discard_hunk_in_a_hunk_bar_asks_and_leaves_the_tick_alone(cx: &mut TestAppContext) {
+    let opened = open_changes(cx);
+    let model = opened.changes(cx);
+    let list = cx.read(|cx| {
+        let window = opened.window.read(cx);
+        window
+            .changes()
+            .unwrap_or_else(|| panic!("no Changes"))
+            .list
+            .clone()
+    });
+    let mut visual = opened.visual(cx);
+    let press = gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: gpui::Point::default(),
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    };
+    list.update_in(&mut visual, |list, _, cx| list.press(0, &press, cx));
+    wait_until(cx, |cx| {
+        let model = model.clone();
+        cx.read(|cx| {
+            matches!(
+                model.read(cx).diff_state(),
+                rc_git_kit::changes::WorktreeDiffState::Loaded(..)
+            )
+        })
+    });
+    let mut visual = opened.visual(cx);
+    visual.run_until_parked();
+    let action = visual
+        .debug_bounds("diff-header-action-1")
+        .unwrap_or_else(|| panic!("the second hunk's bar holds the action"));
+    visual.simulate_click(action.center(), gpui::Modifiers::none());
+    wait_until(cx, |cx| {
+        matches!(opened.sheet(cx), Some(OpenSheet::Challenge(_)))
+    });
+    assert!(opened.calls(ActionKind::DiscardHunks).is_empty());
+    assert!(
+        !cx.read(|cx| model.read(cx).is_partially_ticked("a.txt")),
+        "the press did not reach the row, which would untick the hunk"
+    );
+    let Some(OpenSheet::Challenge(sheet)) = opened.sheet(cx) else {
+        panic!("discarding asks first");
+    };
+    let sheet = sheet
+        .upgrade()
+        .unwrap_or_else(|| panic!("the sheet is alive"));
+    let mut visual = opened.visual(cx);
+    sheet.update_in(
+        &mut visual,
+        super::super::sheets::challenge::ChallengeSheet::confirm,
+    );
+    wait_until(cx, |_| !opened.calls(ActionKind::DiscardHunks).is_empty());
+    let calls = opened.calls(ActionKind::DiscardHunks);
+    let [ActionCall::DiscardHunks { path, stamps, .. }] = calls.as_slice() else {
+        panic!("one discard: {calls:?}");
+    };
+    assert_eq!(path, "a.txt");
+    assert_eq!(
+        *stamps,
+        [rc_git_kit::guard_bridge::HunkStamp::from(&hunk(10))]
+    );
+}
+
+#[gpui::test]
 fn the_fork_bar_branch_asks_for_a_name_as_new_branch_does(cx: &mut TestAppContext) {
     let opened = open_changes(cx);
     let mut visual = fork_layout(&opened, true, cx);
