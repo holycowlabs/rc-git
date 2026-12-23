@@ -31,6 +31,9 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
   message had the keyboard no longer greys out the window's menu commands and shortcuts, such as
   Show Sidebar and Fetch, until you click in the window.
 
+- The search line in History and the find bar in Files say "1 match" and "1 commit" when there is
+  only one.
+
 ## 2026-12-22
 
 ### Added
