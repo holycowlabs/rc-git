@@ -681,13 +681,26 @@ fn transfer_against_a_silent_peer(
     (remoted, stalling, finished)
 }
 
+/// Waits until `stalling` has accepted the transfer's connection, so a cancel raised next
+/// meets a stalled call and not one that has yet to dial.
+fn await_dial(stalling: &rc_git_testkit::HttpGitServer) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while stalling.requests() == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the transfer never dialed the silent peer"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// A cancel raised while curl waits on a server that never answers ends the call within
 /// the 5 s allowed here, though the idle budget left in place is two minutes.
 fn assert_cancel_ends_a_stalled_handshake(transfer: Transfer, op: &str) {
     let cancel = Cancel::new();
     let signal = cancel.clone();
-    let (_remoted, _stalling, finished) = transfer_against_a_silent_peer(transfer, cancel);
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    let (_remoted, stalling, finished) = transfer_against_a_silent_peer(transfer, cancel);
+    await_dial(&stalling);
     signal.signal();
     let err = finished
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -742,7 +755,7 @@ fn an_https_push_to_a_silent_peer_ends_within_the_idle_budget() {
 fn cancel_a_stalled_fetch_then_advance(first: Cancel) -> (Remoted, rc_git_testkit::HttpGitServer) {
     let signal = first.clone();
     let (remoted, stalling, finished) = transfer_against_a_silent_peer(Transfer::Fetch, first);
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    await_dial(&stalling);
     signal.signal();
     let err = finished
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -2152,7 +2165,8 @@ fn ssh_a_cancel_during_a_stalled_connect_returns_cancelled() {
     let remoted = ssh_remoted();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("address").port();
-    let silent = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
+    let (accepted, dialed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || drop(accepted.send(listener.accept())));
     remoted.clone.git(&[
         "remote",
         "set-url",
@@ -2163,7 +2177,10 @@ fn ssh_a_cancel_during_a_stalled_connect_returns_cancelled() {
     let cancel = Cancel::new();
     let signal = cancel.clone();
     let finished = fetch_on_a_thread(&remoted, cancel);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _held_open = dialed
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the fetch dials the silent peer within 10 s")
+        .expect("accepted");
     signal.signal();
 
     let err = finished
@@ -2174,7 +2191,6 @@ fn ssh_a_cancel_during_a_stalled_connect_returns_cancelled() {
         matches!(err, ActionError::Cancelled { op: "fetch" }),
         "{err}"
     );
-    drop(silent.join().expect("listener thread").expect("accepted"));
 }
 
 /// A server that authenticates and then never confirms the session channel counts
