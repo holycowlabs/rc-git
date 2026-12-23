@@ -34,6 +34,10 @@ What changed in rc-git, newest first. Help ▸ Changelog shows this file in the 
 - The search line in History and the find bar in Files say "1 match" and "1 commit" when there is
   only one.
 
+- With View ▸ Compact Layout on, the author square in History shows one letter for a Chinese,
+  Japanese or Korean name, so it no longer spills out, and skips an ending such as Jr. or III:
+  "John Smith Jr." is JS.
+
 ## 2026-12-22
 
 ### Added

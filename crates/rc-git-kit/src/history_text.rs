@@ -157,19 +157,44 @@ pub fn short_hash(oid: &Oid) -> String {
 
 /// The two letters of an author's initials square in the compact layout: the first letters of the
 /// first and last words of `name` (`Ada Lovelace` => `AL`), or the first two letters of a
-/// one-word name (`octocat` => `OC`), upper case. `?` for a name with no letter or digit.
+/// one-word name (`octocat` => `OC`), upper case. A `Jr`, `Sr` or `II` after a last name does not
+/// count as the last word, and a letter of a wide script (`\u{738b}\u{79c0}\u{82f1}`) stands
+/// alone, since two do not fit the square. `?` for a name with no letter or digit.
 #[must_use]
 pub fn author_initials(name: &str) -> String {
-    let words: Vec<&str> = name
+    let mut words: Vec<&str> = name
         .split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect();
-    let letters: Vec<char> = match words.as_slice() {
+    if words.len() > 2 && words.last().is_some_and(|word| is_name_suffix(word)) {
+        words.pop();
+    }
+    let mut letters: Vec<char> = match words.as_slice() {
         [] => return "?".to_owned(),
         [only] => only.chars().take(2).collect(),
         [first, .., last] => first.chars().take(1).chain(last.chars().take(1)).collect(),
     };
+    if letters.iter().copied().any(is_wide) {
+        letters.truncate(1);
+    }
     letters.into_iter().flat_map(char::to_uppercase).collect()
+}
+
+fn is_name_suffix(word: &str) -> bool {
+    ["jr", "sr", "ii", "iii", "iv"]
+        .iter()
+        .any(|suffix| word.eq_ignore_ascii_case(suffix))
+}
+
+/// Whether `character` is drawn a full em wide: Chinese, Japanese, Korean and fullwidth forms.
+fn is_wide(character: char) -> bool {
+    matches!(character,
+        '\u{1100}'..='\u{115f}'
+        | '\u{2e80}'..='\u{a4cf}'
+        | '\u{ac00}'..='\u{d7a3}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{ff01}'..='\u{ff60}'
+        | '\u{20000}'..='\u{3fffd}')
 }
 
 /// Which palette color an author's initials square takes: a hash of `name` (FNV-1a), so one
@@ -294,6 +319,30 @@ mod tests {
         assert_eq!(author_initials("  émile zola "), "ÉZ");
         assert_eq!(author_initials(""), "?");
         assert_eq!(author_initials("--"), "?");
+    }
+
+    #[test]
+    fn author_initials_skip_a_suffix_after_a_last_name() {
+        assert_eq!(
+            author_initials("Christopher Alexander Montgomery III"),
+            "CM"
+        );
+        assert_eq!(author_initials("John Smith Jr."), "JS");
+        assert_eq!(author_initials("John Smith, sr"), "JS");
+        assert_eq!(author_initials("Ada Iv"), "AI", "a last name of its own");
+        assert_eq!(author_initials("III"), "II");
+    }
+
+    #[test]
+    fn author_initials_of_a_wide_script_are_one_letter() {
+        assert_eq!(author_initials("\u{738b}\u{79c0}\u{82f1}"), "\u{738b}");
+        assert_eq!(author_initials("\u{ae40}\u{bbfc}\u{c900}"), "\u{ae40}");
+        assert_eq!(
+            author_initials("\u{5c71}\u{7530} \u{592a}\u{90ce}"),
+            "\u{5c71}"
+        );
+        assert_eq!(author_initials("Li \u{738b}"), "L");
+        assert_eq!(author_initials("Nguy\u{1ec5}n V\u{103}n An"), "NA");
     }
 
     #[test]
