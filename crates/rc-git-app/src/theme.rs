@@ -414,6 +414,29 @@ mod tests {
     }
 
     #[test]
+    fn diff_text_and_line_numbers_read_at_four_and_a_half_to_one_on_changed_rows() {
+        let themes = parse().unwrap();
+        for config in [&themes.light, &themes.dark] {
+            let theme = applied(config);
+            let mode = config.name.as_ref();
+            let base = opaque(theme.background);
+            for (name, color) in [("added", theme.green), ("removed", theme.red)] {
+                let band = over(color.opacity(crate::style::DIFF_TINT_OPACITY), base);
+                let ground = [(name, band)];
+                assert_readable(mode, "code", theme.foreground, &ground);
+                assert_readable(mode, "line number", theme.muted_foreground, &ground);
+                let word = over(color.opacity(crate::style::DIFF_WORD_OPACITY), band);
+                assert_readable(mode, "changed word", theme.foreground, &[(name, word)]);
+                let sign = contrast(over(color, band), band);
+                assert!(sign >= 3., "{mode}: {name} sign is {sign:.2}:1, under 3:1");
+            }
+            let bar = [("hunk bar", over(theme.muted, base))];
+            assert_readable(mode, "hunk header", theme.muted_foreground, &bar);
+            assert_readable(mode, "hunk action", theme.link, &bar);
+        }
+    }
+
+    #[test]
     fn rows_have_no_zebra() {
         let themes = parse().unwrap();
         for config in [&themes.light, &themes.dark] {

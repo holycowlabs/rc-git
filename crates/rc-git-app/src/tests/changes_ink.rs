@@ -103,14 +103,18 @@ fn the_changes_pane_puts_ink_on_the_page() {
         .enumerate_pixels()
         .filter(|(x, _, _)| *x > sidebar_end)
         .map(|(_, _, pixel)| pixel.0);
-    let (ink, colored) = count_ink(pane);
+    let banded = pane
+        .clone()
+        .filter(|[r, g, _, _]| r.abs_diff(*g) > 15)
+        .count();
+    let (ink, _) = count_ink(pane);
     assert!(
         ink > 2_000,
         "only {ink} dark pixels: the diff pane is blank"
     );
     assert!(
-        colored > 100,
-        "only {colored} colored pixels: no diff colors or tick boxes"
+        banded > 2_000,
+        "only {banded} red or green pixels: no bands behind the changed lines"
     );
     let (sidebar_ink, _) = count_ink(
         image

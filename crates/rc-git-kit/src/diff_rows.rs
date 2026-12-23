@@ -1,4 +1,4 @@
-//! The rows a diff pane draws (`DiffRendering.swift`): each hunk as its `@@` header row
+//! The rows a diff pane draws (`DiffRendering.swift`): each hunk as its header row
 //! followed by one row per line, with the old and new line numbers a gutter shows. The same
 //! layout [`crate::diff_text::owning_hunk`] counts on, so a click on any row maps to the hunk
 //! that owns it.
@@ -13,7 +13,7 @@ use crate::models::line_end_marker;
 /// One row of a diff pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffRow {
-    /// A hunk's `@@ -a,b +c,d @@` header.
+    /// A hunk's [`header`].
     Header {
         /// The hunk's index.
         hunk: usize,
@@ -85,7 +85,7 @@ pub struct SideLine {
 /// One row of a side-by-side diff pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SideRow {
-    /// A hunk's `@@ -a,b +c,d @@` header, across both sides.
+    /// A hunk's [`header`], across both sides.
     Header {
         /// The hunk's index.
         hunk: usize,
@@ -245,13 +245,20 @@ pub fn widest_row(hunks: &[DiffHunk], rows: &[DiffRow]) -> Option<usize> {
     widest.map(|(index, _)| index)
 }
 
-/// The header text of `hunk`: `@@ -a,b +c,d @@`.
+/// The header text of `hunk`: the lines it covers in the new file, `Lines 52-58`, or in the
+/// old one when the new file has none of them, `Old lines 52-58`.
 #[must_use]
 pub fn header(hunk: &DiffHunk) -> String {
-    format!(
-        "@@ -{},{} +{},{} @@",
-        hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
-    )
+    let (one, many, start, count) = if hunk.new_lines > 0 {
+        ("Line", "Lines", hunk.new_start, hunk.new_lines)
+    } else {
+        ("Old line", "Old lines", hunk.old_start, hunk.old_lines)
+    };
+    if count <= 1 {
+        format!("{one} {start}")
+    } else {
+        format!("{many} {start}-{}", start.saturating_add(count - 1))
+    }
 }
 
 /// The sign a line is drawn with: a space, `+` or `-`.
@@ -366,8 +373,8 @@ mod tests {
         let mut hunks = hunks();
         assert_eq!(
             widest_row(&hunks, &rows(&hunks)),
-            Some(5),
-            "`@@ -0,0 +20,1 @@` outruns the other header and the one-letter lines"
+            Some(0),
+            "`Lines 3-5` outruns the other header and the one-letter lines"
         );
         hunks[1].lines[0].text = "a line longer than the header".into();
         assert_eq!(widest_row(&hunks, &rows(&hunks)), Some(6));
@@ -378,6 +385,23 @@ mod tests {
             Some(2),
             "the no-newline marker is drawn, so it counts"
         );
+    }
+
+    #[test]
+    fn a_header_names_the_lines_of_the_new_file() {
+        let range = |old_start, old_lines, new_start, new_lines| {
+            header(&DiffHunk {
+                old_start,
+                old_lines,
+                new_start,
+                new_lines,
+                lines: Vec::new(),
+            })
+        };
+        assert_eq!(range(50, 6, 52, 7), "Lines 52-58");
+        assert_eq!(range(0, 0, 20, 1), "Line 20");
+        assert_eq!(range(3, 4, 2, 0), "Old lines 3-6", "only removed lines");
+        assert_eq!(range(3, 1, 2, 0), "Old line 3");
     }
 
     #[test]
@@ -550,8 +574,8 @@ mod tests {
     }
 
     #[test]
-    fn a_header_and_signs_read_like_git() {
-        assert_eq!(header(&hunks()[1]), "@@ -0,0 +20,1 @@");
+    fn a_header_names_its_line_and_signs_read_like_git() {
+        assert_eq!(header(&hunks()[1]), "Line 20");
         assert_eq!(sign(DiffLineKind::Context), ' ');
         assert_eq!(sign(DiffLineKind::Added), '+');
         assert_eq!(sign(DiffLineKind::Removed), '-');

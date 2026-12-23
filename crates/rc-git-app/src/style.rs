@@ -144,10 +144,9 @@ pub const MARKER_OPACITY: f32 = 0.25;
 /// The width of one line-number column of a diff's gutter (old, then new).
 pub const DIFF_NUMBER_WIDTH: Rems = zoomed(40.);
 /// The opacity of an added or removed diff row's background tint.
-pub const DIFF_TINT_OPACITY: f32 = 0.1;
-/// The extra tint on the line-number gutter of an added or removed row, over the row's own,
-/// so a change reads at the edge of the pane.
-pub const DIFF_GUTTER_TINT_OPACITY: f32 = 0.15;
+pub const DIFF_TINT_OPACITY: f32 = 0.17;
+/// The opacity of the fill behind the changed words of such a row, over its tint.
+pub const DIFF_WORD_OPACITY: f32 = 0.3;
 /// The opacity of the muted fill on the shorter side of a side-by-side change.
 pub const DIFF_PADDING_OPACITY: f32 = 0.6;
 /// The width of a History lane in the graph column.
