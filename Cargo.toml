@@ -49,7 +49,7 @@ russh = { version = "=0.66.2", default-features = false, features = [
     "kex-mlkem",
     "hash-sha1",
 ] }
-russh-config = "=0.65.3"
+russh-config = "=0.67.0"
 # HMAC-SHA1 for hashed `|1|` known_hosts entries: the versions russh already pulls in.
 hmac = { version = "=0.13.0", default-features = false }
 sha1 = { version = "=0.11.0", default-features = false }
